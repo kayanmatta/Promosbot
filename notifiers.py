@@ -1,0 +1,312 @@
+"""Canais de envio. Cada canal devolve SendResult; nunca lança exceção para o ciclo."""
+from __future__ import annotations
+
+import json
+import logging
+import queue
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from utils import HttpError, open_url, redact
+
+logger = logging.getLogger(__name__)
+TELEGRAM_CAPTION_MAX = 1024
+TELEGRAM_TEXT_MAX = 4096
+ROOT = Path(__file__).resolve().parent
+
+
+@dataclass(frozen=True)
+class SendResult:
+    ok: bool
+    error: str = ""
+    dry_run: bool = False
+
+
+class Channel(Protocol):
+    name: str
+    kind: str  # "html" ou "plain": define qual formatador usar
+
+    def send(self, text: str, image_url: str | None = None) -> SendResult: ...
+
+
+# ---------------------------------------------------------------- Telegram
+
+class TelegramChannel:
+    name = "telegram"
+    kind = "html"
+
+    def __init__(
+        self,
+        bot_token: str,
+        chat_id: str,
+        *,
+        dry_run: bool = False,
+        secrets: list[str] | None = None,
+    ) -> None:
+        self.bot_token = bot_token
+        self.chat_id = chat_id
+        self.dry_run = dry_run
+        self.secrets = [bot_token, *(secrets or [])]
+
+    def send(self, text: str, image_url: str | None = None) -> SendResult:
+        if self.dry_run:
+            print(f"[DRY-RUN Telegram]\n{text}\n")
+            return SendResult(ok=True, dry_run=True)
+        if image_url and len(text) <= TELEGRAM_CAPTION_MAX:
+            result = self._call(
+                "sendPhoto",
+                {"chat_id": self.chat_id, "photo": image_url, "caption": text, "parse_mode": "HTML"},
+            )
+            if result.ok:
+                return result
+            logger.warning("sendPhoto falhou (%s); enviando só texto", result.error)
+        return self._call(
+            "sendMessage",
+            {
+                "chat_id": self.chat_id,
+                "text": text[:TELEGRAM_TEXT_MAX],
+                "parse_mode": "HTML",
+                "link_preview_options": json.dumps({"is_disabled": True}),
+            },
+        )
+
+    def send_alert(self, message: str) -> SendResult:
+        return self._call("sendMessage", {"chat_id": self.chat_id, "text": message[:TELEGRAM_TEXT_MAX]})
+
+    def _call(self, method: str, data: dict[str, str]) -> SendResult:
+        url = f"https://api.telegram.org/bot{self.bot_token}/{method}"
+        request = urllib.request.Request(
+            url, data=urllib.parse.urlencode(data).encode("utf-8"), method="POST"
+        )
+        try:
+            body = open_url(request, timeout=30, retries=3)
+        except HttpError as exc:
+            return SendResult(False, redact(f"HTTP {exc.status}: {exc.detail}", self.secrets))
+        except OSError as exc:
+            return SendResult(False, redact(str(exc), self.secrets))
+        payload = json.loads(body.decode("utf-8"))
+        if payload.get("ok"):
+            return SendResult(True)
+        return SendResult(False, redact(str(payload.get("description", "erro desconhecido")), self.secrets))
+
+
+# ---------------------------------------------------------------- WhatsApp via Evolution API
+
+class WhatsAppChannel:
+    """Evolution API (não oficial, via Baileys). Um canal por destino para falhar isoladamente."""
+
+    kind = "plain"
+
+    def __init__(self, api_url: str, api_key: str, instance: str, target: str, *, dry_run: bool = False) -> None:
+        self.api_url = api_url.rstrip("/")
+        self.api_key = api_key
+        self.instance = instance
+        self.target = target
+        self.dry_run = dry_run
+        self.name = f"whatsapp:{target}"
+        self.secrets = [api_key]
+
+    def send(self, text: str, image_url: str | None = None) -> SendResult:
+        if self.dry_run:
+            print(f"[DRY-RUN WhatsApp {self.target}]\n{text}\n")
+            return SendResult(ok=True, dry_run=True)
+        url = f"{self.api_url}/message/sendText/{urllib.parse.quote(self.instance)}"
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["apikey"] = self.api_key
+        request = urllib.request.Request(
+            url,
+            data=json.dumps({"number": self.target, "text": text}).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            open_url(request, timeout=30, retries=2)
+        except HttpError as exc:
+            return SendResult(False, redact(f"HTTP {exc.status}: {exc.detail}", self.secrets))
+        except OSError as exc:
+            return SendResult(False, redact(str(exc), self.secrets))
+        return SendResult(True)
+
+
+# ---------------------------------------------------------------- WhatsApp via Baileys (worker persistente)
+
+class BaileysWorker:
+    """Mantém UMA conexão Baileys aberta (whatsapp-test/worker.mjs) e envia pedidos por JSON linha a linha.
+
+    Antes, cada mensagem abria uma conexão nova. Isso aumenta o risco de o WhatsApp
+    desconfiar do número. Aqui a conexão é reaproveitada e reiniciada só quando cai.
+    """
+
+    def __init__(
+        self,
+        workdir: Path | None = None,
+        *,
+        command: list[str] | None = None,
+        ready_timeout: float = 120.0,
+        request_timeout: float = 120.0,
+        secrets: list[str] | None = None,
+    ) -> None:
+        self.workdir = Path(workdir or ROOT / "whatsapp-test")
+        self.command = command or ["node", "worker.mjs"]
+        self.ready_timeout = ready_timeout
+        self.request_timeout = request_timeout
+        self.secrets = list(secrets or [])
+        self._proc: subprocess.Popen | None = None
+        self._lines: queue.Queue | None = None
+        self._next_id = 0
+        self._lock = threading.Lock()
+
+    # -- processo ------------------------------------------------------
+    def _alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def _reader(self, proc: subprocess.Popen, lines: queue.Queue) -> None:
+        for line in proc.stdout:  # type: ignore[union-attr]
+            lines.put(line.strip())
+        lines.put(None)  # sentinela: o processo fechou a saída
+
+    def _stderr_reader(self, proc: subprocess.Popen) -> None:
+        for line in proc.stderr:  # type: ignore[union-attr]
+            text = redact(line.strip(), self.secrets)
+            if text:
+                logger.debug("baileys: %s", text)
+
+    def _start(self) -> None:
+        self.close()
+        proc = subprocess.Popen(
+            self.command,
+            cwd=self.workdir,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+        lines: queue.Queue = queue.Queue()
+        self._threads = [
+            threading.Thread(target=self._reader, args=(proc, lines), daemon=True),
+            threading.Thread(target=self._stderr_reader, args=(proc,), daemon=True),
+        ]
+        for thread in self._threads:
+            thread.start()
+        self._proc, self._lines = proc, lines
+        deadline = time.monotonic() + self.ready_timeout
+        while True:
+            message = self._next_message(deadline)
+            if message.get("event") == "ready":
+                logger.info("WhatsApp (Baileys) conectado")
+                return
+            if message.get("event") == "error":
+                raise RuntimeError(message.get("error", "erro ao iniciar o WhatsApp"))
+
+    def _next_message(self, deadline: float) -> dict:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or self._lines is None:
+            raise TimeoutError("WhatsApp não conectou a tempo")
+        try:
+            line = self._lines.get(timeout=remaining)
+        except queue.Empty as exc:
+            raise TimeoutError("WhatsApp não respondeu a tempo") from exc
+        if line is None:
+            raise RuntimeError("worker do WhatsApp encerrou")
+        if not line:
+            return {}
+        try:
+            return json.loads(line)
+        except ValueError:  # saída que não é JSON (ex.: log do Baileys): ignora
+            logger.debug("baileys (não-JSON): %s", redact(line, self.secrets))
+            return {}
+
+    # -- API -----------------------------------------------------------
+    def request(self, payload: dict) -> dict:
+        """Envia um pedido e devolve a resposta. Reinicia o worker uma vez se ele caiu."""
+        with self._lock:
+            last_error = "sem resposta"
+            for _ in range(2):
+                try:
+                    if not self._alive():
+                        self._start()
+                    self._next_id += 1
+                    request_id = self._next_id
+                    assert self._proc and self._proc.stdin
+                    self._proc.stdin.write(json.dumps({**payload, "id": request_id}) + "\n")
+                    self._proc.stdin.flush()
+                    deadline = time.monotonic() + self.request_timeout
+                    while True:
+                        message = self._next_message(deadline)
+                        if message.get("event"):
+                            continue
+                        if message.get("id") == request_id:
+                            return message
+                except (OSError, RuntimeError, TimeoutError, ValueError, AssertionError) as exc:
+                    last_error = str(exc)
+                    logger.warning("WhatsApp: falha no pedido (%s); reiniciando worker", redact(last_error, self.secrets))
+                    self.close()
+            return {"ok": False, "error": redact(last_error, self.secrets)}
+
+    def close(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._lines = None
+        if proc is None:
+            return
+        try:
+            if proc.stdin and proc.poll() is None:
+                proc.stdin.write(json.dumps({"cmd": "exit", "id": 0}) + "\n")
+                proc.stdin.flush()
+            proc.wait(timeout=5)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait()
+        for thread in getattr(self, "_threads", []):
+            thread.join(timeout=2)
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        self._threads = []
+
+
+class BaileysWhatsAppChannel:
+    kind = "plain"
+
+    def __init__(
+        self,
+        target: str,
+        *,
+        dry_run: bool = False,
+        worker: BaileysWorker | None = None,
+        secrets: list[str] | None = None,
+    ) -> None:
+        self.target = target
+        self.dry_run = dry_run
+        self.worker = worker
+        self.name = f"whatsapp:{target}"
+        self.secrets = list(secrets or [])
+
+    def send(self, text: str, image_url: str | None = None) -> SendResult:
+        if self.dry_run:
+            extra = f"\n[imagem: {image_url}]" if image_url else ""
+            print(f"[DRY-RUN WhatsApp {self.target}]\n{text}{extra}\n")
+            return SendResult(ok=True, dry_run=True)
+        if self.worker is None:
+            return SendResult(False, "worker do WhatsApp não configurado")
+        response = self.worker.request(
+            {"cmd": "send", "to": self.target, "text": text, "imageUrl": image_url or ""}
+        )
+        if response.get("ok"):
+            if response.get("fallback"):
+                logger.info("%s: imagem falhou, enviada só com texto", self.name)
+            return SendResult(True)
+        return SendResult(False, redact(str(response.get("error", "erro desconhecido")), self.secrets))

@@ -1,0 +1,18 @@
+{
+  "name": "promo-whatsapp-test",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Teste de envio em grupo de WhatsApp via Baileys (numero nao oficial, usar numero dedicado)",
+  "scripts": {
+    "list": "node test.mjs list",
+    "join": "node test.mjs join",
+    "send": "node test.mjs send",
+    "send-image": "node test.mjs send-image"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.18",
+    "qrcode-terminal": "^0.12.0",
+    "pino": "^9.5.0"
+  }
+}

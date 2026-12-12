@@ -1,0 +1,49 @@
+import unittest
+from unittest import mock
+
+from tests import helpers  # noqa: F401
+from notifiers import TelegramChannel
+
+
+class _Resp:
+    def __init__(self, body):
+        self._b = body
+    def read(self):
+        return self._b
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+
+
+class TelegramWireTests(unittest.TestCase):
+    def test_parse_mode_html_is_sent(self):
+        seen = []
+        def fake(req, timeout=None):
+            seen.append(req.data.decode())
+            return _Resp(b'{"ok": true}')
+        ch = TelegramChannel("123:SECRET", "-100")
+        with mock.patch("urllib.request.urlopen", side_effect=fake):
+            result = ch.send("<b>oi</b>")
+        self.assertTrue(result.ok)
+        self.assertIn("parse_mode=HTML", seen[0])
+
+    def test_dry_run_makes_no_request(self):
+        ch = TelegramChannel("", "", dry_run=True)
+        with mock.patch("urllib.request.urlopen") as opened:
+            result = ch.send("texto")
+        opened.assert_not_called()
+        self.assertTrue(result.ok and result.dry_run)
+
+    def test_error_is_redacted(self):
+        import urllib.error, io, email.message
+        err = urllib.error.HTTPError("u", 401, "x", email.message.Message(), io.BytesIO(b'{"description":"Unauthorized 123:SECRET"}'))
+        ch = TelegramChannel("123:SECRET", "-100")
+        with mock.patch("urllib.request.urlopen", side_effect=err):
+            result = ch.send("x")
+        self.assertFalse(result.ok)
+        self.assertNotIn("SECRET", result.error)
+
+
+if __name__ == "__main__":
+    unittest.main()
