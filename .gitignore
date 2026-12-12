@@ -1,0 +1,32 @@
+# Segredos e credenciais: nunca versionar
+.env
+.env.*
+!.env.example
+whatsapp-test/auth-promo/
+*.pem
+*.key
+
+# Dados e banco local
+promos.db
+promos.db-wal
+promos.db-shm
+*.db
+
+# Dumps e saídas que não pertencem ao projeto
+*.html
+*.xml
+*.zip
+mltest*.json
+kbcat.json
+kabum*.json
+pelando*.xml
+logs/
+*.log
+
+# Python / Node
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+whatsapp-test/node_modules/

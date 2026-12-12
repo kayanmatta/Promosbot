@@ -1,0 +1,103 @@
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests import helpers  # noqa: F401
+from notifiers import BaileysWhatsAppChannel, BaileysWorker
+
+HERE = Path(__file__).resolve().parent
+
+
+def make_worker(mode="ok", **kwargs):
+    env = {"FAKE_MODE": mode}
+    worker = BaileysWorker(
+        workdir=HERE,
+        command=[sys.executable, "fake_worker.py"],
+        ready_timeout=5,
+        request_timeout=kwargs.pop("request_timeout", 5),
+        **kwargs,
+    )
+    return worker, env
+
+
+class WorkerTests(unittest.TestCase):
+    def run_with_mode(self, mode, fn, **kwargs):
+        worker, env = make_worker(mode, **kwargs)
+        with mock.patch.dict("os.environ", env):
+            try:
+                return fn(worker)
+            finally:
+                worker.close()
+
+    def test_roundtrip_reuses_one_connection(self):
+        def fn(worker):
+            first = worker.request({"cmd": "send", "to": "1@g.us", "text": "um"})
+            pid = worker._proc.pid
+            second = worker.request({"cmd": "send", "to": "1@g.us", "text": "dois"})
+            return first, second, pid, worker._proc.pid
+        first, second, pid1, pid2 = self.run_with_mode("ok", fn)
+        self.assertTrue(first["ok"]) and self.assertEqual(first["echo"], "um")
+        self.assertEqual(second["echo"], "dois")
+        self.assertEqual(pid1, pid2)  # mesma conexão, sem reabrir
+
+    def test_not_paired_returns_clear_error(self):
+        result = self.run_with_mode("not_paired", lambda w: w.request({"cmd": "send", "to": "1@g.us", "text": "x"}))
+        self.assertFalse(result["ok"])
+        self.assertIn("não pareada", result["error"])
+
+    def test_noise_on_stdout_is_ignored(self):
+        result = self.run_with_mode("noise", lambda w: w.request({"cmd": "send", "to": "1@g.us", "text": "x"}))
+        self.assertTrue(result["ok"])
+
+    def test_restarts_after_crash(self):
+        def fn(worker):
+            worker.request({"cmd": "send", "to": "1@g.us", "text": "a"})
+            worker._proc.kill()
+            worker._proc.wait()
+            return worker.request({"cmd": "send", "to": "1@g.us", "text": "b"})
+        self.assertTrue(self.run_with_mode("ok", fn)["ok"])
+
+    def test_timeout_does_not_hang(self):
+        start = time.monotonic()
+        result = self.run_with_mode("silent", lambda w: w.request({"cmd": "send", "to": "1@g.us", "text": "x"}),
+                                    request_timeout=0.5)
+        self.assertFalse(result["ok"])
+        self.assertLess(time.monotonic() - start, 20)
+
+
+class BaileysChannelTests(unittest.TestCase):
+    class FakeWorker:
+        def __init__(self, response):
+            self.response = response
+            self.calls = []
+
+        def request(self, payload):
+            self.calls.append(payload)
+            return self.response
+
+    def test_sends_through_worker_with_image(self):
+        worker = self.FakeWorker({"ok": True})
+        channel = BaileysWhatsAppChannel("1@g.us", worker=worker)
+        result = channel.send("texto", "https://img/x.jpg")
+        self.assertTrue(result.ok)
+        self.assertEqual(worker.calls[0]["imageUrl"], "https://img/x.jpg")
+        self.assertEqual(worker.calls[0]["to"], "1@g.us")
+
+    def test_error_is_redacted(self):
+        worker = self.FakeWorker({"ok": False, "error": "falhou com SEGREDO123"})
+        channel = BaileysWhatsAppChannel("1@g.us", worker=worker, secrets=["SEGREDO123"])
+        result = channel.send("texto")
+        self.assertFalse(result.ok)
+        self.assertNotIn("SEGREDO123", result.error)
+
+    def test_dry_run_never_calls_worker(self):
+        worker = self.FakeWorker({"ok": True})
+        result = BaileysWhatsAppChannel("1@g.us", dry_run=True, worker=worker).send("oi")
+        self.assertTrue(result.dry_run)
+        self.assertEqual(worker.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
