@@ -1,0 +1,71 @@
+# Roadmap do PromosBot
+
+Referência antes da documentação: commit `b2b4ffa`, com 151 de 151 testes aprovados no Windows.
+Marque uma tarefa como concluída após validar o resultado.
+
+## Fase 0 — Preparação
+
+- [x] 0.1 — Registrar a baseline inicial de testes.
+- [x] 0.2 — Inicializar o Git local e proteger arquivos sensíveis.
+- [x] 0.3 — Corrigir a comunicação UTF-8 do worker simulado.
+- [x] 0.4 — Documentar a [arquitetura](ARCHITECTURE.md), o roadmap e as [instruções de desenvolvimento](AGENTS.md).
+- [ ] 0.5 — Validar o fluxo de afiliados do Mercado Livre e documentar como confirmar a atribuição das comissões.
+
+### Situação e pendências na tarefa 0.4
+
+- Ruff indisponível no ambiente da baseline. A verificação de lint continua pendente.
+- A suíte ainda não foi validada no Linux.
+- O cadastro de afiliado do Mercado Livre foi aprovado. A aplicação PromosBot continua em revisão.
+- A atribuição automática de comissões ainda não foi validada. A marcação interna de um link como rastreado não comprova a atribuição.
+
+## Fase 1 — Confiabilidade e segurança
+
+- [ ] Persistir a fila por oferta e destino.
+- [ ] Definir retentativas com espera progressiva (backoff) e recuperação após interrupções.
+- [ ] Registrar envios de resultado incerto e reconciliá-los antes de repetir.
+- [ ] Isolar falhas por fonte, oferta e destino.
+- [ ] Impedir que modos de simulação alterem o estado de produção.
+- [ ] Limitar downloads e o tamanho dos dados descomprimidos.
+- [ ] Validar URLs e redirecionamentos e proteger contra SSRF.
+- [ ] Proteger credenciais, sessões e registros de diagnóstico.
+- [ ] Alertar sobre falhas por fonte e destino, fila crescente e ausência de publicações.
+- [ ] Automatizar backups e testar a restauração do banco e das sessões.
+- [ ] Corrigir o truncamento de HTML e os códigos de saída em caso de falha.
+
+## Fase 2 — Inteligência de promoções
+
+- [ ] Usar categorias reais dos produtos.
+- [ ] Controlar a paginação por fonte.
+- [ ] Automatizar a descoberta de ofertas.
+- [ ] Identificar produtos equivalentes entre anúncios e lojas.
+- [ ] Consolidar o histórico de preços por produto.
+- [ ] Calcular os menores preços históricos.
+- [ ] Ampliar a detecção de descontos enganosos.
+- [ ] Avaliar ofertas sem preço original.
+- [ ] Equilibrar o ranking considerando a confiança nos dados.
+- [ ] Calcular o preço efetivo com cupons aplicáveis.
+- [ ] Comparar preços entre lojas.
+- [ ] Revalidar a oferta antes da publicação.
+
+## Fase 3 — Publicação e monetização
+
+- [ ] Automatizar a validação de links de afiliados com base nos critérios da tarefa 0.5.
+- [ ] Separar a coleta da publicação.
+- [ ] Definir horários e limites por destino.
+- [ ] Configurar prioridades e filtros por grupo.
+- [ ] Criar templates profissionais por canal.
+- [ ] Medir cliques, conversões e comissões quando os programas disponibilizarem esses dados.
+- [ ] Gerenciar ofertas expiradas.
+
+## Fase 4 — Escalabilidade
+
+- [ ] Otimizar o SQLite a partir de medições.
+- [ ] Agrupar consultas e escritas em lote.
+- [ ] Atualizar a fila de forma incremental.
+- [ ] Tornar as migrações atômicas e revisar índices.
+- [ ] Introduzir concorrência controlada.
+- [ ] Persistir métricas operacionais.
+- [ ] Configurar healthcheck, Docker Compose e reinicialização automática.
+- [ ] Criar um dashboard administrativo.
+- [ ] Avaliar IA opcional.
+- [ ] Executar benchmarks de coleta, processamento e persistência.
