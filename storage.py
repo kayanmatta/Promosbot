@@ -217,6 +217,15 @@ class SeenStore:
                         (payload, product.price, stamp, key, channel, payload))
                 self.conn.execute("DELETE FROM backlog WHERE dedupe_key=?", (key,))
 
+    def format_failed(self, product, channel, now, permanent):
+        # Uma segunda falha de preparação encerra a entrega sem reservar envio.
+        with self.conn:
+            self.conn.execute("""UPDATE delivery_queue SET
+                state=CASE WHEN ? OR last_error='format' THEN 'FAILED' ELSE state END,
+                last_error='format', updated_at=?
+                WHERE dedupe_key=? AND channel=? AND state IN ('PENDING','RETRY')""",
+                (permanent, now.isoformat(), product.dedupe_key, channel))
+
     def claim(self, product: Product, channel: str, now: datetime) -> int | None:
         stamp = now.isoformat()
         if (self.get_kv("delivery_pause:" + channel) or "") > stamp:

@@ -13,8 +13,8 @@ import sqlite3
 import sys
 import time
 from collections import Counter
+from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
-from monitor import label, observe
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -34,9 +34,10 @@ from config import Settings, _restrict_permissions
 from utils import oauth_tokens, redact
 from fixtures import demo_products
 from mercadolivre_auth import MercadoLivreAuth
-from formatter import format_html, format_plain
+from formatter import MessageTooLong, format_html, format_plain
 from limits import limits
 from models import Product
+from monitor import label, observe
 from notifiers import (
     BaileysWhatsAppChannel,
     BaileysWorker,
@@ -452,6 +453,7 @@ def run_cycle(
             except ITEM_ERRORS as exc:
                 report.processing_errors += 1
                 report.destinations[label(name)]["format"] += 1
+                store.format_failed(product, name, current_time(), isinstance(exc, MessageTooLong))
                 _item_error("formatação", product, exc, hashlib.sha256(name.encode()).hexdigest()[:12])
                 continue
             job = store.claim(product, name, current_time())
@@ -682,29 +684,39 @@ def main(argv: list[str] | None = None) -> int:
                 report, _ = run_cycle(settings, channels, builder, store, products, [], now=now,
                           clock=lambda: datetime.now(timezone.utc))
                 if not dry_run:
-                    observe(store, report, sources, datetime.now(timezone.utc), time.monotonic() - started,
-                            settings.alert_after_empty_cycles, lambda msg: _alert(channels, msg))
+                    metrics = observe(store, report, sources, datetime.now(timezone.utc), time.monotonic() - started,
+                                      settings.alert_after_empty_cycles, lambda msg: _alert(channels, msg))
             except sqlite3.Error as exc:
                 logger.critical("Persistência interrompida: %s", type(exc).__name__)
                 raise
             if args.once:
+                if not dry_run and (metrics["collection"] in ("failed", "partial")
+                                    or metrics["publication"] in ("failed", "partial")
+                                    or metrics["unknown"]):
+                    return 1
                 return 0
             logger.info("Aguardando %d min até o próximo ciclo", settings.poll_minutes)
             time.sleep(settings.poll_minutes * 60)
+    except sqlite3.Error as exc:
+        if not args.once:
+            raise
+        logger.critical("Erro SQLite: %s", type(exc).__name__)
+        return 1
     except KeyboardInterrupt:
         logger.info("Encerrado.")
         return 130
     finally:
         oauth_tokens.reset(token_context)
         limits.reset(policy)
-        if store is not None:
-            store.close()
-        if token_store is not None:
-            token_store.close()
-        if worker is not None:
-            worker.close()
-        if lock is not None:
-            lock.release()
+        with ExitStack() as cleanup:
+            if lock is not None:
+                cleanup.callback(lock.release)
+            if worker is not None:
+                cleanup.callback(worker.close)
+            if token_store is not None:
+                cleanup.callback(token_store.close)
+            if store is not None:
+                cleanup.callback(store.close)
 
 
 if __name__ == "__main__":

@@ -34,7 +34,16 @@ Marque uma tarefa como concluída após validar o resultado.
 - [x] 1.9 — Proteger credenciais, sessões e registros de diagnóstico. Ver rotação em ARCHITECTURE.md.
 - [x] 1.10 — Monitoramento operacional
 - [x] 1.11 — Backup e restauração SQLite
-- [ ] Corrigir o truncamento de HTML e os códigos de saída em caso de falha.
+- [x] 1.12 — Formatação e encerramento
+
+### Revisão das tarefas 1.1 a 1.12
+
+Fase 1 tecnicamente concluída no escopo local Windows. Regressão com 233 testes e sintaxe Node.js. Schema 5 preservado.
+
+- 1.1 a 1.4 — Fila por destino substitui a recuperação inicial por JSON. Testes de ciclo, fila e incerteza cobrem reinício, expiração, deduplicação, retentativas e resolução manual.
+- 1.5 a 1.9 — Testes isolados cobrem falhas individuais, simulações, recursos, rede de saída e proteção de segredos.
+- 1.10 a 1.12 — Monitoramento, backup WAL e ciclo de vida validados com simulações e bancos temporários.
+- Pendências operacionais — validar Linux, Ruff, provedores e ACLs no ambiente de implantação. Agendar e ensaiar recuperação em ambiente controlado, proteger sessões separadamente e monitorar indisponibilidade do processo externamente. Sem garantia de entrega única.
 
 ## Fase 2 — Inteligência de promoções
 
@@ -68,7 +77,7 @@ Marque uma tarefa como concluída após validar o resultado.
 - [ ] Atualizar a fila de forma incremental.
 - [ ] Tornar as migrações atômicas e revisar índices.
 - [ ] Introduzir concorrência controlada.
-- [ ] Persistir métricas operacionais.
+- [ ] Ampliar histórico e análise das métricas além dos 96 ciclos locais.
 - [ ] Configurar healthcheck, Docker Compose e reinicialização automática.
 - [ ] Criar um dashboard administrativo.
 - [ ] Avaliar IA opcional.

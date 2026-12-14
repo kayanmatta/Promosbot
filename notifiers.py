@@ -19,12 +19,12 @@ from pathlib import Path
 from typing import Protocol
 
 from image_download import download
+from formatter import TELEGRAM_CAPTION_MAX, TELEGRAM_TEXT_MAX, telegram_size
 from limits import limits
 from utils import HttpError, open_url, redact, retry_after
 
 logger = logging.getLogger(__name__)
-TELEGRAM_CAPTION_MAX = 1024
-TELEGRAM_TEXT_MAX = 4096
+
 ROOT = Path(__file__).resolve().parent
 
 
@@ -91,7 +91,10 @@ class TelegramChannel:
         if self.dry_run:
             print(f"[DRY-RUN Telegram]\n{redact(text, self.secrets)}\n")
             return SendResult(ok=True, dry_run=True)
-        if image_url and len(text) <= TELEGRAM_CAPTION_MAX:
+        size = telegram_size(text)
+        if size > TELEGRAM_TEXT_MAX:
+            return SendResult(False, "message_size", permanent=True)
+        if image_url and size <= TELEGRAM_CAPTION_MAX:
             try:
                 image = download(image_url, limits.get().image_bytes, limits.get().timeout_seconds)
             except (ValueError, OSError, HttpError, http.client.HTTPException):
@@ -106,7 +109,7 @@ class TelegramChannel:
             "sendMessage",
             {
                 "chat_id": self.chat_id,
-                "text": text[:TELEGRAM_TEXT_MAX],
+                "text": text,
                 "parse_mode": "HTML",
                 "link_preview_options": json.dumps({"is_disabled": True}),
             },

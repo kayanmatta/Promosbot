@@ -47,7 +47,7 @@ Os diagnósticos não adquirem a trava de produção, não inicializam o worker 
 
 ### Isolamento de falhas
 
-A normalização descarta apenas a linha malformada. Dados inválidos e erros de ranking ou montagem do link não interrompem as outras ofertas. A formatação é isolada por destino antes da reserva. Uma falha nessa etapa mantém a pendência sem consumir tentativa. Os diagnósticos usam etapa, posição ou identificador abreviado e classe do erro, sem reproduzir o conteúdo da exceção externa.
+A normalização descarta apenas a linha malformada. Dados inválidos e erros de ranking ou montagem do link não interrompem as outras ofertas. A formatação é isolada por destino antes da reserva. Uma falha nessa etapa não consome tentativa de envio e tem orçamento próprio conforme a seção 1.12. Os diagnósticos usam etapa, posição ou identificador abreviado e classe do erro, sem reproduzir o conteúdo da exceção externa.
 
 Depois do despacho, uma exceção do canal ou resposta inválida gera `UNKNOWN`. As gravações são feitas fora desse tratamento. Falhas do SQLite, payload persistido ilegível e violações de transição interrompem o ciclo e exigem investigação. Uma tentativa sem conclusão persistida passa a incerta na recuperação.
 
@@ -145,3 +145,9 @@ Pare o serviço e demais acessos, desative reinício automático e use apenas c�
 A ferramenta obtém a trava do publicador, verifica integridade, versão e estrutura, preserva previous-* fora da rotação e restaura pela transação SQLite. Em erro, mantenha o serviço parado, confira integridade e, se necessário, restaure previous-* pelo mesmo procedimento. Danos físicos ou banco ilegível exigem recuperação especializada em separado. A validação não autentica a origem.
 
 Antes de retomar, confira histórico, cooldown e fila contra previous-* e mensagens nos canais desde o snapshot. Entregas ausentes ou pendentes já enviadas podem duplicar. Reconcilie divergências offline com revisão administrativa, trate PROCESSING como incerto e use delivery_admin para UNKNOWN. Revise ml_oauth_state conforme a seção de rotação, reautorize tokens antigos e confira sessão separadamente. Não religue enquanto houver divergências sem avaliação.
+
+## Formatação e encerramento (1.12)
+
+O Telegram recebe HTML completo. A contagem conservadora em unidades UTF-16 considera o texto visível depois de interpretar tags geradas e entidades. Acima de 1024 unidades, use texto sem imagem. Para caber em 4096, o formatador remove loja e contexto histórico e reduz o título, mantendo preço, cupom, condições, link e divulgação. O provedor ainda pode recusar URLs extensas. Se o conteúdo obrigatório exceder o limite, a entrega passa a FAILED antes do envio. Outras falhas consecutivas de preparação permitem uma segunda avaliação. last_error=format identifica a etapa sem incrementar attempts.
+
+Em publicação com --once, 0 indica conclusão inclusive sem ofertas elegíveis, 1 indica trava ocupada, falha parcial ou total de coleta ou publicação, pendência UNKNOWN ou erro SQLite. Configuração inválida retorna 2. Interrupção retorna 130. Diagnósticos mantêm seus códigos próprios. Se interrompido entre reserva e confirmação persistida, o publicador deixa PROCESSING para recuperação como UNKNOWN no próximo ciclo. A limpeza libera a trava por último mesmo com erro no fechamento de outro recurso.

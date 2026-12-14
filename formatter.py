@@ -2,8 +2,23 @@
 from __future__ import annotations
 
 import html
+import re
 
 from models import Product
+
+TELEGRAM_CAPTION_MAX = 1024
+TELEGRAM_TEXT_MAX = 4096
+
+
+class MessageTooLong(ValueError):
+    """Campos obrigatórios não cabem numa mensagem."""
+
+
+def telegram_size(text: str) -> int:
+    # Somente HTML gerado aqui. Remova tags antes de decodificar texto escapado.
+    visible = html.unescape(re.sub(r"<[^>]*>", "", text))
+    return len(visible.encode("utf-16-le")) // 2
+
 
 STORE_LABELS = {
     "mercadolivre": "Mercado Livre",
@@ -25,13 +40,17 @@ def money(value: float) -> str:
 
 
 def shorten(title: str, limit: int = TITLE_MAX) -> str:
-    """Corta no fim de uma palavra, nunca no meio dela."""
+    """Prefere palavras inteiras, com limite rígido mesmo sem espaços."""
+    if limit <= 0:
+        return ""
     title = " ".join(title.split())
     if len(title) <= limit:
         return title
-    cut = title[: limit - 1]
-    if " " in cut:
-        cut = cut[: cut.rfind(" ")]
+    cut = title[:limit - 1]
+    if title[limit - 1] != " " and " " in cut:
+        boundary = cut.rfind(" ")
+        if boundary >= len(cut) // 2:
+            cut = cut[:boundary]
     return cut.rstrip(" ,;:-–") + "…"
 
 
@@ -58,12 +77,34 @@ def format_html(product: Product, link_url: str, disclosure: str = "") -> str:
     if product.coupon:
         cond = f" ({html.escape(product.coupon_note)})" if product.coupon_note else ""
         lines.append(f"🎟️ Cupom: <b>{html.escape(product.coupon)}</b>{cond}")
-    if product.note and not product.coupon:
+    if product.coupon_note and not product.coupon:
+        lines.append(f"ℹ️ {html.escape(product.coupon_note)}")
+    if product.note and product.note != product.coupon_note:
         lines.append(f"ℹ️ {html.escape(product.note)}")
+    store_index = len(lines)
     lines.append(_store_line(product, html.escape))
     lines += ["", f'🛒 <a href="{html.escape(link_url, quote=True)}">Comprar</a>']
     if disclosure:
         lines += ["", f"<i>{html.escape(disclosure)}</i>"]
+
+    def fits():
+        return telegram_size("\n".join(lines)) <= TELEGRAM_TEXT_MAX
+
+    if not fits():
+        del lines[store_index]
+    if not fits() and product.price_context:
+        del lines[3]
+    if not fits():
+        title = shorten(product.title)
+        lines[0] = ""
+        available = TELEGRAM_TEXT_MAX - telegram_size("\n".join(lines))
+        if available < 0:
+            raise MessageTooLong()
+        for size in range(len(title), 0, -1):
+            candidate = f"🔥 <b>{html.escape(shorten(title, size))}</b>"
+            if telegram_size(candidate) <= available:
+                lines[0] = candidate
+                break
     return "\n".join(lines)
 
 
