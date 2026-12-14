@@ -51,6 +51,11 @@ class WorkerTests(unittest.TestCase):
         result = self.run_with_mode("noise", lambda w: w.request({"cmd": "send", "to": "1@g.us", "text": "x"}))
         self.assertTrue(result["ok"])
 
+    def test_utf8_roundtrip(self):
+        text = "Promo\u00e7\u00e3o de caf\u00e9 \U0001f525"
+        result = self.run_with_mode("ok", lambda w: w.request({"cmd": "send", "to": "1@g.us", "text": text}))
+        self.assertEqual(result["echo"], text)
+
     def test_restarts_after_crash(self):
         def fn(worker):
             worker.request({"cmd": "send", "to": "1@g.us", "text": "a"})
