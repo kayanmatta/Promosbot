@@ -3,6 +3,8 @@
 Referência antes da documentação: commit `b2b4ffa`, com 151 de 151 testes aprovados no Windows.
 Marque uma tarefa como concluída após validar o resultado.
 
+A [visão do produto](PRODUCT_VISION.md) orienta as fases. [Ideias](IDEAS.md) são hipóteses. As fases 0 e 1 estão tecnicamente concluídas. As fases seguintes são planejadas.
+
 ## Fase 0 — Preparação
 
 - [x] 0.1 — Registrar a baseline inicial de testes.
@@ -15,7 +17,7 @@ Marque uma tarefa como concluída após validar o resultado.
 ### Situação e pendências na tarefa 0.5
 
 - Ruff indisponível no ambiente da baseline. A verificação de lint continua pendente.
-- A suíte ainda não foi validada no Linux.
+- A validação Linux posterior está registrada na revisão da Fase 1.
 - O cadastro de afiliado do Mercado Livre foi aprovado. A aplicação PromosBot continua em revisão.
 - A situação cadastral dos demais programas não foi confirmada.
 - A atribuição automática de comissões ainda não foi validada. A marcação interna de um link como rastreado não comprova a atribuição.
@@ -46,9 +48,17 @@ Fase 1 tecnicamente concluída no escopo local Windows. Regressão com 233 teste
 - 1.1 a 1.4 — Fila por destino substitui a recuperação inicial por JSON. Testes de ciclo, fila e incerteza cobrem reinício, expiração, deduplicação, retentativas e resolução manual.
 - 1.5 a 1.9 — Testes isolados cobrem falhas individuais, simulações, recursos, rede de saída e proteção de segredos.
 - 1.10 a 1.12 — Monitoramento, backup WAL e ciclo de vida validados com simulações e bancos temporários.
-- Pendências operacionais — validar Linux, Ruff, provedores e ACLs no ambiente de implantação. Agendar e ensaiar recuperação em ambiente controlado, proteger sessões separadamente e monitorar indisponibilidade do processo externamente. Sem garantia de entrega única.
+- Pendências operacionais — validar implantação Linux, lint com Ruff, provedores e ACLs no ambiente de implantação. Agendar e ensaiar recuperação em ambiente controlado, proteger sessões separadamente e monitorar indisponibilidade do processo externamente. Sem garantia de entrega única.
 
-## Fase 2 — Inteligência de promoções
+### Revisão pós-Fase 1
+
+Na baseline `f3b6a19`, a execução independente informada no Linux com Python 3.13.5 aprovou 233/233 testes em 6,652 segundos. Sintaxe Node.js aprovada na versão 22.16.0. Após E.2, 238/238 testes locais no Windows com Python 3.12.10. Esquema 5. Repetir a suíte atual no Linux e validar integrações reais em ambiente autorizado.
+
+## Fase 2 — Inteligência de promoções e achadinhos
+
+- [ ] Mapear categorias do Mercado Livre e medir cobertura por página.
+- [ ] Corrigir viés do ranking por volume de vendas e dados ausentes. Avaliar achadinhos em ranking separado.
+- [ ] Evoluir o histórico por anúncio, definir retenção histórica e distinguir observações de cache de novas medições.
 
 - [ ] Usar categorias reais dos produtos.
 - [ ] Controlar a paginação por fonte.
@@ -63,7 +73,11 @@ Fase 1 tecnicamente concluída no escopo local Windows. Regressão com 233 teste
 - [ ] Comparar preços entre lojas.
 - [ ] Revalidar a oferta antes da publicação.
 
-## Fase 3 — Publicação e monetização
+## Fase 3 — Grupos, painel administrativo inicial, site público e monetização
+
+- [ ] Pilotar os três grupos iniciais, avaliar alternativas autorizadas ao Baileys e validar custos.
+- [ ] Implementar Admin autenticado com pausa, regras de grupo, ofertas manuais, filas e integrações.
+- [ ] Implementar Public com convites, espelhos e páginas por publicação. Associar campanhas UTM aos destinos.
 
 - [ ] Automatizar a validação de links de afiliados com base nos critérios da tarefa 0.5.
 - [ ] Separar a coleta da publicação.
@@ -73,7 +87,7 @@ Fase 1 tecnicamente concluída no escopo local Windows. Regressão com 233 teste
 - [ ] Medir cliques, conversões e comissões quando os programas disponibilizarem esses dados.
 - [ ] Gerenciar ofertas expiradas.
 
-## Fase 4 — Escalabilidade
+## Fase 4 — Escalabilidade e administração avançada
 
 - [ ] Otimizar o SQLite a partir de medições.
 - [ ] Agrupar consultas e escritas em lote.
@@ -82,6 +96,12 @@ Fase 1 tecnicamente concluída no escopo local Windows. Regressão com 233 teste
 - [ ] Introduzir concorrência controlada.
 - [ ] Ampliar histórico e análise das métricas além dos 96 ciclos locais.
 - [ ] Configurar healthcheck, Docker Compose e reinicialização automática.
-- [ ] Criar um dashboard administrativo.
+- [ ] Ampliar o painel com auditoria, permissões e métricas operacionais.
 - [ ] Avaliar IA opcional.
 - [ ] Executar benchmarks de coleta, processamento e persistência.
+
+## Fase 5 — Estúdio de conteúdo e marketing orgânico
+
+- [ ] Criar Studio com filtros, templates, revisão de direitos das fotos e revalidação de preços.
+- [ ] Exportar slides, legendas e hashtags para publicação manual no TikTok e Instagram.
+- [ ] Comparar campanhas por criativo, entradas confirmadas, conversões, comissões e custos quando disponíveis.

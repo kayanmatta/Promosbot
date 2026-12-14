@@ -21,7 +21,7 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 ### Fluxo de um ciclo
 
 1. Na inicialização normal, `main()` adquire a trava associada ao banco. A cada ciclo, `collect_products()` consulta as fontes sequencialmente.
-2. `pending_candidates()` combina a coleta com a fila, filtra ofertas e deduplica por fonte e identificador externo ou URL. Verifica os destinos pendentes, aplica o filtro de mediana quando habilitado e ordena os candidatos.
+2. `pending_candidates()` e o ciclo compartilham a seleção. `latest_observations()` combina fila e coleta por fonte e identificador externo ou URL. Entre registros válidos vence o mais recente, com preferência pelo último em caso de empate. `_eligible()` aplica validade e filtros comerciais. Verifica os destinos pendentes, aplica o filtro de mediana quando habilitado e ordena os candidatos.
 3. `run_cycle()` registra os preços válidos após selecionar os candidatos. Assim, a mediana usada na seleção considera o histórico anterior ao ciclo.
 4. O publicador exclusivo recupera tentativas interrompidas no início de cada ciclo. Após a seleção, grava todas as entregas elegíveis antes do primeiro envio. Limites por categoria e por ciclo adiam o processamento.
 5. Cada destino é reservado por uma atualização condicional. A confirmação e a atualização do histórico de publicação compartilham a mesma transação. Um sucesso basta para contar a oferta como publicada.
@@ -76,7 +76,17 @@ Com o publicador parado para alterações, substitua o caminho e o ID de exemplo
 
 A ferramenta não envia mensagens. Ela usa a trava da instância e registra a decisão, horário, motivo anterior e eventual ID substituto em `delivery_resolutions`, na mesma transação da mudança de estado. O reenvio explícito abre nova entrega com orçamento próprio e vencimento original, mantendo a tentativa anterior para auditoria.
 
+### Revisão pós-Fase 1
+
+A ausência de nova observação permite recuperar a fila dentro da validade. Quando uma observação válida mais recente substitui a anterior e a oferta sai da seleção final, `stage()` encerra pendências PENDING e RETRY como EXPIRED com motivo superseded e remove a entrada legada. A atualização elegível preserva prazo original, espera e tentativas. SENT e UNKNOWN ficam intactos.
+
+Os coletores rejeitam moedas declaradas diferentes de BRL. Na ausência de indicação, mantêm a convenção BRL das fontes brasileiras. Não há câmbio. A validação do produto e do link final usa [política local de destinos](AFFILIATES.md), sem consultar redirecionamentos. Registros malformados descartados na coleta não confirmam expiração.
+
 ## Arquitetura pretendida
+
+A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.
+
+Hipótese técnica em avaliação — Next.js, TypeScript e Tailwind para a web e FastAPI para expor serviços Python. Preservar o worker Node.js e o SQLite inicialmente. Avaliar autenticação, isolamento entre áreas pública e administrativa, concorrência de escrita e custo de implantação antes da decisão. Nenhuma dependência web foi instalada.
 
 O [roadmap](ROADMAP.md) mantém inicialmente Python, Node.js e SQLite. Os itens abaixo são metas de evolução.
 
