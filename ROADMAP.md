@@ -54,6 +54,8 @@ Fase 1 tecnicamente concluída no escopo local Windows. Regressão com 233 teste
 
 Na baseline `f3b6a19`, a execução independente informada no Linux com Python 3.13.5 aprovou 233/233 testes em 6,652 segundos. Sintaxe Node.js aprovada na versão 22.16.0. Após E.2, 238/238 testes locais no Windows com Python 3.12.10. Esquema 5. Repetir a suíte atual no Linux e validar integrações reais em ambiente autorizado.
 
+A integração na branch `main` preservou a página existente em `docs/index.html`. A suíte integrada passou em 238/238 testes. O [README](README.md) reúne a demonstração e os guias de operação.
+
 ## Fase 2 — Inteligência de promoções e achadinhos
 
 - [ ] Mapear categorias do Mercado Livre e medir cobertura por página.

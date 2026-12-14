@@ -1,26 +1,72 @@
-# Bot de Promoções
+<div align="center">
 
-Coleta ofertas de fontes oficiais (feed da Awin) e outras fontes, filtra por desconto, gera link de afiliado e publica no Telegram e no WhatsApp.
-Usa só a biblioteca padrão do Python 3.10+. O WhatsApp usa Node (Baileys), veja a seção própria.
+# 🏷️ PromosBot
 
-```
-fontes → filtro (desconto, validade, idade) → link rastreado → canais
-   ↑ fila (backlog)                            ├─ Telegram (HTML, foto)
-   └─ SQLite: envio por canal, preço histórico └─ WhatsApp (worker Baileys, 1 conexão)
-```
+**Da descoberta de ofertas à publicação no Telegram e no WhatsApp**
+
+`Python 3.10+` · `SQLite · esquema 5` · `Node.js para Baileys` · `238 testes locais aprovados`
+
+[Início rápido](#início-rápido) · [Fontes](#fontes) · [Telegram](#telegram) · [WhatsApp](#whatsapp) · [Testes](#testes) · [Roadmap](ROADMAP.md)
+
+</div>
+
+O PromosBot reúne ofertas de lojas e marketplaces, compara preços com o histórico de cada anúncio e decide o que publicar em cada canal. A fila fica no SQLite para que o bot possa retomar entregas após uma interrupção.
+
+> **Exemplo** · Um produto de R$ 100 apareceu por R$ 50, mas o envio falhou. A coleta seguinte trouxe R$ 95. Com desconto mínimo de 20%, o bot encerra a pendência e evita anunciar os R$ 50 antigos. Se a fonte ficar temporariamente indisponível, a oferta pode voltar à fila de envio dentro da validade original.
 
 ## Início rápido
 
+Com Python 3.10 ou superior, execute na raiz do projeto. A demonstração usa apenas a biblioteca padrão e exemplos locais. Funciona sem credenciais, rede, Node.js ou banco de produção.
+
 ```bash
-cp .env.example .env              # preencha pelo menos TELEGRAM_* ou WHATSAPP_*
-python main.py --demo             # exemplos, sem rede e sem publicar
-python main.py --once --dry-run   # um ciclo real, só imprime (não grava no banco)
-python main.py --collect-only     # lista o que as fontes devolvem
-python main.py --once             # um ciclo publicando de verdade
-python main.py                    # loop contínuo a cada POLL_MINUTES
+python main.py --demo
 ```
 
-Códigos de saída: `0` ok, `2` configuração inválida (o bot não inicia), `130` interrompido.
+Para configurar fontes e canais, copie o modelo `.env.example` para um novo arquivo `.env` local **somente se ele ainda não existir**. Mantenha esse arquivo fora do Git.
+
+| Objetivo | Comando | Acesso externo |
+| --- | --- | --- |
+| Conferir os produtos coletados | `python main.py --collect-only` | Consulta fontes |
+| Pré-visualizar um ciclo | `python main.py --once --dry-run` | Consulta fontes, sem publicar |
+| Publicar um ciclo | `python main.py --once` | **Envio real** |
+| Operar continuamente | `python main.py` | **Envio real** a cada `POLL_MINUTES` |
+
+## Como uma oferta chega ao canal
+
+```mermaid
+flowchart LR
+    A[APIs e feeds] --> B[Observação mais recente]
+    F[(Fila SQLite)] --> B
+    B --> C[Filtros e ranking]
+    C --> D[Link e aviso de afiliado]
+    D --> F
+    F --> T[Telegram]
+    F --> W[WhatsApp]
+```
+
+| Etapa | O que já funciona |
+| --- | --- |
+| Descoberta | Mercado Livre, Shopee, Awin, KaBuM e endpoints JSON configuráveis |
+| Curadoria | Desconto, vendas, nota, palavras excluídas, mediana histórica opcional e limites por categoria |
+| Afiliação | Validação local de moeda e destino, montagem de links e aviso ao leitor |
+| Entrega | Fila por destino, espera progressiva, proteção contra duplicatas e revisão manual de envios incertos |
+| Operação | Monitoramento de ciclos, alertas, backup e restauração do SQLite |
+
+> [!IMPORTANT]
+> A validação local não confirma comissões, estoque em tempo real ou entrega pelo provedor. As integrações reais ainda precisam de validação. Baileys é uma integração não oficial com risco de bloqueio do número.
+
+## Estado do projeto
+
+As fases de preparação e confiabilidade estão tecnicamente concluídas. A próxima fase prevê comparação entre lojas, revalidação antes do envio e um ranking separado para achadinhos. Painel administrativo, site público, estúdio de carrosséis e análise de campanhas estão planejados.
+
+| Quero entender… | Onde consultar |
+| --- | --- |
+| O produto e os grupos pretendidos | [Visão do produto](PRODUCT_VISION.md) · [Ideias](IDEAS.md) |
+| O que já foi entregue e os próximos passos | [Roadmap](ROADMAP.md) |
+| A fila, a recuperação e os cuidados de operação | [Arquitetura](ARCHITECTURE.md) · [Entregas incertas](ARCHITECTURE.md#entregas-incertas) |
+| As regras e limitações comerciais | [Afiliados](AFFILIATES.md) |
+
+---
 
 ## Fontes
 
@@ -31,7 +77,7 @@ Códigos de saída: `0` ok, `2` configuração inválida (o bot não inicia), `1
 3. Teste com `python main.py --collect-only`. As linhas com `shopee` mostram quantas ofertas passaram.
 
 Como o feed é lido:
-- Cada produto já vem com o link de afiliado (`product_short link`), então sai rastreado.
+- O campo `product_short_link` pode fornecer um link curto da Shopee. Confira a atribuição nos relatórios do programa.
 - Preço de venda e preço cheio vêm do próprio feed, e o desconto é calculado a partir deles.
 - Só entram produtos com **nota igual ou acima de `SHOPEE_MIN_RATING`** (padrão 4,8).
 - O feed **não traz quantidade de vendas**. A ordenação usa o desconto somado a um bônus pela nota. Isso não garante que o produto venda muito.
@@ -50,7 +96,7 @@ A KaBuM tem programa de afiliados oficial pela **Awin** (aceita pessoa física m
 
 Os campos lidos são os padrões do feed da Awin: `product_name`, `search_price`, `rrp_price`, `currency`, `in_stock`, `aw_deep_link`, `merchant_deep_link`, `aw_image_url` e `merchant_image_url`. Aceita CSV ou XML, com ou sem gzip.
 
-> **Atenção:** não consegui acessar um feed real da Awin daqui. A leitura foi testada com arquivos de exemplo no formato da documentação. Na primeira execução, rode `python main.py --collect-only` e confira se os produtos aparecem com `afiliado`.
+> A leitura da Awin foi testada com exemplos locais. Valide o feed autorizado e a atribuição comercial antes de operar.
 
 O feed é baixado no máximo a cada `AWIN_REFRESH_MINUTES`. Se o download falhar, o bot usa a última cópia.
 
@@ -91,11 +137,11 @@ O bot não contorna bloqueios. Ele registra o erro e segue com as outras fontes.
 
 ## Regras de envio
 
-- **Por canal:** cada oferta é registrada por canal. Se o Telegram falhar e o WhatsApp funcionar, o próximo ciclo reenvia só para o Telegram.
+- **Por canal** — Uma falha temporária confirmada permite nova tentativa apenas no destino pendente. Resultado incerto vira `UNKNOWN` e exige revisão manual.
 - **Repostagem:** oferta já enviada a um canal só volta depois de `REPOST_COOLDOWN_DAYS`, e só se o preço tiver caído `REPOST_PRICE_DROP_PCT`.
 - **Mesmo ciclo:** a mesma oferta em buscas diferentes é publicada uma vez.
 - **Descontos:** entre `MIN_DISCOUNT_PCT` e `MAX_DISCOUNT_PCT` (padrão 20% a 80%). Acima disso, quase sempre é preço original errado.
-- **Fila:** o que não coube em `MAX_POSTS_PER_CYCLE` entra na fila. Ofertas da fila mais velhas que `BACKLOG_MAX_AGE_MINUTES` são descartadas.
+- **Fila** — Ofertas além de `MAX_POSTS_PER_CYCLE` aguardam na fila. A validade usa `BACKLOG_MAX_AGE_MINUTES` ou `FEED_MAX_AGE_MINUTES`, conforme a fonte.
 - **Demonstração** (`--demo`) usa apenas exemplos locais, sem rede ou leitura da configuração de produção.
 - **Diagnóstico** (`--dry-run` e `--collect-only`) consulta fontes externas, sem publicação, worker, gravação de logs em arquivo ou acesso ao banco de produção. A prévia usa SQLite em memória. A coleta isolada apenas lista os produtos. Sem `ML_ACCESS_TOKEN` válido, a busca do Mercado Livre pode ficar indisponível. Nenhum diagnóstico renova tokens. Veja [modos de execução](ARCHITECTURE.md#modos-de-execução).
 - **Sem canal:** o bot não inicia fora do dry-run. Antes ele marcava ofertas como enviadas sem enviar.
@@ -106,13 +152,13 @@ O bot não contorna bloqueios. Ele registra o erro e segue com as outras fontes.
 2. Adicione o bot como **administrador** do canal, com permissão de postar.
 3. `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` (o ID começa com `-100`).
 
-Mensagens usam HTML, com todo texto dinâmico escapado. Tenta foto primeiro. Se a legenda passar de 1024 caracteres ou a foto falhar, envia só texto, sem cortar o link.
+O Telegram recebe HTML com texto escapado. Legendas longas seguem como texto. Após despacho de foto, o fallback para texto exige rejeição HTTP 400 sem espera solicitada.
 
-## WhatsApp (leia antes de ativar)
+## WhatsApp
 
 O WhatsApp **não oficial** pode banir o número, principalmente com volume alto ou postagens em grupos de terceiros. Use número dedicado e comece com 1 grupo que você controla.
 
-### Modo Baileys (recomendado): worker com uma conexão
+### Baileys com conexão persistente
 
 `WHATSAPP_MODE=baileys` usa `whatsapp-test/worker.mjs`. Ele mantém **uma** conexão aberta e recebe os envios do bot. Não abre uma conexão nova por mensagem.
 
@@ -169,7 +215,7 @@ python -m unittest discover -s tests -t .
 
 Cobrem: parsing do feed da Awin (CSV, XML, gzip), filtros e cache do feed, links rastreados, aviso de afiliado só em link rastreado, cooldown e queda de preço, envio independente por canal, fila e limite, validação de configuração, o protocolo do worker do WhatsApp (com um imitador em Python), reinício após queda e timeout.
 
-Os testes **não** acessam a rede nem o WhatsApp. O que foi verificado de verdade: o `worker.mjs` roda no Node e recusa corretamente quando não há sessão. Ainda falta testar com uma sessão real pareada, com um feed real da Awin e com um canal de teste.
+A suíte usa bancos temporários ou em memória e serviços simulados. A [validação registrada](ROADMAP.md) distingue a execução local atual da baseline testada no Linux.
 
 ## Estrutura
 
@@ -177,8 +223,8 @@ Os testes **não** acessam a rede nem o WhatsApp. O que foi verificado de verdad
 |---|---|
 | `main.py` | Ciclo, fila, regras de envio, CLI |
 | `config.py` | Variáveis de ambiente, `.env`, validação e avisos |
-| `collectors.py` | Awin (oficial), Mercado Livre, KaBuM (não oficial), JSON genérico |
-| `affiliate.py` | Links rastreados e validação de templates |
+| `collectors.py` | Awin, Shopee, Mercado Livre, KaBuM e JSON genérico |
+| `affiliate.py`, `destinations.py` | Montagem dos links e validação local por fonte |
 | `notifiers.py` | Telegram, Evolution, worker Baileys |
 | `formatter.py` | Textos das mensagens |
 | `storage.py` | SQLite: envio por canal, histórico de preço, migração |
@@ -189,11 +235,11 @@ Os testes **não** acessam a rede nem o WhatsApp. O que foi verificado de verdad
 
 ## Segurança
 
-- Segredos apenas no `.env`. O `.gitignore` e o `.dockerignore` cobrem `.env`, banco e `auth-promo`.
+- Proteja a configuração, os tokens OAuth persistidos no SQLite, as sessões e os backups. Veja [credenciais e rotação](ARCHITECTURE.md#credenciais-e-rotação-19).
 - Mensagens de erro são redigidas antes de ir para o log (token do Telegram, chave da API).
 - A pasta `whatsapp-test/auth-promo/` é a credencial do número. **Não compartilhe, não coloque em zip, não versione.**
 - Se algum segredo vazar (token do bot, chave, sessão do WhatsApp), revogue: token no @BotFather, chave no painel, e em WhatsApp > Aparelhos conectados desconecte o aparelho e repareie.
-- `.pre-commit-config.yaml` (opcional) impede commits com segredos.
+- O pre-commit opcional ajuda a detectar segredos. Revise os arquivos antes de cada commit.
 
 ## Solução de problemas
 
