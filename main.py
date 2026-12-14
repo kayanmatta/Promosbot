@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import logging.handlers
 import os
@@ -167,6 +168,12 @@ def discount_breakdown(products: list[Product], settings: Settings) -> Counter:
     return counts
 
 
+def expires_at(product: Product, settings: Settings) -> datetime:
+    feed = product.source in settings.awin_feeds or (product.source == "shopee" and settings.shopee_feed_url)
+    minutes = settings.feed_max_age_minutes if feed else settings.backlog_max_age_minutes
+    return product.fetched_at + timedelta(minutes=minutes)
+
+
 def pending_candidates(
     products: list[Product],
     backlog: list[Product],
@@ -176,19 +183,13 @@ def pending_candidates(
     now: datetime,
 ) -> list[tuple[Product, list[str]]]:
     """Junta fila e produtos novos, remove duplicatas e devolve (produto, canais que ainda precisam)."""
-    feed_sources = set(settings.awin_feeds) | ({"shopee"} if settings.shopee_feed_url else set())
     best: dict[str, Product] = {}
     for product in [*backlog, *products]:
         if not product.is_valid():
             continue
         if not settings.min_discount_pct <= product.discount_pct <= settings.max_discount_pct:
             continue
-        limit_minutes = (
-            settings.feed_max_age_minutes
-            if product.source in feed_sources
-            else settings.backlog_max_age_minutes
-        )
-        if now - product.fetched_at > timedelta(minutes=limit_minutes):
+        if now > expires_at(product, settings):
             continue
         current = best.get(product.dedupe_key)
         if current is None or (product.fetched_at, product.discount_pct) > (current.fetched_at, current.discount_pct):
@@ -207,7 +208,8 @@ def pending_candidates(
         needed = [
             name
             for name in channel_names
-            if not product.retry_channels or name in product.retry_channels
+            if (not product.retry_channels or name in product.retry_channels
+                or (name.startswith("telegram:") and "telegram" in product.retry_channels))
             if store.needs_delivery(product, name, now=now,
                                     cooldown_days=settings.repost_cooldown_days,
                                     drop_pct=settings.repost_price_drop_pct)
@@ -246,36 +248,47 @@ def run_cycle(
     *,
     now: datetime,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] | None = None,
 ) -> tuple[CycleReport, list[Product]]:
     report = CycleReport(collected=len(products))
-    by_name = {channel.name: channel for channel in channels}
-    candidates = pending_candidates(products, backlog, store, list(by_name), settings, now)
+    by_name = {}
+    for channel in channels:
+        name = channel.name
+        if isinstance(channel, TelegramChannel) and channel.chat_id:
+            name += ":" + hashlib.sha256(channel.chat_id.encode()).hexdigest()
+        by_name[name] = channel
+    current_time = clock or (lambda: now)
+    store.recover_queue(now)
+    saved = store.load_backlog()
+    known = {item.dedupe_key for item in saved}
+    saved.extend(item for item in backlog if item.dedupe_key not in known)
+    candidates = pending_candidates(products, saved, store, list(by_name), settings, now)
     report.candidates = len(candidates)
 
     for product in products:
         if product.is_valid():
             store.record_price(product, now)
 
-    new_backlog: list[Product] = []
-    per_category: Counter = Counter()
+    ready = []
     for product, needed in candidates:
-        if report.posted >= settings.max_posts_per_cycle:
-            new_backlog.append(product)  # fica para o próximo ciclo
-            continue
-        category = product.category or product.source
-        if per_category[category] >= settings.max_per_category_per_cycle:
-            new_backlog.append(product)  # categoria já cheia neste ciclo: não deixa uma dominar
-            continue
         link: Link = builder.build(product)
         if settings.require_affiliate and not link.tracked:
             report.untracked_skipped += 1
             logger.warning("Sem link de afiliado para %s: oferta ignorada", product.source)
             continue
-        # O aviso de afiliado só entra quando o link é de fato rastreado.
+        ready.append((product, needed, link))
+
+    store.stage(((p, names, expires_at(p, settings)) for p, names, _ in ready), now)
+    per_category: Counter = Counter()
+    for product, needed, link in ready:
+        if report.posted >= settings.max_posts_per_cycle:
+            break
+        category = product.category or product.source
+        if per_category[category] >= settings.max_per_category_per_cycle:
+            continue
         disclosure = settings.disclosure_text if link.tracked else ""
 
         any_ok = False
-        failed_channels = []
         for name in needed:
             channel = by_name.get(name)
             if channel is None:
@@ -285,26 +298,27 @@ def run_cycle(
                 if channel.kind == "html"
                 else format_plain(product, link.url, disclosure)
             )
+            job = store.claim(product, name, current_time())
+            if job is None:
+                continue
             result: SendResult = channel.send(text, product.image_url)
+            state = "SENT" if result.ok else "UNKNOWN" if result.uncertain else "RETRY"
+            store.finish(job, state, current_time())
             if result.ok:
                 any_ok = True
-                store.mark_sent(product, name, now)  # só este canal; os outros tentam de novo
             elif result.uncertain:
                 logger.warning("Entrega incerta em %s para '%s': %s", name, product.title[:60], result.error)
             else:
-                failed_channels.append(name)
                 report.failed_sends += 1
                 logger.error("Falha em %s para '%s': %s", name, product.title[:60], result.error)
             sleep(settings.send_interval_seconds)
-        if failed_channels:
-            new_backlog.append(replace(product, retry_channels=tuple(failed_channels)))
         if any_ok:
             report.posted += 1
             per_category[category] += 1
             logger.info("[ok] %s -%.0f%% %s", product.source, product.discount_pct, product.title[:70])
 
+    new_backlog = store.load_backlog()
     report.backlog = len(new_backlog)
-    store.save_backlog(new_backlog, now=now)
     store.prune_price_history(now=now)
     logger.info(
         "Ciclo: %d coletados, %d candidatos, %d publicados, %d falhas de envio, %d sem afiliado, %d na fila",
@@ -469,7 +483,6 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         collectors = build_collectors(settings, token_store)
-        backlog = store.load_backlog()
         empty_cycles = 0
         while True:
             try:
@@ -477,7 +490,8 @@ def main(argv: list[str] | None = None) -> int:
                 products, source_errors = collect_products(collectors)
                 if products:
                     logger.info("Descontos desta coleta: %s", dict(discount_breakdown(products, settings)))
-                _, backlog = run_cycle(settings, channels, builder, store, products, backlog, now=now)
+                run_cycle(settings, channels, builder, store, products, [], now=now,
+                          clock=lambda: datetime.now(timezone.utc))
                 empty_cycles = empty_cycles + 1 if not products else 0
                 if empty_cycles == settings.alert_after_empty_cycles:
                     _alert(channels, f"⚠️ Nenhum produto coletado em {empty_cycles} ciclos. Erros: "

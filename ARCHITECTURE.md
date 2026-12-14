@@ -20,16 +20,18 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 
 ### Fluxo de um ciclo
 
-1. Na inicialização normal, `main()` adquire a trava associada ao banco e carrega a fila salva. A cada ciclo, `collect_products()` consulta as fontes sequencialmente.
+1. Na inicialização normal, `main()` adquire a trava associada ao banco. A cada ciclo, `collect_products()` consulta as fontes sequencialmente.
 2. `pending_candidates()` combina a coleta com a fila, filtra ofertas e deduplica por fonte e identificador externo ou URL. Verifica os destinos pendentes, aplica o filtro de mediana quando habilitado e ordena os candidatos.
 3. `run_cycle()` registra os preços válidos após selecionar os candidatos. Assim, a mediana usada na seleção considera o histórico anterior ao ciclo.
-4. Ofertas adiadas por limites de publicação voltam à fila. Para as demais, o bot monta o link, aplica `REQUIRE_AFFILIATE`, formata a mensagem e envia sequencialmente aos destinos pendentes.
-5. Cada envio confirmado atualiza `deliveries`. Basta um destino ter sucesso para a oferta contar como publicada. O ciclo substitui a fila salva, remove preços antigos e registra um resumo nos logs.
+4. O publicador exclusivo recupera tentativas interrompidas no início de cada ciclo. Após a seleção, grava todas as entregas elegíveis antes do primeiro envio. Limites por categoria e por ciclo adiam o processamento.
+5. Cada destino é reservado por uma atualização condicional. A confirmação e a atualização do histórico de publicação compartilham a mesma transação. Um sucesso basta para contar a oferta como publicada.
 
 ### Estado e limitações
 
 - `deliveries` guarda o último envio por oferta e canal. `price_history` registra preços por chave de deduplicação. `kv` guarda estado como os tokens OAuth.
-- `backlog` persiste ofertas adiadas, sem controlar tentativas por destino. Se um envio falhar, a nova tentativa pode depender de outra coleta. Uma interrupção entre envio e confirmação local pode causar duplicação.
+- No esquema v4, `delivery_queue` é a fonte de estado. Cada entrega possui ID, chave da oferta, destino, produto serializado, preço, validade, horários, tentativas e código de erro. Há no máximo uma linha ativa por chave e destino. Telegram usa o hash do chat e consulta também o histórico legado.
+- A migração transacional preserva `backlog` como entrada legada. A conversão precisa dos canais configurados e remove a entrada na mesma transação em que cria as entregas. A lista devolvida pelo ciclo é uma projeção, sem regravação integral.
+- `PENDING` e `RETRY` podem passar a `PROCESSING` ou `EXPIRED`. O resultado é `SENT`, `RETRY`, `FAILED` ou `UNKNOWN`. Uma interrupção em processamento gera `UNKNOWN` e bloqueia nova coleta para esse destino. Republicações elegíveis criam uma linha nova.
 - O alerta de coleta vazia considera a quantidade coletada. Um ciclo com produtos e nenhuma publicação não aciona esse alerta.
 - `--dry-run` e `--collect-only` podem usar o banco real para renovar tokens do Mercado Livre. Os testes automatizados usam recursos isolados.
 
@@ -37,7 +39,7 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 
 O [roadmap](ROADMAP.md) mantém inicialmente Python, Node.js e SQLite. Os itens abaixo são metas de evolução.
 
-1. **Confiabilidade** — persistir cada entrega por destino, com tentativas, próxima execução e tratamento de resultados incertos. Isolar falhas e proteger as entradas externas.
+1. **Confiabilidade** — isolar falhas e proteger as entradas externas.
 2. **Inteligência** — associar anúncios equivalentes a um produto, comparar o preço efetivo com seu histórico e revalidar os dados antes do envio.
 3. **Publicação** — separar coleta e envio. O publicador consumirá a fila conforme regras de cada destino e validará os links de afiliados.
 4. **Escala e operação** — medir o desempenho, agrupar operações SQLite, controlar concorrência e expor métricas e estado de saúde.

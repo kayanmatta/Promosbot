@@ -2,7 +2,7 @@
 
 deliveries: uma linha por (oferta, canal). Assim, falha no WhatsApp não reenvia pro Telegram.
 price_history: preços vistos, para filtro de mediana histórica e menor preço.
-backlog: fila de ofertas pendentes entre ciclos/reinícios.
+delivery_queue: estado por oferta e destino. backlog: entrada legada da versão 3.
 Linhas com channel='*' vêm do schema antigo (tabela 'posted') e valem para todos os canais.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 from config import _restrict_permissions
 from models import Product
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 PRICE_HEARTBEAT_HOURS = 24
 
 
@@ -83,7 +83,11 @@ def _deserialize_product(raw: str) -> Product | None:
 class SeenStore:
     def __init__(self, db_path: str = "promos.db") -> None:
         self.conn = sqlite3.connect(db_path)
-        self._migrate()
+        try:
+            self._migrate()
+        except Exception:
+            self.conn.close()
+            raise
         if db_path != ":memory:" and not db_path.startswith("file:"):
             _restrict_permissions(Path(db_path))
 
@@ -95,9 +99,18 @@ class SeenStore:
 
     def _migrate(self) -> None:
         version = self.conn.execute("PRAGMA user_version").fetchone()[0]
-        if version >= SCHEMA_VERSION:
+        if version > SCHEMA_VERSION:
+            raise RuntimeError("Versão do banco mais recente que a aplicação")
+        if version == SCHEMA_VERSION:
             return
         self.conn.execute("PRAGMA journal_mode=WAL")
+        with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            self._create_schema(version)
+            self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def _create_schema(self, version: int) -> None:
         self.conn.execute(
             """CREATE TABLE IF NOT EXISTS deliveries (
                 dedupe_key TEXT NOT NULL,
@@ -138,16 +151,93 @@ class SeenStore:
                 updated_at TEXT NOT NULL
             )"""
         )
-        self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        self.conn.commit()
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS delivery_queue (
+            id INTEGER PRIMARY KEY, dedupe_key TEXT NOT NULL, channel TEXT NOT NULL,
+            payload TEXT NOT NULL, price REAL NOT NULL,
+            state TEXT NOT NULL CHECK(state IN
+                ('PENDING','PROCESSING','SENT','RETRY','UNKNOWN','FAILED','EXPIRED')),
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0, next_attempt TEXT, last_error TEXT, message_id TEXT
+        )""")
+        self.conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS queue_active
+            ON delivery_queue(dedupe_key, channel)
+            WHERE state IN ('PENDING','RETRY','PROCESSING','UNKNOWN')""")
+        self.conn.execute("""CREATE INDEX IF NOT EXISTS queue_lookup
+            ON delivery_queue(dedupe_key, channel, state, expires_at)""")
+
+    def recover_queue(self, now: datetime) -> None:
+        """Somente o publicador exclusivo pode recuperar tentativas interrompidas."""
+        stamp = now.isoformat()
+        with self.conn:
+            self.conn.execute("""UPDATE delivery_queue SET state='UNKNOWN', updated_at=?,
+                last_error='interrupted' WHERE state='PROCESSING'""", (stamp,))
+            self.conn.execute("""UPDATE delivery_queue SET state='EXPIRED', updated_at=?, next_attempt=NULL
+                WHERE state IN ('PENDING','RETRY') AND expires_at < ?""", (stamp, stamp))
+
+    def stage(self, entries, now: datetime) -> None:
+        """Persiste o lote inteiro antes do primeiro envio, inclusive itens adiados por limites."""
+        stamp = now.isoformat()
+        with self.conn:
+            for product, channels, expiry in entries:
+                key = product.dedupe_key
+                payload = _serialize_product(product)
+                for channel in channels:
+                    self.conn.execute("""INSERT INTO delivery_queue
+                        (dedupe_key,channel,payload,price,state,created_at,updated_at,expires_at,next_attempt)
+                        SELECT ?,?,?,?,'PENDING',?,?,?,? WHERE NOT EXISTS (
+                            SELECT 1 FROM delivery_queue WHERE dedupe_key=? AND channel=?
+                            AND state='FAILED' AND expires_at >= ?)
+                        ON CONFLICT DO NOTHING""",
+                        (key, channel, payload, product.price, stamp, stamp, expiry.isoformat(), stamp,
+                         key, channel, stamp))
+                    # Uma nova observação pode atualizar o preço, nunca o prazo ou as tentativas.
+                    self.conn.execute("""UPDATE delivery_queue SET payload=?,price=?,updated_at=?
+                        WHERE dedupe_key=? AND channel=? AND state IN ('PENDING','RETRY') AND payload<>?""",
+                        (payload, product.price, stamp, key, channel, payload))
+                self.conn.execute("DELETE FROM backlog WHERE dedupe_key=?", (key,))
+
+    def claim(self, product: Product, channel: str, now: datetime) -> int | None:
+        stamp = now.isoformat()
+        with self.conn:
+            cursor = self.conn.execute("""UPDATE delivery_queue SET state='PROCESSING',
+                attempts=attempts+1, updated_at=?, next_attempt=NULL
+                WHERE dedupe_key=? AND channel=? AND state IN ('PENDING','RETRY')
+                  AND expires_at>=? AND next_attempt<=?""", (stamp, product.dedupe_key, channel, stamp, stamp))
+            if not cursor.rowcount:
+                return None
+            return self.conn.execute("""SELECT id FROM delivery_queue
+                WHERE dedupe_key=? AND channel=? AND state='PROCESSING'""",
+                (product.dedupe_key, channel)).fetchone()[0]
+
+    def finish(self, job: int, state: str, now: datetime) -> None:
+        if state not in ('SENT', 'UNKNOWN', 'RETRY', 'FAILED'):
+            raise ValueError(state)
+        stamp = now.isoformat()
+        with self.conn:
+            cursor = self.conn.execute("""UPDATE delivery_queue SET state=?,updated_at=?,
+                next_attempt=?,last_error=? WHERE id=? AND state='PROCESSING'""",
+                (state, stamp, stamp if state == 'RETRY' else None,
+                 {'UNKNOWN': 'unconfirmed', 'RETRY': 'rejected', 'FAILED': 'failed'}.get(state), job))
+            if not cursor.rowcount:
+                raise RuntimeError("Transição de entrega inválida")
+            if state == 'SENT':
+                self._publish_history(job, now)
+
+    def _publish_history(self, job: int, now: datetime) -> None:
+        payload, channel = self.conn.execute(
+            "SELECT payload, channel FROM delivery_queue WHERE id=?", (job,)).fetchone()
+        product = _deserialize_product(payload)
+        if product is None:
+            raise ValueError("Payload inválido")
+        self._write_sent(product, channel, now)
 
     def _last_delivery(self, dedupe_key: str, channel: str) -> tuple[float, datetime] | None:
         row = self.conn.execute(
             """SELECT price, sent_at FROM deliveries
-               WHERE dedupe_key = ? AND channel IN (?, '*')
+               WHERE dedupe_key = ? AND channel IN (?, ?, '*')
                ORDER BY CASE WHEN channel = ? THEN 0 ELSE 1 END, sent_at DESC
                LIMIT 1""",
-            (dedupe_key, channel, channel),
+            (dedupe_key, channel, "telegram" if channel.startswith("telegram:") else channel, channel),
         ).fetchone()
         if row is None:
             return None
@@ -173,6 +263,10 @@ class SeenStore:
         return product.price <= last_price * (1 - drop_pct / 100)
 
     def mark_sent(self, product: Product, channel: str, now: datetime | None = None) -> None:
+        with self.conn:
+            self._write_sent(product, channel, now or _now())
+
+    def _write_sent(self, product: Product, channel: str, now: datetime) -> None:
         self.conn.execute(
             """INSERT OR REPLACE INTO deliveries (dedupe_key, channel, price, title, url, sent_at)
                VALUES (?, ?, ?, ?, ?, ?)""",
@@ -185,7 +279,6 @@ class SeenStore:
                 (now or _now()).isoformat(),
             ),
         )
-        self.conn.commit()
 
     def record_price(self, product: Product, now: datetime | None = None) -> bool:
         """Grava no histórico quando o preço muda ou após 24h desde o último registro."""
@@ -239,7 +332,18 @@ class SeenStore:
             product = _deserialize_product(raw)
             if product is not None:
                 products.append(product)
-        return products
+        # Projeção para seleção e relatórios. Nunca regravar essa lista como fila.
+        queued: dict[str, Product] = {}
+        for key, channel, raw in self.conn.execute("""SELECT dedupe_key,channel,payload
+                FROM delivery_queue WHERE state IN ('PENDING','RETRY') ORDER BY id"""):
+            if key not in queued:
+                item = _deserialize_product(raw)
+                if item is None:
+                    raise ValueError("Payload inválido")
+                item.retry_channels = ()
+                queued[key] = item
+            queued[key].retry_channels += (channel,)
+        return products + list(queued.values())
 
     def save_backlog(self, products: list[Product], now: datetime | None = None) -> None:
         when = (now or _now()).isoformat()
