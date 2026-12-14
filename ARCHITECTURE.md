@@ -129,3 +129,19 @@ O SQLite guarda tokens na chave ml_oauth_state da tabela kv. O banco, seus auxil
 monitor.py conserva em kv/monitor 96 ciclos completos e o estado de alerta. Duração exclui alertas. Descartes contam entradas da coleta válida sem seleção única, incluindo duplicatas. Seleção inclui fila. Fonte usa SHA-256 abreviado de posição (desde zero), dois pontos e nome. Destino usa hash do nome interno. Cache vencido registra idade. Sem elegíveis nem pendências, publicação ociosa é normal.
 
 ALERT_AFTER_EMPTY_CYCLES (3) vale para incidentes consecutivos, incluindo fila com 100 entregas ou idade de uma hora. UNKNOWN é imediato, sujeito ao limite global. Um resumo Telegram por vez, intervalo mínimo cinco minutos, lembrete horário, até três tentativas antes de pausa de uma hora. Recuperação no próximo resumo elegível. Sem Telegram, consulte logs. Não detecta processo parado.
+
+## Backup e restauração SQLite (1.11)
+
+Use caminhos absolutos canônicos e diretório exclusivo local com suporte a hard links, 0700 no POSIX e ACL privada no Windows. Agende externamente sem sobreposição. Exemplo com banco ativo em WAL
+
+    python backup_admin.py --db /dados/promos.db --folder /dados/copias backup --keep 7
+
+Retenção de 1 a 365 snapshots (7 por caminho por padrão). Somente arquivos com padrão gerado pela ferramenta entram na rotação. Não reutilize esses nomes. Guarde também cópias externas criptografadas. Contêm tokens e dados sensíveis. Sessões e .env exigem proteção e recuperação separadas.
+
+Pare o serviço e demais acessos, desative reinício automático e use apenas cópia autônoma confiável do mesmo ambiente e versão. Banco atual deve existir e permitir cópia íntegra. Exemplo
+
+    python backup_admin.py --db /dados/promos.db --folder /dados/copias restore /dados/copias/exemplo.sqlite --confirm RESTORE
+
+A ferramenta obtém a trava do publicador, verifica integridade, versão e estrutura, preserva previous-* fora da rotação e restaura pela transação SQLite. Em erro, mantenha o serviço parado, confira integridade e, se necessário, restaure previous-* pelo mesmo procedimento. Danos físicos ou banco ilegível exigem recuperação especializada em separado. A validação não autentica a origem.
+
+Antes de retomar, confira histórico, cooldown e fila contra previous-* e mensagens nos canais desde o snapshot. Entregas ausentes ou pendentes já enviadas podem duplicar. Reconcilie divergências offline com revisão administrativa, trate PROCESSING como incerto e use delivery_admin para UNKNOWN. Revise ml_oauth_state conforme a seção de rotação, reautorize tokens antigos e confira sessão separadamente. Não religue enquanto houver divergências sem avaliação.
