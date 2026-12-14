@@ -35,6 +35,12 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 - O alerta de coleta vazia considera a quantidade coletada. Um ciclo com produtos e nenhuma publicação não aciona esse alerta.
 - `--dry-run` e `--collect-only` podem usar o banco real para renovar tokens do Mercado Livre. Os testes automatizados usam recursos isolados.
 
+### Isolamento de falhas
+
+A normalização descarta apenas a linha malformada. Dados inválidos e erros de ranking ou montagem do link não interrompem as outras ofertas. A formatação é isolada por destino antes da reserva. Uma falha nessa etapa mantém a pendência sem consumir tentativa. Os diagnósticos usam etapa, posição ou identificador abreviado e classe do erro, sem reproduzir o conteúdo da exceção externa.
+
+Depois do despacho, uma exceção do canal ou resposta inválida gera `UNKNOWN`. As gravações são feitas fora desse tratamento. Falhas do SQLite, payload persistido ilegível e violações de transição interrompem o ciclo e exigem investigação. Uma tentativa sem conclusão persistida passa a incerta na recuperação.
+
 ### Política de entrega
 
 - `DELIVERY_MAX_ATTEMPTS` inclui a primeira tentativa (padrão 5, intervalo 1–100). `DELIVERY_ATTEMPTS_PER_CYCLE` limita reservas por ciclo (padrão 30, intervalo 1–10000). Os limites de publicação por oferta e categoria continuam valendo.

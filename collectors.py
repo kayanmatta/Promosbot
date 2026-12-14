@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import csv
 import gzip
+import http.client
 import io
 import logging
 import re
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
+import zlib
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, Callable
 
@@ -22,6 +25,18 @@ logger = logging.getLogger(__name__)
 
 class CollectorError(RuntimeError):
     pass
+
+
+FETCH_ERRORS = (HttpError, OSError, EOFError, ValueError, csv.Error, ET.ParseError, http.client.HTTPException, zlib.error)
+
+
+@contextmanager
+def _normalize_item(source: str, index: int):
+    """Restrito à conversão de uma linha, sem operações de rede ou banco."""
+    try:
+        yield
+    except (ValueError, TypeError, AttributeError, LookupError, ArithmeticError, RuntimeError) as exc:
+        logger.warning("Normalização fonte=%s item=%d erro=%s", source, index, type(exc).__name__)
 
 
 def _bump(stats: dict[str, int] | None, key: str) -> None:
@@ -89,7 +104,7 @@ def parse_feed(raw: bytes) -> list[dict[str, str]]:
     text = raw.decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(text))
     return [
-        {(key or "").strip().lower(): (value or "").strip() for key, value in row.items()}
+        {(key or "").strip().lower(): (value or "").strip() for key, value in row.items() if key is not None}
         for row in reader
     ]
 
@@ -173,24 +188,25 @@ class AwinFeedCollector:
             try:
                 raw = self._fetch(self.feed_url)
                 rows = parse_feed(raw)
-            except Exception as exc:
+            except FETCH_ERRORS as exc:
                 if self._cache is None:
-                    raise CollectorError(f"feed da Awin falhou: {exc}") from exc
-                logger.warning("%s: feed falhou, usando cache anterior (%s)", self.source, exc)
+                    raise CollectorError(f"feed da Awin falhou: {type(exc).__name__}") from exc
+                logger.warning("%s: feed falhou, usando cache anterior (%s)", self.source, type(exc).__name__)
                 return self._as_fresh(self._cache)
             stats: dict[str, int] = {"lidas": len(rows)}
             drops: Counter = Counter()
             products = []
-            for row in rows:
-                reason = _awin_rejection(row, self.queries)
-                if reason is not None:
-                    drops[reason] += 1
-                    _bump(stats, reason)
-                    continue
-                product = _awin_product(self.source, row, None, self.queries)
-                if product:
-                    products.append(product)
-                    _bump(stats, "aceitos")
+            for number, row in enumerate(rows, 1):
+                with _normalize_item(self.source, number):
+                    reason = _awin_rejection(row, self.queries)
+                    if reason is not None:
+                        drops[reason] += 1
+                        _bump(stats, reason)
+                        continue
+                    product = _awin_product(self.source, row, None, self.queries)
+                    if product:
+                        products.append(product)
+                        _bump(stats, "aceitos")
             self.last_stats = stats
             self.drops = drops
             self._cache = products
@@ -260,22 +276,23 @@ class MercadoLivreCollector:
                         f"respondeu {exc.status}: a busca pública está bloqueada para este IP "
                         "ou exige token. Veja o README (seção Mercado Livre)."
                     ) from exc
-                failures.append(f"'{query}': HTTP {exc.status}")
+                failures.append(f"consulta {index + 1}: HTTP {exc.status}")
                 continue
-            except Exception as exc:
-                failures.append(f"'{query}': {exc}")
+            except FETCH_ERRORS as exc:
+                failures.append(f"consulta {index + 1}: {type(exc).__name__}")
                 continue
             self.last_stats["resultados"] = self.last_stats.get("resultados", 0) + len(data.get("results", []))
-            for item in data.get("results", []):
-                product = _product_from_item(
-                    self.source, item, "id", "title", "permalink", "price",
-                    "original_price", "thumbnail",
-                )
-                if product:
-                    products.append(product)
-                    _bump(self.last_stats, "aceitos")
-                else:
-                    _bump(self.last_stats, "incompletos")
+            for number, item in enumerate(data.get("results", []), 1):
+                with _normalize_item(self.source, number):
+                    product = _product_from_item(
+                        self.source, item, "id", "title", "permalink", "price",
+                        "original_price", "thumbnail",
+                    )
+                    if product:
+                        products.append(product)
+                        _bump(self.last_stats, "aceitos")
+                    else:
+                        _bump(self.last_stats, "incompletos")
         if self.queries and len(failures) == len(self.queries):
             raise CollectorError("todas as buscas falharam: " + "; ".join(failures))
         for failure in failures:
@@ -439,25 +456,26 @@ class ShopeeFeedCollector:
         products = []
         drops: Counter = Counter()
         total = 0
-        for row in reader:
-            total += 1
-            _bump(stats, "lidas")
-            normalized = {_norm_key(k): (v or "") for k, v in row.items() if k}
-            reason = _shopee_rejection(normalized, self.queries, self.min_rating,
-                                       self.categories, self.exclude)
-            if reason is not None:
-                drops[reason] += 1
-                _bump(stats, reason)
-                if reason == "palavra de SHOPEE_EXCLUDE" and self.exclude:
-                    word = excluded_word(normalized.get("title", "").strip(), self.exclude)
-                    if word is not None:
-                        _bump(stats, f"excluido:{word}")
-                continue
-            product = _shopee_product(normalized, self.queries, self.min_rating,
-                                      self.categories, self.exclude)
-            if product:
-                products.append(product)
-                _bump(stats, "aceitos")
+        for number, row in enumerate(reader, 1):
+            with _normalize_item(self.source, number):
+                total += 1
+                _bump(stats, "lidas")
+                normalized = {_norm_key(k): (v or "") for k, v in row.items() if k}
+                reason = _shopee_rejection(normalized, self.queries, self.min_rating,
+                                           self.categories, self.exclude)
+                if reason is not None:
+                    drops[reason] += 1
+                    _bump(stats, reason)
+                    if reason == "palavra de SHOPEE_EXCLUDE" and self.exclude:
+                        word = excluded_word(normalized.get("title", "").strip(), self.exclude)
+                        if word is not None:
+                            _bump(stats, f"excluido:{word}")
+                    continue
+                product = _shopee_product(normalized, self.queries, self.min_rating,
+                                          self.categories, self.exclude)
+                if product:
+                    products.append(product)
+                    _bump(stats, "aceitos")
         self.drops = drops
         self.rows_read = total
         return products
@@ -468,10 +486,10 @@ class ShopeeFeedCollector:
             try:
                 stats: dict[str, int] = {}
                 products = self._read(self._fetch(self.feed_url), stats)
-            except Exception as exc:
+            except FETCH_ERRORS as exc:
                 if self._cache is None:
-                    raise CollectorError(f"feed da Shopee falhou: {exc}") from exc
-                logger.warning("Shopee: feed falhou, usando cache anterior (%s)", exc)
+                    raise CollectorError(f"feed da Shopee falhou: {type(exc).__name__}") from exc
+                logger.warning("Shopee: feed falhou, usando cache anterior (%s)", type(exc).__name__)
                 return AwinFeedCollector._as_fresh(self._cache)
             self.last_stats = stats
             self._cache = products
@@ -530,13 +548,14 @@ class KabumCollector:
                 )
                 try:
                     data = self._fetch(f"{self.base_url}/{urllib.parse.quote(category)}?{params}")
-                except Exception as exc:
-                    failures.append(f"'{category}' p{page}: {exc}")
+                except FETCH_ERRORS as exc:
+                    failures.append(f"página {page}: {type(exc).__name__}")
                     continue
-                for item in data.get("data", []) if isinstance(data, dict) else []:
-                    product = self._to_product(item)
-                    if product:
-                        products.append(product)
+                for number, item in enumerate(data.get("data", []) if isinstance(data, dict) else [], 1):
+                    with _normalize_item(self.source, number):
+                        product = self._to_product(item)
+                        if product:
+                            products.append(product)
         if self.categories and len(failures) == len(self.categories) * len(pages):
             raise CollectorError("todas as categorias falharam: " + "; ".join(failures[:3]))
         for failure in failures:
@@ -601,18 +620,19 @@ class GenericJsonCollector:
     def collect(self) -> list[Product]:
         try:
             data = self._fetch(self.api_url)
-        except Exception as exc:
-            raise CollectorError(f"endpoint falhou: {exc}") from exc
+        except FETCH_ERRORS as exc:
+            raise CollectorError(f"endpoint falhou: {type(exc).__name__}") from exc
         items = data if isinstance(data, list) else (data.get("results") or data.get("items") or [])
         products: list[Product] = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            product = _product_from_item(
-                self.source, item, "id", "title", "url", "price",
-                "original_price", "image_url",
-            )
-            if product and matches_queries(product.title, self.queries):
-                products.append(product)
+        for number, item in enumerate(items, 1):
+            with _normalize_item(self.source, number):
+                if not isinstance(item, dict):
+                    continue
+                product = _product_from_item(
+                    self.source, item, "id", "title", "url", "price",
+                    "original_price", "image_url",
+                )
+                if product and matches_queries(product.title, self.queries):
+                    products.append(product)
         self.last_stats = {"lidas": len(items), "aceitos": len(products)}
         return products

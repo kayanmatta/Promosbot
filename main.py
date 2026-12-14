@@ -5,9 +5,11 @@ import argparse
 import hashlib
 import logging
 import logging.handlers
+import math
 import os
 import random
 import signal
+import sqlite3
 import sys
 import time
 from collections import Counter
@@ -19,8 +21,8 @@ from typing import Callable
 from affiliate import AffiliateLinkBuilder, Link
 
 from collectors import (
+    FETCH_ERRORS,
     AwinFeedCollector,
-    CollectorError,
     GenericJsonCollector,
     KabumCollector,
     MercadoLivreCollector,
@@ -134,22 +136,62 @@ def build_channels(settings: Settings, dry_run: bool) -> tuple[list[Channel], Ba
     return channels, worker
 
 
+ITEM_ERRORS = (ValueError, TypeError, LookupError, AttributeError, ArithmeticError, RuntimeError)
+
+
+def valid_product(product: Product) -> bool:
+    """Confere os dados externos antes de usá-los como chaves, preços ou payload."""
+    if not isinstance(product, Product):
+        return False
+    try:
+        fields = (product.source, product.external_id, product.title, product.url, product.image_url,
+                  product.currency, product.note, product.affiliate_url, product.category, product.coupon,
+                  product.coupon_note, product.price_context)
+        for value in fields:
+            if value is not None:
+                if not isinstance(value, str):
+                    return False
+                value.encode("utf-8")
+        if not isinstance(product.fetched_at, datetime) or not isinstance(product.retry_channels, tuple):
+            return False
+        if not all(isinstance(name, str) for name in product.retry_channels):
+            return False
+        for value in (product.price, product.original_price, product.rating):
+            if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+                return False
+        sold = product.sold_count
+        if sold is not None and (type(sold) is not int or sold < 0):
+            return False
+        return bool(product.source and product.is_valid() and product.fetched_at.utcoffset() is not None
+                    and math.isfinite(product.discount_pct))
+    except ITEM_ERRORS:
+        return False
+
+
+def _item_error(stage: str, product: Product, exc: Exception, destination: str = "") -> None:
+    ref = hashlib.sha256(product.dedupe_key.encode()).hexdigest()[:12]
+    logger.warning("Etapa=%s oferta=%s destino=%s erro=%s", stage, ref, destination, type(exc).__name__)
+
+
 def collect_products(collectors: list) -> tuple[list[Product], list[str]]:
     products: list[Product] = []
     errors: list[str] = []
     for collector in collectors:
         try:
             got = collector.collect()
-        except CollectorError as exc:
-            errors.append(f"{collector.source}: {exc}")
-            logger.error("Coletor %s: %s", collector.source, exc)
-            continue
-        except Exception as exc:  # bug num coletor não derruba o ciclo
-            errors.append(f"{collector.source}: erro inesperado: {exc}")
-            logger.exception("Coletor %s falhou de forma inesperada", collector.source)
+            if not isinstance(got, list):
+                raise TypeError("lista de produtos esperada")
+        except (*FETCH_ERRORS, *ITEM_ERRORS) as exc:
+            reason = f"{collector.source}: {type(exc).__name__}"
+            errors.append(reason)
+            logger.error("Falha na coleta %s", reason)
             continue
         logger.info("%s: %d produtos", collector.source, len(got))
-        products.extend(got)
+        for index, item in enumerate(got, 1):
+            if valid_product(item):
+                products.append(item)
+            else:
+                logger.warning("Dados inválidos fonte=%s item=%d", collector.source, index)
     return products, errors
 
 
@@ -157,7 +199,7 @@ def discount_breakdown(products: list[Product], settings: Settings) -> Counter:
     """Quantas ofertas passam ou caem em cada filtro de desconto (para entender por que nada posta)."""
     counts: Counter = Counter()
     for product in products:
-        if not product.is_valid():
+        if not valid_product(product):
             counts["inválida (título, link ou preço)"] += 1
         elif not product.has_discount:
             counts["sem preço original (sem desconto)"] += 1
@@ -186,27 +228,40 @@ def pending_candidates(
 ) -> list[tuple[Product, list[str]]]:
     """Junta fila e produtos novos, remove duplicatas e devolve (produto, canais que ainda precisam)."""
     best: dict[str, Product] = {}
-    for product in [*backlog, *products]:
-        if not product.is_valid():
+    for index, product in enumerate([*backlog, *products], 1):
+        if not valid_product(product):
+            logger.warning("Produto inválido na seleção item=%d", index)
             continue
         if not settings.min_discount_pct <= product.discount_pct <= settings.max_discount_pct:
             continue
-        if now > expires_at(product, settings):
-            continue
-        current = best.get(product.dedupe_key)
-        if current is None or (product.fetched_at, product.discount_pct) > (current.fetched_at, current.discount_pct):
-            best[product.dedupe_key] = product
+        try:
+            if now > expires_at(product, settings):
+                continue
+            current = best.get(product.dedupe_key)
+            if current is None or (product.fetched_at, product.discount_pct) > (
+                current.fetched_at, current.discount_pct
+            ):
+                best[product.dedupe_key] = product
+        except ITEM_ERRORS as exc:
+            _item_error("seleção", product, exc)
 
     candidates = []
     for product in best.values():
-        if settings.exclude_words and excluded_word(product.title, settings.exclude_words):
-            continue  # palavras proibidas valem para todas as fontes (capinha, película...)
-        if settings.min_sold or settings.require_sales_data:
-            if product.sold_count is None:
-                if settings.require_sales_data:
-                    continue
-            elif product.sold_count < settings.min_sold:
+        try:
+            if settings.exclude_words and excluded_word(product.title, settings.exclude_words):
                 continue
+            if settings.min_sold or settings.require_sales_data:
+                if product.sold_count is None and settings.require_sales_data:
+                    continue
+                if product.sold_count is not None and product.sold_count < settings.min_sold:
+                    continue
+            score = product.score
+            if not math.isfinite(score):
+                raise ValueError("score")
+            rank = (product.sold_count or 0, score) if settings.sort_by == "vendas" else (score,)
+        except ITEM_ERRORS as exc:
+            _item_error("ranking", product, exc)
+            continue
         needed = [
             name
             for name in channel_names
@@ -232,12 +287,9 @@ def pending_candidates(
                 drop_vs_median = (1 - product.price / median) * 100
                 if round(drop_vs_median) >= 1:
                     ctx = f"{drop_vs_median:.0f}% abaixo da mediana de {settings.price_history_window_days} dias"
-        candidates.append((replace(product, price_context=ctx), needed))
-    if settings.sort_by == "vendas":
-        candidates.sort(key=lambda item: (item[0].sold_count or 0, item[0].score), reverse=True)
-    else:
-        candidates.sort(key=lambda item: item[0].score, reverse=True)
-    return candidates
+        candidates.append((rank, replace(product, price_context=ctx), needed))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return [(product, needed) for _, product, needed in candidates]
 
 
 def retry_delay(attempts: int, minimum: float) -> float:
@@ -286,17 +338,23 @@ def run_cycle(
     store.recover_queue(now, settings.delivery_max_attempts)
     saved = store.load_backlog()
     known = {item.dedupe_key for item in saved}
-    saved.extend(item for item in backlog if item.dedupe_key not in known)
+    saved.extend(item for item in backlog if valid_product(item) and item.dedupe_key not in known)
     candidates = pending_candidates(products, saved, store, list(by_name), settings, now)
     report.candidates = len(candidates)
 
     for product in products:
-        if product.is_valid():
+        if valid_product(product):
             store.record_price(product, now)
 
     ready = []
     for product, needed in candidates:
-        link: Link = builder.build(product)
+        try:
+            link: Link = builder.build(product)
+            if not isinstance(link.url, str) or not link.url or not isinstance(link.tracked, bool):
+                raise ValueError("link")
+        except ITEM_ERRORS as exc:
+            _item_error("afiliado", product, exc)
+            continue
         if settings.require_affiliate and not link.tracked:
             report.untracked_skipped += 1
             logger.warning("Sem link de afiliado para %s: oferta ignorada", product.source)
@@ -322,18 +380,29 @@ def run_cycle(
             channel = by_name.get(name)
             if channel is None:
                 continue
-            text = (
-                format_html(product, link.url, disclosure)
-                if channel.kind == "html"
-                else format_plain(product, link.url, disclosure)
-            )
+            try:
+                formatter = format_html if channel.kind == "html" else format_plain
+                text = formatter(product, link.url, disclosure)
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError("mensagem")
+                text.encode("utf-8")
+            except ITEM_ERRORS as exc:
+                _item_error("formatação", product, exc, hashlib.sha256(name.encode()).hexdigest()[:12])
+                continue
             job = store.claim(product, name, current_time())
             if job is None:
                 continue
             remaining -= 1
             try:
                 result: SendResult = channel.send(text, product.image_url)
-            except Exception:
+                if (not isinstance(result, SendResult) or type(result.ok) is not bool
+                        or type(result.retry_after) not in (int, float) or not math.isfinite(result.retry_after)
+                        or result.retry_after < 0):
+                    raise TypeError("resposta inválida")
+            except (sqlite3.Error, MemoryError):
+                raise
+            except Exception as exc:
+                logger.warning("Exceção no envio id=%d erro=%s", job, type(exc).__name__)
                 # Após entrar no canal, não é seguro inferir que o provedor rejeitou.
                 result = SendResult(False, "confirmação indisponível", uncertain=True)
             completed = current_time()
@@ -534,8 +603,9 @@ def main(argv: list[str] | None = None) -> int:
                 if empty_cycles == settings.alert_after_empty_cycles:
                     _alert(channels, f"⚠️ Nenhum produto coletado em {empty_cycles} ciclos. Erros: "
                                      + "; ".join(source_errors or ["sem erro registrado"]))
-            except Exception:
-                logger.exception("Erro inesperado no ciclo; tenta de novo no próximo intervalo")
+            except sqlite3.Error as exc:
+                logger.critical("Persistência interrompida: %s", type(exc).__name__)
+                raise
             if args.once:
                 return 0
             logger.info("Aguardando %d min até o próximo ciclo", settings.poll_minutes)

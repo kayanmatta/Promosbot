@@ -390,8 +390,9 @@ class SeenStore:
         products: list[Product] = []
         for (raw,) in rows:
             product = _deserialize_product(raw)
-            if product is not None:
-                products.append(product)
+            if product is None:
+                raise ValueError("Payload legado inválido")
+            products.append(product)
         # Projeção para seleção e relatórios. Nunca regravar essa lista como fila.
         queued: dict[str, Product] = {}
         for key, channel, raw in self.conn.execute("""SELECT dedupe_key,channel,payload
