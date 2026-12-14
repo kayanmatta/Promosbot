@@ -195,10 +195,15 @@ class SeenStore:
         return dict(self.conn.execute("""SELECT channel,MAX(updated_at) FROM delivery_queue
             WHERE attempts>0 GROUP BY channel"""))
 
-    def stage(self, entries, now: datetime) -> None:
+    def stage(self, entries, now: datetime, *, superseded=()) -> None:
         """Persiste o lote inteiro antes do primeiro envio, inclusive itens adiados por limites."""
         stamp = now.isoformat()
         with self.conn:
+            for key in superseded:
+                self.conn.execute("""UPDATE delivery_queue SET state='EXPIRED', updated_at=?,
+                    last_error='superseded' WHERE dedupe_key=? AND state IN ('PENDING','RETRY')""",
+                    (stamp, key))
+                self.conn.execute("DELETE FROM backlog WHERE dedupe_key=?", (key,))
             for product, channels, expiry in entries:
                 key = product.dedupe_key
                 payload = _serialize_product(product)
@@ -211,10 +216,10 @@ class SeenStore:
                         ON CONFLICT DO NOTHING""",
                         (key, channel, payload, product.price, stamp, stamp, expiry.isoformat(), stamp,
                          key, channel, stamp))
-                    # Uma nova observação pode atualizar o preço, nunca o prazo ou as tentativas.
-                    self.conn.execute("""UPDATE delivery_queue SET payload=?,price=?,updated_at=?
-                        WHERE dedupe_key=? AND channel=? AND state IN ('PENDING','RETRY') AND payload<>?""",
-                        (payload, product.price, stamp, key, channel, payload))
+                # Uma nova observação pode atualizar o preço, nunca o prazo ou as tentativas.
+                self.conn.execute("""UPDATE delivery_queue SET payload=?,price=?,updated_at=?
+                    WHERE dedupe_key=? AND state IN ('PENDING','RETRY') AND payload<>?""",
+                    (payload, product.price, stamp, key, payload))
                 self.conn.execute("DELETE FROM backlog WHERE dedupe_key=?", (key,))
 
     def format_failed(self, product, channel, now, permanent):

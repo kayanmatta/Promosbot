@@ -22,6 +22,8 @@ Marque uma tarefa como concluída após validar o resultado.
 
 ## Fase 1 — Confiabilidade e segurança
 
+- [x] E.1 — Seleção pela observação mais recente e invalidação de pendências superadas. 235 testes aprovados.
+
 - [x] 1.1 — Preservar falhas confirmadas no backlog atual. O JSON guarda os destinos que falharam e mantém a data de coleta original. O ciclo seguinte reaplica filtros, limites e histórico de entregas mesmo sem nova coleta. Validação local com 156 testes aprovados.
 - [x] 1.2 — Persistir a fila por oferta e destino com estado independente de cada entrega.
 - [x] 1.3 — Definir retentativas com espera progressiva (backoff) e recuperação após interrupções.

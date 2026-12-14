@@ -276,6 +276,18 @@ def expires_at(product: Product, settings: Settings) -> datetime:
     return product.fetched_at + timedelta(minutes=minutes)
 
 
+def latest_observations(products, backlog) -> dict[str, Product]:
+    best = {}
+    for index, product in enumerate([*backlog, *products], 1):
+        if not valid_product(product):
+            logger.warning("Produto inv?lido na sele??o item=%d", index)
+        else:
+            current = best.get(product.dedupe_key)
+            if current is None or product.fetched_at >= current.fetched_at:
+                best[product.dedupe_key] = product
+    return best
+
+
 def pending_candidates(
     products: list[Product],
     backlog: list[Product],
@@ -285,27 +297,17 @@ def pending_candidates(
     now: datetime,
 ) -> list[tuple[Product, list[str]]]:
     """Junta fila e produtos novos, remove duplicatas e devolve (produto, canais que ainda precisam)."""
-    best: dict[str, Product] = {}
-    for index, product in enumerate([*backlog, *products], 1):
-        if not valid_product(product):
-            logger.warning("Produto inválido na seleção item=%d", index)
-            continue
-        if not settings.min_discount_pct <= product.discount_pct <= settings.max_discount_pct:
-            continue
-        try:
-            if now > expires_at(product, settings):
-                continue
-            current = best.get(product.dedupe_key)
-            if current is None or (product.fetched_at, product.discount_pct) > (
-                current.fetched_at, current.discount_pct
-            ):
-                best[product.dedupe_key] = product
-        except ITEM_ERRORS as exc:
-            _item_error("seleção", product, exc)
+    return _eligible(latest_observations(products, backlog), store, channel_names, settings, now)
 
+
+def _eligible(best, store, channel_names, settings, now):
     candidates = []
     for product in best.values():
         try:
+            if now > expires_at(product, settings):
+                continue
+            if not settings.min_discount_pct <= product.discount_pct <= settings.max_discount_pct:
+                continue
             if settings.exclude_words and excluded_word(product.title, settings.exclude_words):
                 continue
             if settings.min_sold or settings.require_sales_data:
@@ -398,7 +400,8 @@ def run_cycle(
     saved = store.load_backlog()
     known = {item.dedupe_key for item in saved}
     saved.extend(item for item in backlog if valid_product(item) and item.dedupe_key not in known)
-    candidates = pending_candidates(products, saved, store, list(by_name), settings, now)
+    latest = latest_observations(products, saved)
+    candidates = _eligible(latest, store, list(by_name), settings, now)
     report.candidates = len(candidates)
 
     for product in products:
@@ -425,7 +428,10 @@ def run_cycle(
     selected_keys = {item.dedupe_key for item, _, _ in ready}
     report.discarded = len(products) - len({p.dedupe_key for p in products
                                            if valid_product(p) and p.dedupe_key in selected_keys})
-    store.stage(((p, names, expires_at(p, settings)) for p, names, _ in ready), now)
+    refreshed = {p.dedupe_key for p in products if valid_product(p)
+                 and p.dedupe_key in known and latest[p.dedupe_key] is p}
+    store.stage(((p, names, expires_at(p, settings)) for p, names, _ in ready), now,
+                superseded=refreshed - selected_keys)
     remaining = settings.delivery_attempts_per_cycle
     last_attempt = store.destination_order()
     per_category: Counter = Counter()

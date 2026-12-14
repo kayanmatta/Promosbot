@@ -54,6 +54,32 @@ class CycleTests(unittest.TestCase):
     def tearDown(self):
         self.store.close()
 
+    def test_price_increase_and_missing_discount_retire_retry(self):
+        tg = FakeChannel("telegram", fail=True)
+        wa = FakeChannel("whatsapp:x")
+        run(settings(), [tg, wa], self.store, [offer(1), offer(2)])
+        tg.fail = False
+        later = NOW + timedelta(minutes=5)
+        run(settings(), [tg, wa], self.store,
+            [offer(1, 95, at=later), offer(2, original=None, at=later)], now=later)
+        run(settings(), [tg, wa], self.store, [], now=later + timedelta(minutes=5))
+        self.assertEqual(len(tg.sent), 2)
+        self.assertEqual(self.store.load_backlog(), [])
+        self.assertEqual(self.store.conn.execute(
+            "SELECT COUNT(*) FROM delivery_queue WHERE state='SENT'").fetchone()[0], 2)
+
+    def test_valid_update_survives_outage_and_preserves_retry(self):
+        tg = FakeChannel("telegram", fail=True)
+        run(settings(), [tg], self.store, [offer(1)])
+        query = "SELECT attempts, expires_at, next_attempt FROM delivery_queue"
+        before = self.store.conn.execute(query).fetchone()
+        later = NOW + timedelta(seconds=1)
+        run(settings(), [tg], self.store, [offer(1, 60, at=later)], now=later)
+        self.assertEqual(self.store.conn.execute(query).fetchone(), before)
+        tg.fail = False
+        run(settings(), [tg], self.store, [], now=NOW + timedelta(minutes=5))
+        self.assertIn("60,00", tg.sent[-1])
+
     def test_telegram_failure_does_not_resend_whatsapp(self):
         tg = FakeChannel("telegram", "html", fail=True)
         wa = FakeChannel("whatsapp:g@g.us")
