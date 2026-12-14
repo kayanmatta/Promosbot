@@ -1,0 +1,267 @@
+"""Histórico em SQLite.
+
+deliveries: uma linha por (oferta, canal). Assim, falha no WhatsApp não reenvia pro Telegram.
+price_history: preços vistos, para filtro de mediana histórica e menor preço.
+backlog: fila de ofertas pendentes entre ciclos/reinícios.
+Linhas com channel='*' vêm do schema antigo (tabela 'posted') e valem para todos os canais.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import statistics
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from config import _restrict_permissions
+from models import Product
+
+SCHEMA_VERSION = 3
+PRICE_HEARTBEAT_HOURS = 24
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _serialize_product(product: Product) -> str:
+    return json.dumps(
+        {
+            "source": product.source,
+            "external_id": product.external_id,
+            "title": product.title,
+            "url": product.url,
+            "price": product.price,
+            "original_price": product.original_price,
+            "image_url": product.image_url,
+            "currency": product.currency,
+            "note": product.note,
+            "affiliate_url": product.affiliate_url,
+            "rating": product.rating,
+            "category": product.category,
+            "coupon": product.coupon,
+            "coupon_note": product.coupon_note,
+            "price_context": product.price_context,
+            "fetched_at": product.fetched_at.isoformat(),
+            "sold_count": product.sold_count,
+        }
+    )
+
+
+def _deserialize_product(raw: str) -> Product | None:
+    try:
+        data = json.loads(raw)
+        fetched_raw = data.get("fetched_at")
+        fetched_at = datetime.fromisoformat(fetched_raw) if fetched_raw else _now()
+        if fetched_at.tzinfo is None:
+            fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+        return Product(
+            source=str(data["source"]),
+            external_id=str(data["external_id"]),
+            title=str(data["title"]),
+            url=str(data["url"]),
+            price=float(data["price"]),
+            original_price=float(data["original_price"]) if data.get("original_price") is not None else None,
+            image_url=data.get("image_url"),
+            currency=str(data.get("currency") or "BRL"),
+            note=data.get("note"),
+            affiliate_url=data.get("affiliate_url"),
+            rating=float(data["rating"]) if data.get("rating") is not None else None,
+            category=data.get("category"),
+            coupon=data.get("coupon"),
+            coupon_note=data.get("coupon_note"),
+            price_context=data.get("price_context"),
+            fetched_at=fetched_at,
+            sold_count=int(data["sold_count"]) if data.get("sold_count") is not None else None,
+        )
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        return None
+
+
+class SeenStore:
+    def __init__(self, db_path: str = "promos.db") -> None:
+        self.conn = sqlite3.connect(db_path)
+        self._migrate()
+        if db_path != ":memory:" and not db_path.startswith("file:"):
+            _restrict_permissions(Path(db_path))
+
+    def __enter__(self) -> "SeenStore":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _migrate(self) -> None:
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version >= SCHEMA_VERSION:
+            return
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS deliveries (
+                dedupe_key TEXT NOT NULL,
+                channel TEXT NOT NULL,
+                price REAL NOT NULL,
+                title TEXT NOT NULL,
+                url TEXT NOT NULL,
+                sent_at TEXT NOT NULL,
+                PRIMARY KEY (dedupe_key, channel)
+            )"""
+        )
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS price_history (
+                dedupe_key TEXT NOT NULL,
+                price REAL NOT NULL,
+                seen_at TEXT NOT NULL
+            )"""
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_price_history ON price_history (dedupe_key, seen_at)"
+        )
+        if version < 2:
+            legacy = self.conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='posted'"
+            ).fetchone()
+            if legacy:
+                self.conn.execute(
+                    """INSERT OR IGNORE INTO deliveries (dedupe_key, channel, price, title, url, sent_at)
+                       SELECT dedupe_key, '*', price, title, url, posted_at FROM posted"""
+                )
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+        )
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS backlog (
+                dedupe_key TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        self.conn.commit()
+
+    def _last_delivery(self, dedupe_key: str, channel: str) -> tuple[float, datetime] | None:
+        row = self.conn.execute(
+            """SELECT price, sent_at FROM deliveries
+               WHERE dedupe_key = ? AND channel IN (?, '*')
+               ORDER BY CASE WHEN channel = ? THEN 0 ELSE 1 END, sent_at DESC
+               LIMIT 1""",
+            (dedupe_key, channel, channel),
+        ).fetchone()
+        if row is None:
+            return None
+        return float(row[0]), datetime.fromisoformat(row[1])
+
+    def needs_delivery(
+        self,
+        product: Product,
+        channel: str,
+        *,
+        now: datetime | None = None,
+        cooldown_days: int = 7,
+        drop_pct: float = 10.0,
+    ) -> bool:
+        """Envia se nunca foi enviado para este canal, ou se passou o cooldown e o preço caiu."""
+        last = self._last_delivery(product.dedupe_key, channel)
+        if last is None:
+            return True
+        last_price, sent_at = last
+        now = now or _now()
+        if now - sent_at < timedelta(days=cooldown_days):
+            return False
+        return product.price <= last_price * (1 - drop_pct / 100)
+
+    def mark_sent(self, product: Product, channel: str, now: datetime | None = None) -> None:
+        self.conn.execute(
+            """INSERT OR REPLACE INTO deliveries (dedupe_key, channel, price, title, url, sent_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (
+                product.dedupe_key,
+                channel,
+                product.price,
+                product.title,
+                product.url,
+                (now or _now()).isoformat(),
+            ),
+        )
+        self.conn.commit()
+
+    def record_price(self, product: Product, now: datetime | None = None) -> bool:
+        """Grava no histórico quando o preço muda ou após 24h desde o último registro."""
+        when = now or _now()
+        last = self.conn.execute(
+            """SELECT price, seen_at FROM price_history
+               WHERE dedupe_key = ?
+               ORDER BY seen_at DESC, rowid DESC
+               LIMIT 1""",
+            (product.dedupe_key,),
+        ).fetchone()
+        if last is not None:
+            last_price = float(last[0])
+            last_seen = datetime.fromisoformat(last[1])
+            if last_seen.tzinfo is None:
+                last_seen = last_seen.replace(tzinfo=timezone.utc)
+            if (
+                abs(last_price - product.price) < 1e-6
+                and abs((when - last_seen).total_seconds()) < PRICE_HEARTBEAT_HOURS * 3600
+            ):
+                return False
+        self.conn.execute(
+            "INSERT INTO price_history (dedupe_key, price, seen_at) VALUES (?, ?, ?)",
+            (product.dedupe_key, product.price, when.isoformat()),
+        )
+        self.conn.commit()
+        return True
+
+    def price_median(
+        self,
+        dedupe_key: str,
+        *,
+        window_days: int = 30,
+        min_points: int = 5,
+        now: datetime | None = None,
+    ) -> float | None:
+        """Mediana dos preços vistos na janela, ou None se ainda não há histórico suficiente."""
+        cutoff = ((now or _now()) - timedelta(days=window_days)).isoformat()
+        rows = self.conn.execute(
+            "SELECT price FROM price_history WHERE dedupe_key = ? AND seen_at >= ?",
+            (dedupe_key, cutoff),
+        ).fetchall()
+        if len(rows) < min_points:
+            return None
+        return float(statistics.median(float(row[0]) for row in rows))
+
+    def load_backlog(self) -> list[Product]:
+        rows = self.conn.execute("SELECT payload FROM backlog ORDER BY updated_at ASC").fetchall()
+        products: list[Product] = []
+        for (raw,) in rows:
+            product = _deserialize_product(raw)
+            if product is not None:
+                products.append(product)
+        return products
+
+    def save_backlog(self, products: list[Product], now: datetime | None = None) -> None:
+        when = (now or _now()).isoformat()
+        with self.conn:
+            self.conn.execute("DELETE FROM backlog")
+            for product in products:
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO backlog (dedupe_key, payload, updated_at) VALUES (?, ?, ?)",
+                    (product.dedupe_key, _serialize_product(product), when),
+                )
+
+    def prune_price_history(self, keep_days: int = 90, now: datetime | None = None) -> int:
+        cutoff = ((now or _now()) - timedelta(days=keep_days)).isoformat()
+        cursor = self.conn.execute("DELETE FROM price_history WHERE seen_at < ?", (cutoff,))
+        self.conn.commit()
+        return cursor.rowcount
+
+    def get_kv(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_kv(self, key: str, value: str) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", (key, value))
+        self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()
