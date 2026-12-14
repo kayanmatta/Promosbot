@@ -9,13 +9,15 @@ Marque uma tarefa como concluída após validar o resultado.
 - [x] 0.2 — Inicializar o Git local e proteger arquivos sensíveis.
 - [x] 0.3 — Corrigir a comunicação UTF-8 do worker simulado.
 - [x] 0.4 — Documentar a [arquitetura](ARCHITECTURE.md), o roadmap e as [instruções de desenvolvimento](AGENTS.md).
-- [ ] 0.5 — Validar o fluxo de afiliados do Mercado Livre e documentar como confirmar a atribuição das comissões.
+- [x] 0.5 — Documentar os [mecanismos de afiliação e critérios de validação](AFFILIATES.md) e verificar os testes locais.
+- [ ] Validação externa — Confirmar a atribuição de comissões por programa e mecanismo com evidência dos relatórios oficiais.
 
-### Situação e pendências na tarefa 0.4
+### Situação e pendências na tarefa 0.5
 
 - Ruff indisponível no ambiente da baseline. A verificação de lint continua pendente.
 - A suíte ainda não foi validada no Linux.
 - O cadastro de afiliado do Mercado Livre foi aprovado. A aplicação PromosBot continua em revisão.
+- A situação cadastral dos demais programas não foi confirmada.
 - A atribuição automática de comissões ainda não foi validada. A marcação interna de um link como rastreado não comprova a atribuição.
 
 ## Fase 1 — Confiabilidade e segurança
