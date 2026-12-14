@@ -38,9 +38,9 @@ class ResourceTests(unittest.TestCase):
     def test_json_and_image_caps(self):
         token = limits.set(Limits(json_bytes=3))
         self.addCleanup(limits.reset, token)
-        with patch("urllib.request.urlopen", return_value=Response(b"1234")), self.assertRaises(InvalidContent):
+        with patch("utils.open_request", return_value=Response(b"1234")), self.assertRaises(InvalidContent):
             fetch_json("https://example.invalid")
-        with patch("urllib.request.urlopen", return_value=Response(b"not-image")), self.assertRaises(InvalidContent):
+        with patch("utils.open_request", return_value=Response(b"not-image")), self.assertRaises(InvalidContent):
             download("https://example.invalid", 100, 5)
 
     def test_separate_gzip_limits(self):

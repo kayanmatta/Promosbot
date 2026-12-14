@@ -14,6 +14,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any, Callable
 
 from limits import InvalidContent, bounded_read, limits, remaining
+from outbound import open_request, parse_url
 
 USER_AGENT = "promo-bot/1.0"
 MAX_RETRY_WAIT = 60.0
@@ -83,13 +84,14 @@ def retry_after(header: str | None, body: str) -> float:
 _slots = threading.BoundedSemaphore(4)
 
 
-def _download(request, deadline: float, cap: int) -> bytes:
+def _download(request, deadline: float, cap: int, evolution: str | None) -> bytes:
     result = Future()
 
     def transfer():
         try:
             try:
-                with urllib.request.urlopen(request, timeout=remaining(deadline)) as response:
+                options = {"evolution": evolution} if evolution is not None else {}
+                with open_request(request, timeout=remaining(deadline), **options) as response:
                     data = bounded_read(response, cap, deadline)
             except urllib.error.HTTPError as exc:
                 with exc:
@@ -119,6 +121,7 @@ def open_url(
     *,
     timeout: float = 20,
     max_bytes: int | None = None,
+    evolution: str | None = None,
     retries: int = 3,
     retry_ambiguous: bool = True,
     backoff: float = 2.0,
@@ -131,7 +134,7 @@ def open_url(
     for attempt in range(1, retries + 1):
         remaining(deadline)
         try:
-            return _download(request, deadline, cap)
+            return _download(request, deadline, cap, evolution)
         except HttpError as exc:
             retryable = exc.status == 429 or (retry_ambiguous and exc.status >= 500)
             if not retryable or attempt == retries:
@@ -148,6 +151,7 @@ def open_url(
 
 
 def fetch_json(url: str, headers: dict[str, str] | None = None, **kwargs: Any) -> Any:
+    parse_url(url)
     request = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})},
@@ -156,6 +160,7 @@ def fetch_json(url: str, headers: dict[str, str] | None = None, **kwargs: Any) -
 
 
 def fetch_bytes(url: str, **kwargs: Any) -> bytes:
+    parse_url(url)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
     kwargs.setdefault("timeout", 60)
     kwargs.setdefault("max_bytes", limits.get().feed_bytes)

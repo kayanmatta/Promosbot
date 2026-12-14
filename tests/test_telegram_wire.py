@@ -24,21 +24,22 @@ class TelegramWireTests(unittest.TestCase):
             seen.append(req.data.decode())
             return _Resp(b'{"ok": true}')
         ch = TelegramChannel("123:SECRET", "-100")
-        with mock.patch("urllib.request.urlopen", side_effect=fake):
+        with mock.patch("utils.open_request", side_effect=fake):
             result = ch.send("<b>oi</b>")
         self.assertTrue(result.ok)
         self.assertIn("parse_mode=HTML", seen[0])
 
     def test_dry_run_makes_no_request(self):
         ch = TelegramChannel("", "", dry_run=True)
-        with mock.patch("urllib.request.urlopen") as opened:
+        with mock.patch("utils.open_request") as opened:
             result = ch.send("texto")
         opened.assert_not_called()
         self.assertTrue(result.ok and result.dry_run)
 
-    def test_timeout_after_photo_does_not_trigger_another_send(self):
+    @mock.patch("notifiers.download", return_value=b"image")
+    def test_timeout_after_photo_does_not_trigger_another_send(self, image):
         ch = TelegramChannel("test", "chat")
-        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError()) as opened:
+        with mock.patch("utils.open_request", side_effect=TimeoutError()) as opened:
             result = ch.send("texto", "https://example.invalid/image")
         opened.assert_called_once()
         self.assertFalse(result.ok)
@@ -48,7 +49,7 @@ class TelegramWireTests(unittest.TestCase):
         import urllib.error, io, email.message
         err = urllib.error.HTTPError("u", 401, "x", email.message.Message(), io.BytesIO(b'{"description":"Unauthorized 123:SECRET"}'))
         ch = TelegramChannel("123:SECRET", "-100")
-        with mock.patch("urllib.request.urlopen", side_effect=err):
+        with mock.patch("utils.open_request", side_effect=err):
             result = ch.send("x")
         self.assertFalse(result.ok)
         self.assertFalse(result.uncertain)

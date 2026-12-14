@@ -110,7 +110,8 @@ class UncertainTests(unittest.TestCase):
         run(settings(), [channel], self.db, [offer(2)])
         self.assertEqual(delivery_admin.list_unknown(self.db.conn)[0]["message_id"], "pending")
 
-    def test_malformed_confirmation_does_not_fallback(self):
+    @patch("notifiers.download", return_value=b"image")
+    def test_malformed_confirmation_does_not_fallback(self, image):
         with patch("notifiers.open_url", return_value=b"invalid") as request:
             result = TelegramChannel("test", "room").send("test", "https://example.invalid/img")
         request.assert_called_once()

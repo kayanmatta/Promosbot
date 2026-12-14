@@ -1,12 +1,14 @@
 """Canais de envio. Cada canal devolve SendResult; nunca lança exceção para o ciclo."""
 from __future__ import annotations
 
+import http.client
 import json
 import logging
+import os
 import queue
+import secrets
 import subprocess
 import sys
-import os
 import threading
 import time
 import urllib.error
@@ -16,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from image_download import download
 from limits import limits
 from utils import HttpError, open_url, redact, retry_after
 
@@ -89,13 +92,16 @@ class TelegramChannel:
             print(f"[DRY-RUN Telegram]\n{text}\n")
             return SendResult(ok=True, dry_run=True)
         if image_url and len(text) <= TELEGRAM_CAPTION_MAX:
-            result = self._call(
-                "sendPhoto",
-                {"chat_id": self.chat_id, "photo": image_url, "caption": text, "parse_mode": "HTML"},
-            )
-            if result.status != 400 or result.uncertain or result.retry_after:
-                return result
-            logger.warning("sendPhoto falhou (%s); enviando só texto", result.error)
+            try:
+                image = download(image_url, limits.get().image_bytes, limits.get().timeout_seconds)
+            except (ValueError, OSError, HttpError, http.client.HTTPException):
+                logger.warning("Imagem indisponível antes da publicação")
+            else:
+                result = self._call("sendPhoto", {"chat_id": self.chat_id, "caption": text,
+                                                 "parse_mode": "HTML"}, image=image)
+                if result.status != 400 or result.uncertain or result.retry_after:
+                    return result
+                logger.warning("Foto rejeitada pelo Telegram, enviando texto")
         return self._call(
             "sendMessage",
             {
@@ -109,11 +115,19 @@ class TelegramChannel:
     def send_alert(self, message: str) -> SendResult:
         return self._call("sendMessage", {"chat_id": self.chat_id, "text": message[:TELEGRAM_TEXT_MAX]})
 
-    def _call(self, method: str, data: dict[str, str]) -> SendResult:
+    def _call(self, method: str, data: dict[str, str], *, image: bytes | None = None) -> SendResult:
         url = f"https://api.telegram.org/bot{self.bot_token}/{method}"
-        request = urllib.request.Request(
-            url, data=urllib.parse.urlencode(data).encode("utf-8"), method="POST"
-        )
+        if image is None:
+            request = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode(), method="POST")
+        else:
+            boundary = secrets.token_hex(24)
+            parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                     for k, v in data.items()]
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; '
+                         'filename="photo"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode())
+            parts.extend((image, f"\r\n--{boundary}--\r\n".encode()))
+            request = urllib.request.Request(url, data=b"".join(parts), method="POST",
+                                             headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
         try:
             body = open_url(request, timeout=30, retries=1, retry_ambiguous=False)
         except HttpError as exc:
@@ -152,7 +166,7 @@ class WhatsAppChannel:
         if self.dry_run:
             print(f"[DRY-RUN WhatsApp {self.target}]\n{text}\n")
             return SendResult(ok=True, dry_run=True)
-        url = f"{self.api_url}/message/sendText/{urllib.parse.quote(self.instance)}"
+        url = f"{self.api_url}/message/sendText/{urllib.parse.quote(self.instance, safe='')}"
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["apikey"] = self.api_key
@@ -163,7 +177,7 @@ class WhatsAppChannel:
             method="POST",
         )
         try:
-            body = open_url(request, timeout=30, retries=1, retry_ambiguous=False)
+            body = open_url(request, timeout=30, retries=1, retry_ambiguous=False, evolution=self.api_url)
         except HttpError as exc:
             error = redact(f"HTTP {exc.status}: {exc.detail}", self.secrets)
             return _http_failure(exc.status, error, exc.retry_after)

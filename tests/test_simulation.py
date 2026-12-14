@@ -33,7 +33,7 @@ class SimulationTests(unittest.TestCase):
         self.blocked = [self.guard(name, side_effect=AssertionError(name)) for name in (
             "main.BaileysWorker", "notifiers.TelegramChannel.send", "notifiers.TelegramChannel.send_alert",
             "notifiers.WhatsAppChannel.send", "notifiers.BaileysWhatsAppChannel.send", "main._alert",
-            "mercadolivre_auth.MercadoLivreAuth._refresh", "urllib.request.urlopen", "subprocess.Popen",
+            "mercadolivre_auth.MercadoLivreAuth._refresh", "urllib.request.urlopen", "utils.open_request", "subprocess.Popen",
         )]
 
     def guard(self, name, **kwargs):

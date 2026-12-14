@@ -145,10 +145,11 @@ class QueueTests(unittest.TestCase):
                 errors = Settings.from_env({name: value}, dotenv=None).validate(dry_run=True)
                 self.assertTrue(any(name in error for error in errors))
 
-    def test_telegram_rate_limit_uses_queue_only(self):
+    @patch("notifiers.download", return_value=b"image")
+    def test_telegram_rate_limit_uses_queue_only(self, image):
         from tests.test_utils import _http_error
         error = _http_error(429, {"Retry-After": "700"}, b'{"parameters":{"retry_after":900}}')
-        with patch("urllib.request.urlopen", side_effect=error) as opened:
+        with patch("utils.open_request", side_effect=error) as opened:
             result = TelegramChannel("test", "chat").send("test", "https://example.invalid/img")
         opened.assert_called_once()
         self.assertFalse(result.permanent or result.uncertain or result.ok)

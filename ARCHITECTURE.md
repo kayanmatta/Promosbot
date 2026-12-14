@@ -95,6 +95,15 @@ O [roadmap](ROADMAP.md) mantém inicialmente Python, Node.js e SQLite. Os itens 
 | `DOWNLOAD_IMAGE_BYTES` | 5242880 | 5 MiB para fotos de produtos, sem passar URLs ao Baileys. |
 | `DOWNLOAD_TIMEOUT_SECONDS` | 45 | Prazo total por download, incluindo tentativas e pausas. Vale o menor prazo entre configuração e operação. |
 
-Todos os valores devem ser inteiros positivos. Os tetos respectivos são 32, 128, 256 e 16 MiB e 300 segundos. No worker, o teto de tempo por imagem é 45 segundos. O utilitário manual usa os padrões. O Node chama `image_download.py` via pipes e precisa do Python local. A imagem é opcional antes do envio. O Telegram faz a busca remota de fotos em seu próprio serviço.
+Todos os valores devem ser inteiros positivos. Os tetos respectivos são 32, 128, 256 e 16 MiB e 300 segundos. No worker, o teto de tempo por imagem é 45 segundos. O utilitário manual usa os padrões. O Node chama `image_download.py` via pipes e precisa do Python local. A imagem é opcional antes do envio. O Telegram recebe os bytes da imagem após validação local.
 
 O leitor confere tamanho anunciado e efetivo, em blocos de até 64 KiB. O gzip tem orçamento separado. XML não aceita DTD, mais de 64 níveis ou mais de 250 mil elementos. Feeds inválidos mantêm o cache anterior com sua idade original. Esses limites não equivalem a um teto de memória do processo, pois objetos CSV, JSON, XML e imagens decodificadas podem ocupar mais espaço. O chamador deixa de esperar no prazo. Até quatro operações bloqueadas pelo sistema podem continuar até o retorno da chamada de rede.
+
+## Rede de saída
+
+`outbound.py` é o transporte dos coletores, OAuth, canais HTTP e imagens. Valida esquema e autoridade, resolve todos os endereços por salto e recusa o conjunto inteiro se encontrar um endereço não público. A conexão usa diretamente o número IP escolhido e verifica o par conectado. O nome original é preservado para Host, SNI e certificado TLS. Não usa proxies de ambiente nem cookies automáticos.
+
+- Feeds Awin e Shopee configurados exigem HTTPS. Imagens e GET genérico aceitam HTTP público, sem proteção de integridade nesse caso. Prefira HTTPS. Redirecionamentos GET permitem até cinco saltos, sem downgrade para HTTP. Ao mudar origem, só seguem Accept e User-Agent. POST não segue redirecionamentos.
+- Apenas o POST ao caminho de envio da Evolution configurada em `WHATSAPP_API_URL` admite IPv4 privado RFC 1918 literal, com porta e origem correspondentes. Para nomes públicos, exige HTTPS. Não use HTTP privado fora de rede confiável, pois expõe a chave no transporte. Hosts internos por DNS, loopback e metadados permanecem bloqueados.
+- Telegram recebe fotos por upload. O worker e o utilitário manual recebem a imagem via helper Python local. Baileys recebe um buffer, sem URL para buscar ou gerar prévia automática no worker. Uma imagem recusada antes do envio permite prévia textual ou envio de texto.
+- O transporte não controla conexões internas do SDK Baileys, roteamento, NAT ou serviços acessíveis por IPs publicamente roteáveis. Complemente com regras de saída na infraestrutura. Links publicados para o leitor não são downloads do bot. A validação comercial dos links é independente.

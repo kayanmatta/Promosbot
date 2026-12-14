@@ -44,7 +44,7 @@ class OpenUrlTests(unittest.TestCase):
     def test_retries_on_429_then_succeeds(self):
         responses = [_http_error(429, {"Retry-After": "2"}), _FakeResponse(b'{"ok": 1}')]
         sleeps = []
-        with mock.patch("urllib.request.urlopen", side_effect=responses):
+        with mock.patch("utils.open_request", side_effect=responses):
             body = open_url(mock.Mock(), sleep=sleeps.append)
         self.assertEqual(body, b'{"ok": 1}')
         self.assertEqual(sleeps, [2.0])
@@ -53,7 +53,7 @@ class OpenUrlTests(unittest.TestCase):
         body = json.dumps({"parameters": {"retry_after": 5}}).encode()
         responses = [_http_error(429, body=body), _FakeResponse(b"{}")]
         sleeps = []
-        with mock.patch("urllib.request.urlopen", side_effect=responses):
+        with mock.patch("utils.open_request", side_effect=responses):
             open_url(mock.Mock(), sleep=sleeps.append)
         self.assertEqual(sleeps, [5.0])
 
@@ -62,14 +62,14 @@ class OpenUrlTests(unittest.TestCase):
         def fake_open(*a, **k):
             calls.append(1)
             raise _http_error(403, body=b"nope")
-        with mock.patch("urllib.request.urlopen", side_effect=fake_open):
+        with mock.patch("utils.open_request", side_effect=fake_open):
             with self.assertRaises(HttpError) as ctx:
                 open_url(mock.Mock(), sleep=lambda s: None)
         self.assertEqual(ctx.exception.status, 403)
         self.assertEqual(len(calls), 1)
 
     def test_fetch_json_parses(self):
-        with mock.patch("urllib.request.urlopen", return_value=_FakeResponse(b'{"a": [1]}')):
+        with mock.patch("utils.open_request", return_value=_FakeResponse(b'{"a": [1]}')):
             self.assertEqual(fetch_json("http://x"), {"a": [1]})
 
 
