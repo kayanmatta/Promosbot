@@ -72,6 +72,11 @@ def _int(env: Mapping[str, str], name: str, default: int) -> int:
         return default
 
 
+def _delivery_limit(env: Mapping[str, str], name: str, default: int) -> int:
+    # Zero é inválido e será sinalizado por validate(), inclusive para texto não numérico.
+    return _int(env, name, 0) if name in env else default
+
+
 def _float(env: Mapping[str, str], name: str, default: float) -> float:
     try:
         return float(env.get(name, "").strip() or default)
@@ -98,6 +103,8 @@ class Settings:
     min_discount_pct: float = 20.0
     max_discount_pct: float = 80.0
     max_posts_per_cycle: int = 5
+    delivery_max_attempts: int = 5
+    delivery_attempts_per_cycle: int = 30
     send_interval_seconds: float = 3.0
     search_queries: list[str] = field(default_factory=lambda: list(DEFAULT_QUERIES))
     awin_feeds: dict[str, str] = field(default_factory=dict)  # fonte -> URL do feed da Awin
@@ -175,6 +182,8 @@ class Settings:
             min_discount_pct=_float(env, "MIN_DISCOUNT_PCT", 20.0),
             max_discount_pct=_float(env, "MAX_DISCOUNT_PCT", 80.0),
             max_posts_per_cycle=max(_int(env, "MAX_POSTS_PER_CYCLE", 5), 1),
+            delivery_max_attempts=_delivery_limit(env, "DELIVERY_MAX_ATTEMPTS", 5),
+            delivery_attempts_per_cycle=_delivery_limit(env, "DELIVERY_ATTEMPTS_PER_CYCLE", 30),
             send_interval_seconds=max(_float(env, "SEND_INTERVAL_SECONDS", 3.0), 0.0),
             search_queries=_list(env, "SEARCH_QUERIES", DEFAULT_QUERIES),
             awin_feeds=awin,
@@ -288,6 +297,10 @@ class Settings:
             errors.append("SHOPEE_FEED_URL deve começar com https://")
         if not 0 <= self.shopee_min_rating <= 5:
             errors.append("SHOPEE_MIN_RATING deve estar entre 0 e 5")
+        if not 1 <= self.delivery_max_attempts <= 100:
+            errors.append("DELIVERY_MAX_ATTEMPTS deve ficar entre 1 e 100")
+        if not 1 <= self.delivery_attempts_per_cycle <= 10000:
+            errors.append("DELIVERY_ATTEMPTS_PER_CYCLE deve ficar entre 1 e 10000")
         if self.feed_max_age_minutes < 1:
             errors.append("FEED_MAX_AGE_MINUTES deve ser no mínimo 1")
         if not 0 <= self.price_history_drop_pct < 100:

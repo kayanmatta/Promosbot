@@ -35,6 +35,12 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 - O alerta de coleta vazia considera a quantidade coletada. Um ciclo com produtos e nenhuma publicação não aciona esse alerta.
 - `--dry-run` e `--collect-only` podem usar o banco real para renovar tokens do Mercado Livre. Os testes automatizados usam recursos isolados.
 
+### Política de entrega
+
+- `DELIVERY_MAX_ATTEMPTS` inclui a primeira tentativa (padrão 5, intervalo 1–100). `DELIVERY_ATTEMPTS_PER_CYCLE` limita reservas por ciclo (padrão 30, intervalo 1–10000). Os limites de publicação por oferta e categoria continuam valendo.
+- A fila usa espera exponencial com teto inicial de 60 segundos, dobrando até 30 minutos, e sorteia entre metade e o total do teto. A execução ocorre no primeiro ciclo elegível. `Retry-After` ou a espera informada pelo Telegram estabelece um piso persistente para o destino, sem suspender os demais.
+- HTTP 429 e falhas antes do despacho permitem nova tentativa. Outros 4xx, exceto 408, são rejeições permanentes. Timeout após despacho e 5xx ficam incertos. Os envios HTTP não repetem chamadas internamente. Falha permanente ou limite esgotado encerra a entrega até o fim da validade original.
+
 ## Arquitetura pretendida
 
 O [roadmap](ROADMAP.md) mantém inicialmente Python, Node.js e SQLite. Os itens abaixo são metas de evolução.

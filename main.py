@@ -6,6 +6,7 @@ import hashlib
 import logging
 import logging.handlers
 import os
+import random
 import signal
 import sys
 import time
@@ -238,6 +239,29 @@ def pending_candidates(
     return candidates
 
 
+def retry_delay(attempts: int, minimum: float) -> float:
+    """Espera exponencial com jitter de 50 a 100% e piso definido pelo provedor."""
+    ceiling = min(1800, 60 * 2 ** min(attempts - 1, 5))
+    return max(minimum, random.uniform(ceiling / 2, ceiling))
+
+
+def finish_attempt(store, job: int, result: SendResult, now: datetime, limit: int) -> None:
+    if result.uncertain:
+        store.finish(job, "UNKNOWN", now)
+    elif result.ok:
+        store.finish(job, "SENT", now)
+    else:
+        attempts, expiry = store.attempt_info(job)
+        if result.permanent or attempts >= limit:
+            store.finish(job, "FAILED", now)
+            return
+        delay = retry_delay(attempts, result.retry_after)
+        if delay > (expiry - now).total_seconds():
+            store.finish(job, "EXPIRED", now)
+        else:
+            store.finish(job, "RETRY", now, retry_at=now + timedelta(seconds=delay))
+
+
 def run_cycle(
     settings: Settings,
     channels: list[Channel],
@@ -258,7 +282,7 @@ def run_cycle(
             name += ":" + hashlib.sha256(channel.chat_id.encode()).hexdigest()
         by_name[name] = channel
     current_time = clock or (lambda: now)
-    store.recover_queue(now)
+    store.recover_queue(now, settings.delivery_max_attempts)
     saved = store.load_backlog()
     known = {item.dedupe_key for item in saved}
     saved.extend(item for item in backlog if item.dedupe_key not in known)
@@ -279,9 +303,11 @@ def run_cycle(
         ready.append((product, needed, link))
 
     store.stage(((p, names, expires_at(p, settings)) for p, names, _ in ready), now)
+    remaining = settings.delivery_attempts_per_cycle
+    last_attempt = store.destination_order()
     per_category: Counter = Counter()
     for product, needed, link in ready:
-        if report.posted >= settings.max_posts_per_cycle:
+        if not remaining or report.posted >= settings.max_posts_per_cycle:
             break
         category = product.category or product.source
         if per_category[category] >= settings.max_per_category_per_cycle:
@@ -289,7 +315,9 @@ def run_cycle(
         disclosure = settings.disclosure_text if link.tracked else ""
 
         any_ok = False
-        for name in needed:
+        for name in sorted(needed, key=lambda key: last_attempt.get(key, "")):
+            if not remaining:
+                break
             channel = by_name.get(name)
             if channel is None:
                 continue
@@ -301,9 +329,12 @@ def run_cycle(
             job = store.claim(product, name, current_time())
             if job is None:
                 continue
+            remaining -= 1
             result: SendResult = channel.send(text, product.image_url)
-            state = "SENT" if result.ok else "UNKNOWN" if result.uncertain else "RETRY"
-            store.finish(job, state, current_time())
+            completed = current_time()
+            if result.retry_after > 0:
+                store.pause_destination(name, completed, result.retry_after)
+            finish_attempt(store, job, result, completed, settings.delivery_max_attempts)
             if result.ok:
                 any_ok = True
             elif result.uncertain:

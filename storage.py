@@ -165,7 +165,7 @@ class SeenStore:
         self.conn.execute("""CREATE INDEX IF NOT EXISTS queue_lookup
             ON delivery_queue(dedupe_key, channel, state, expires_at)""")
 
-    def recover_queue(self, now: datetime) -> None:
+    def recover_queue(self, now: datetime, max_attempts: int) -> None:
         """Somente o publicador exclusivo pode recuperar tentativas interrompidas."""
         stamp = now.isoformat()
         with self.conn:
@@ -173,6 +173,18 @@ class SeenStore:
                 last_error='interrupted' WHERE state='PROCESSING'""", (stamp,))
             self.conn.execute("""UPDATE delivery_queue SET state='EXPIRED', updated_at=?, next_attempt=NULL
                 WHERE state IN ('PENDING','RETRY') AND expires_at < ?""", (stamp, stamp))
+
+            self.conn.execute("""UPDATE delivery_queue SET state='FAILED',updated_at=?,next_attempt=NULL,
+                last_error='attempt_limit' WHERE state='RETRY' AND attempts>=?""", (stamp, max_attempts))
+
+    def pause_destination(self, channel: str, now: datetime, seconds: float) -> None:
+        until = now + timedelta(seconds=min(seconds, (datetime.max.replace(tzinfo=now.tzinfo) - now).days * 86400))
+        self.set_kv("delivery_pause:" + channel, until.isoformat())
+
+    def destination_order(self) -> dict[str, str]:
+        """Dê prioridade aos destinos atendidos há mais tempo quando o orçamento for curto."""
+        return dict(self.conn.execute("""SELECT channel,MAX(updated_at) FROM delivery_queue
+            WHERE attempts>0 GROUP BY channel"""))
 
     def stage(self, entries, now: datetime) -> None:
         """Persiste o lote inteiro antes do primeiro envio, inclusive itens adiados por limites."""
@@ -186,7 +198,7 @@ class SeenStore:
                         (dedupe_key,channel,payload,price,state,created_at,updated_at,expires_at,next_attempt)
                         SELECT ?,?,?,?,'PENDING',?,?,?,? WHERE NOT EXISTS (
                             SELECT 1 FROM delivery_queue WHERE dedupe_key=? AND channel=?
-                            AND state='FAILED' AND expires_at >= ?)
+                            AND state IN ('FAILED','EXPIRED') AND expires_at >= ?)
                         ON CONFLICT DO NOTHING""",
                         (key, channel, payload, product.price, stamp, stamp, expiry.isoformat(), stamp,
                          key, channel, stamp))
@@ -198,6 +210,8 @@ class SeenStore:
 
     def claim(self, product: Product, channel: str, now: datetime) -> int | None:
         stamp = now.isoformat()
+        if (self.get_kv("delivery_pause:" + channel) or "") > stamp:
+            return None
         with self.conn:
             cursor = self.conn.execute("""UPDATE delivery_queue SET state='PROCESSING',
                 attempts=attempts+1, updated_at=?, next_attempt=NULL
@@ -209,14 +223,19 @@ class SeenStore:
                 WHERE dedupe_key=? AND channel=? AND state='PROCESSING'""",
                 (product.dedupe_key, channel)).fetchone()[0]
 
-    def finish(self, job: int, state: str, now: datetime) -> None:
-        if state not in ('SENT', 'UNKNOWN', 'RETRY', 'FAILED'):
+    def attempt_info(self, job: int) -> tuple[int, datetime]:
+        attempts, expires = self.conn.execute(
+            "SELECT attempts,expires_at FROM delivery_queue WHERE id=?", (job,)).fetchone()
+        return attempts, datetime.fromisoformat(expires)
+
+    def finish(self, job: int, state: str, now: datetime, *, retry_at: datetime | None = None) -> None:
+        if state not in ('SENT', 'UNKNOWN', 'RETRY', 'FAILED', 'EXPIRED'):
             raise ValueError(state)
         stamp = now.isoformat()
         with self.conn:
             cursor = self.conn.execute("""UPDATE delivery_queue SET state=?,updated_at=?,
                 next_attempt=?,last_error=? WHERE id=? AND state='PROCESSING'""",
-                (state, stamp, stamp if state == 'RETRY' else None,
+                (state, stamp, (retry_at or now).isoformat() if state == 'RETRY' else None,
                  {'UNKNOWN': 'unconfirmed', 'RETRY': 'rejected', 'FAILED': 'failed'}.get(state), job))
             if not cursor.rowcount:
                 raise RuntimeError("Transição de entrega inválida")

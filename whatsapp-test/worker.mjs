@@ -79,8 +79,8 @@ async function handle(req) {
     return null
   }
   if (req.cmd !== 'send') return { ok: false, error: `comando desconhecido: ${req.cmd}` }
-  if (!TARGET_RE.test(req.to || '')) return { ok: false, error: 'destino inválido' }
-  if (!req.text) return { ok: false, error: 'mensagem vazia' }
+  if (!TARGET_RE.test(req.to || '')) return { ok: false, permanent: true, error: 'destino inválido' }
+  if (!req.text) return { ok: false, permanent: true, error: 'mensagem vazia' }
   if (!ready && !(await waitReady(60000))) {
     return { ok: false, error: 'WhatsApp desconectado (timeout ao reconectar)' }
   }

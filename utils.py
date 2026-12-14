@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 import unicodedata
 import urllib.error
 import urllib.request
+from email.utils import parsedate_to_datetime
 from typing import Any, Callable
 
 USER_AGENT = "promo-bot/1.0"
@@ -14,10 +16,11 @@ MAX_RETRY_WAIT = 60.0
 
 
 class HttpError(Exception):
-    def __init__(self, status: int, detail: str = "") -> None:
+    def __init__(self, status: int, detail: str = "", retry_after: float = 0) -> None:
         super().__init__(f"HTTP {status}" + (f": {detail}" if detail else ""))
         self.status = status
         self.detail = detail
+        self.retry_after = retry_after
 
 
 def parse_brl(value: Any) -> float | None:
@@ -50,20 +53,26 @@ def redact(text: str, secrets: list[str] | tuple[str, ...]) -> str:
     return text
 
 
-def _retry_after(exc: urllib.error.HTTPError, body: str, default: float) -> float:
-    header = exc.headers.get("Retry-After") if exc.headers else None
-    candidates = [header]
+def retry_after(header: str | None, body: str) -> float:
+    """Segundos mínimos do provedor, inclusive data HTTP e parâmetros do Telegram."""
+    waits = [0.0]
     try:
-        candidates.append(json.loads(body).get("parameters", {}).get("retry_after"))
+        value = json.loads(body).get("parameters", {}).get("retry_after")
     except (ValueError, AttributeError):
-        pass
-    for value in candidates:
-        try:
-            if value is not None:
-                return min(float(value), MAX_RETRY_WAIT)
-        except (TypeError, ValueError):
+        value = None
+    for raw in (header, value):
+        if raw is None:
             continue
-    return default
+        try:
+            seconds = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            try:
+                seconds = parsedate_to_datetime(str(raw)).timestamp() - time.time()
+            except (TypeError, ValueError, OverflowError, OSError):
+                continue
+        if math.isfinite(seconds):
+            waits.append(seconds)
+    return max(waits)
 
 
 def open_url(
@@ -83,13 +92,14 @@ def open_url(
         except urllib.error.HTTPError as exc:
             body = ""
             try:
-                body = exc.read().decode("utf-8", "replace")[:300]
+                body = exc.read(16384).decode("utf-8", "replace")
             except Exception:  # corpo ilegível: segue sem ele
                 pass
             retryable = exc.code == 429 or (retry_ambiguous and exc.code >= 500)
+            wait = retry_after(exc.headers.get("Retry-After") if exc.headers else None, body)
             if not retryable or attempt == retries:
-                raise HttpError(exc.code, body) from None
-            sleep(_retry_after(exc, body, backoff * attempt))
+                raise HttpError(exc.code, body[:300], wait) from None
+            sleep(min(wait or backoff * attempt, MAX_RETRY_WAIT))
         except (urllib.error.URLError, TimeoutError, OSError):
             if not retry_ambiguous or attempt == retries:
                 raise

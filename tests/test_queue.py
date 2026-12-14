@@ -96,6 +96,64 @@ class QueueTests(unittest.TestCase):
         run(settings(), [FakeChannel("a")], self.db, [], now=NOW + timedelta(hours=2))
         self.assertEqual(self.rows(), [("a", "EXPIRED", 1)])
 
+    def test_backoff_survives_restart_and_refresh(self):
+        a = FakeChannel("a", fail=True)
+        s = settings(delivery_max_attempts=3)
+        with patch("main.random.uniform", side_effect=lambda low, high: high):
+            run(s, [a], self.db, [offer(1)])
+            self.restart()
+            for seconds, attempts in [(59, 1), (60, 2), (179, 2), (180, 3), (300, 3)]:
+                later = NOW + timedelta(seconds=seconds)
+                run(s, [a], self.db, [offer(1, at=later)], now=later)
+                self.assertEqual(len(a.sent), attempts)
+        self.assertEqual(self.rows(), [("a", "FAILED", 3)])
+        self.assertEqual(self.db.conn.execute("SELECT expires_at FROM delivery_queue").fetchone()[0],
+                         (NOW + timedelta(hours=1)).isoformat())
+
+    def test_retry_after_holds_only_one_destination(self):
+        a, b = FakeChannel("a"), FakeChannel("b")
+        s = settings()
+        with patch.object(a, "send", return_value=SendResult(False, retry_after=600)):
+            run(s, [a, b], self.db, [offer(1)])
+        self.restart()
+        run(s, [a, b], self.db, [offer(2)], now=NOW + timedelta(minutes=5))
+        self.assertEqual(len(b.sent), 2)
+        self.assertFalse(a.sent)
+        run(s, [a, b], self.db, [], now=NOW + timedelta(minutes=10))
+        self.assertEqual(len(a.sent), 2)
+
+    def test_permanent_failure_and_retry_past_expiry(self):
+        a, b = FakeChannel("a"), FakeChannel("b")
+        with patch.object(a, "send", return_value=SendResult(False, permanent=True)), \
+                patch.object(b, "send", return_value=SendResult(False, retry_after=4000)):
+            run(settings(), [a, b], self.db, [offer(1)])
+        run(settings(), [a, b], self.db, [offer(1)], now=NOW + timedelta(minutes=5))
+        self.assertEqual(self.rows(), [("a", "FAILED", 1), ("b", "EXPIRED", 1)])
+
+    def test_attempt_budget_does_not_starve_second_destination(self):
+        a, b = FakeChannel("a", fail=True), FakeChannel("b")
+        s = settings(delivery_attempts_per_cycle=1)
+        run(s, [a, b], self.db, [offer(1)])
+        self.assertEqual(self.rows(), [("a", "RETRY", 1), ("b", "PENDING", 0)])
+        run(s, [a, b], self.db, [], now=NOW + timedelta(minutes=5))
+        self.assertEqual((len(a.sent), len(b.sent)), (1, 1))
+
+    def test_invalid_limits(self):
+        from config import Settings
+        for name in ("DELIVERY_MAX_ATTEMPTS", "DELIVERY_ATTEMPTS_PER_CYCLE"):
+            for value in ("0", "-1", "abc", "10001"):
+                errors = Settings.from_env({name: value}, dotenv=None).validate(dry_run=True)
+                self.assertTrue(any(name in error for error in errors))
+
+    def test_telegram_rate_limit_uses_queue_only(self):
+        from tests.test_utils import _http_error
+        error = _http_error(429, {"Retry-After": "700"}, b'{"parameters":{"retry_after":900}}')
+        with patch("urllib.request.urlopen", side_effect=error) as opened:
+            result = TelegramChannel("test", "chat").send("test", "https://example.invalid/img")
+        opened.assert_called_once()
+        self.assertFalse(result.permanent or result.uncertain or result.ok)
+        self.assertEqual(result.retry_after, 900)
+
     def test_duplicate_and_legitimate_repost(self):
         a = FakeChannel("a")
         run(settings(), [a], self.db, [offer(1), offer(1)])

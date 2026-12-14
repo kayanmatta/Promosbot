@@ -62,7 +62,7 @@ class CycleTests(unittest.TestCase):
         run(settings(), channels, self.store, products)
         self.assertEqual(len(wa.sent), 1)
         tg.fail = False
-        report, _ = run(settings(), channels, self.store, products)
+        report, _ = run(settings(), channels, self.store, products, now=NOW + timedelta(minutes=5))
         self.assertEqual(len(wa.sent), 1)  # não repostou no WhatsApp
         self.assertEqual(len(tg.sent), 2)  # Telegram tentou de novo e deu certo
         self.assertEqual(report.posted, 1)
@@ -119,7 +119,8 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(report.failed_sends, 1)
         self.assertTrue(self.store.needs_delivery(offer(1), unknown.name, now=NOW))
         tg.fail = False
-        _, backlog = run(settings(), channels, self.store, [], self.store.load_backlog())
+        _, backlog = run(settings(), channels, self.store, [], self.store.load_backlog(),
+                         now=NOW + timedelta(minutes=5))
         unknown.send.assert_called_once()
         self.assertEqual(len(tg.sent), 2)
         self.assertEqual(backlog, [])

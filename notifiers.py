@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from utils import HttpError, open_url, redact
+from utils import HttpError, open_url, redact, retry_after
 
 logger = logging.getLogger(__name__)
 TELEGRAM_CAPTION_MAX = 1024
@@ -28,6 +28,15 @@ class SendResult:
     error: str = ""
     dry_run: bool = False
     uncertain: bool = False
+    permanent: bool = False
+    retry_after: float = 0
+    status: int | None = None
+
+
+def _http_failure(status: int, error: str, wait: float) -> SendResult:
+    uncertain = not 400 <= status < 500 or status == 408
+    return SendResult(False, error, uncertain=uncertain, permanent=not uncertain and status != 429,
+                      retry_after=wait, status=status)
 
 
 class Channel(Protocol):
@@ -65,7 +74,7 @@ class TelegramChannel:
                 "sendPhoto",
                 {"chat_id": self.chat_id, "photo": image_url, "caption": text, "parse_mode": "HTML"},
             )
-            if result.ok or result.uncertain:
+            if result.status != 400 or result.uncertain or result.retry_after:
                 return result
             logger.warning("sendPhoto falhou (%s); enviando só texto", result.error)
         return self._call(
@@ -87,16 +96,18 @@ class TelegramChannel:
             url, data=urllib.parse.urlencode(data).encode("utf-8"), method="POST"
         )
         try:
-            body = open_url(request, timeout=30, retries=3, retry_ambiguous=False)
+            body = open_url(request, timeout=30, retries=1, retry_ambiguous=False)
         except HttpError as exc:
             error = redact(f"HTTP {exc.status}: {exc.detail}", self.secrets)
-            return SendResult(False, error, uncertain=not (400 <= exc.status < 500 and exc.status != 408))
+            return _http_failure(exc.status, error, exc.retry_after)
         except OSError as exc:
             return SendResult(False, redact(str(exc), self.secrets), uncertain=True)
         payload = json.loads(body.decode("utf-8"))
         if payload.get("ok"):
             return SendResult(True)
         error = redact(str(payload.get("description", "erro desconhecido")), self.secrets)
+        if payload.get("ok") is False and isinstance(payload.get("error_code"), int):
+            return _http_failure(payload["error_code"], error, retry_after(None, body.decode("utf-8")))
         return SendResult(False, error, uncertain=payload.get("ok") is not False)
 
 
@@ -131,10 +142,10 @@ class WhatsAppChannel:
             method="POST",
         )
         try:
-            open_url(request, timeout=30, retries=2, retry_ambiguous=False)
+            open_url(request, timeout=30, retries=1, retry_ambiguous=False)
         except HttpError as exc:
             error = redact(f"HTTP {exc.status}: {exc.detail}", self.secrets)
-            return SendResult(False, error, uncertain=not (400 <= exc.status < 500 and exc.status != 408))
+            return _http_failure(exc.status, error, exc.retry_after)
         except OSError as exc:
             return SendResult(False, redact(str(exc), self.secrets), uncertain=True)
         return SendResult(True)
@@ -232,34 +243,26 @@ class BaileysWorker:
 
     # -- API -----------------------------------------------------------
     def request(self, payload: dict) -> dict:
-        """Envia um pedido e devolve a resposta. Repete apenas se a inicialização falhar antes da escrita."""
+        """Envia um pedido e devolve a resposta. A fila controla novas tentativas."""
         with self._lock:
-            last_error = "sem resposta"
             dispatched = False
-            for _ in range(2):
-                try:
-                    if not self._alive():
-                        self._start()
-                    self._next_id += 1
-                    request_id = self._next_id
-                    assert self._proc and self._proc.stdin
-                    dispatched = True
-                    self._proc.stdin.write(json.dumps({**payload, "id": request_id}) + "\n")
-                    self._proc.stdin.flush()
-                    deadline = time.monotonic() + self.request_timeout
-                    while True:
-                        message = self._next_message(deadline)
-                        if message.get("event"):
-                            continue
-                        if message.get("id") == request_id:
-                            return message
-                except (OSError, RuntimeError, TimeoutError, ValueError, AssertionError) as exc:
-                    last_error = str(exc)
-                    logger.warning("WhatsApp: falha no pedido (%s); reiniciando worker", redact(last_error, self.secrets))
-                    self.close()
-                    if dispatched:
-                        break  # A resposta pode ter se perdido depois do envio.
-            return {"ok": False, "error": redact(last_error, self.secrets), "uncertain": dispatched}
+            try:
+                if not self._alive():
+                    self._start()
+                self._next_id += 1
+                request_id = self._next_id
+                assert self._proc and self._proc.stdin
+                dispatched = True
+                self._proc.stdin.write(json.dumps({**payload, "id": request_id}) + "\n")
+                self._proc.stdin.flush()
+                deadline = time.monotonic() + self.request_timeout
+                while True:
+                    message = self._next_message(deadline)
+                    if not message.get("event") and message.get("id") == request_id:
+                        return message
+            except (OSError, RuntimeError, TimeoutError, ValueError, AssertionError) as exc:
+                self.close()
+                return {"ok": False, "error": redact(str(exc), self.secrets), "uncertain": dispatched}
 
     def close(self) -> None:
         proc = self._proc
@@ -318,4 +321,5 @@ class BaileysWhatsAppChannel:
                 logger.info("%s: imagem falhou, enviada só com texto", self.name)
             return SendResult(True)
         error = redact(str(response.get("error", "erro desconhecido")), self.secrets)
-        return SendResult(False, error, uncertain=response.get("uncertain", response.get("ok") is not False))
+        return SendResult(False, error, permanent=bool(response.get("permanent")),
+                          uncertain=response.get("uncertain", response.get("ok") is not False))
