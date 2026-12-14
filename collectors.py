@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import csv
-import gzip
 import http.client
 import io
 import logging
@@ -17,6 +16,7 @@ from dataclasses import replace
 from typing import Any, Callable
 
 from mercadolivre_auth import MlAuthError
+from limits import InvalidContent, feed_content
 from models import Product
 from utils import HttpError, fetch_bytes, fetch_json, normalize, parse_brl
 
@@ -89,20 +89,43 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1].lower()
 
 
+class _FeedTree(ET.TreeBuilder):
+    def __init__(self):
+        super().__init__()
+        self.depth = self.elements = 0
+
+    def doctype(self, name, pubid, system):
+        raise InvalidContent("DTD não permitido")
+
+    def start(self, tag, attrs):
+        self.depth += 1
+        self.elements += 1
+        if self.depth > 64 or self.elements > 250000:
+            raise InvalidContent("Estrutura XML excessiva")
+        return super().start(tag, attrs)
+
+    def end(self, tag):
+        self.depth -= 1
+        return super().end(tag)
+
+
 def parse_feed(raw: bytes) -> list[dict[str, str]]:
     """Lê feed da Awin em CSV ou XML, com ou sem gzip. Chaves sempre minúsculas."""
-    if raw[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(raw)
-    stripped = raw.lstrip()
+    raw = feed_content(raw)
+    stripped = raw.removeprefix(b"\xef\xbb\xbf").lstrip()
     if stripped.startswith(b"<"):
-        root = ET.fromstring(stripped)
+        root = ET.fromstring(stripped, parser=ET.XMLParser(target=_FeedTree()))
         rows = []
         for element in root.iter():
             if _local(element.tag) in ("product", "item") and len(element):
                 rows.append({_local(child.tag): (child.text or "").strip() for child in element})
+        if not any("product_name" in row and "search_price" in row for row in rows):
+            raise InvalidContent("XML sem produtos Awin")
         return rows
-    text = raw.decode("utf-8-sig", errors="replace")
-    reader = csv.DictReader(io.StringIO(text))
+    text = raw.decode("utf-8-sig")
+    reader = csv.DictReader(io.StringIO(text), strict=True)
+    if not {"product_name", "search_price"} <= {k.strip().lower() for k in reader.fieldnames or []}:
+        raise InvalidContent("Cabeçalho Awin inválido")
     return [
         {(key or "").strip().lower(): (value or "").strip() for key, value in row.items() if key is not None}
         for row in reader
@@ -188,6 +211,8 @@ class AwinFeedCollector:
             try:
                 raw = self._fetch(self.feed_url)
                 rows = parse_feed(raw)
+                if not rows:
+                    raise InvalidContent("Feed sem linhas")
             except FETCH_ERRORS as exc:
                 if self._cache is None:
                     raise CollectorError(f"feed da Awin falhou: {type(exc).__name__}") from exc
@@ -453,10 +478,10 @@ class ShopeeFeedCollector:
         self.rows_read = 0
 
     def _read(self, raw: bytes, stats: dict[str, int]) -> list[Product]:
-        if raw[:2] == b"\x1f\x8b":
-            raw = gzip.decompress(raw)
-        text = raw.decode("utf-8-sig", errors="replace")
-        reader = csv.DictReader(io.StringIO(text))
+        text = feed_content(raw).decode("utf-8-sig")
+        reader = csv.DictReader(io.StringIO(text), strict=True)
+        if not {"title", "price", "product_link"} <= {_norm_key(k) for k in reader.fieldnames or []}:
+            raise InvalidContent("Cabeçalho Shopee inválido")
         products = []
         drops: Counter = Counter()
         total = 0
@@ -481,6 +506,8 @@ class ShopeeFeedCollector:
                     products.append(product)
                     _bump(stats, "aceitos")
         self.drops = drops
+        if not total:
+            raise InvalidContent("Feed sem linhas")
         self.rows_read = total
         return products
 

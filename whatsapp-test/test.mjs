@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { downloadImage } from './image.mjs'
 
 import makeWASocket, {
   DisconnectReason,
@@ -127,14 +128,9 @@ async function main() {
         if (!imageUrl) {
           throw new Error('Informe a URL da imagem: node test.mjs send-image <grupo> <url-da-imagem>')
         }
-        try {
-          await sock.sendMessage(group.id, { image: { url: imageUrl }, caption: text })
-          console.log(`\n[ok] Promo com imagem enviada para "${group.subject}" (${group.id})`)
-        } catch (err) {
-          console.log(`[aviso] Falha ao enviar imagem (${err.message}); enviando so o texto...`)
-          await sock.sendMessage(group.id, { text })
-          console.log(`\n[ok] Mensagem (sem imagem) enviada para "${group.subject}" (${group.id}):\n\n${text}`)
-        }
+        const image = await downloadImage(imageUrl)
+        await sock.sendMessage(group.id, { image, caption: text })
+        console.log('[ok] Imagem enviada')
       } else {
         await sock.sendMessage(group.id, { text })
         console.log(`\n[ok] Mensagem de teste enviada para "${group.subject}" (${group.id}):\n\n${text}`)

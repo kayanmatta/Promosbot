@@ -77,8 +77,9 @@ class _FakeResponse:
     def __init__(self, body):
         self._body = body
 
-    def read(self):
-        return self._body
+    def read(self, size):
+        chunk, self._body = self._body[:size], self._body[size:]
+        return chunk
 
     def __enter__(self):
         return self

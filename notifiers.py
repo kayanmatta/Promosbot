@@ -5,6 +5,8 @@ import json
 import logging
 import queue
 import subprocess
+import sys
+import os
 import threading
 import time
 import urllib.error
@@ -14,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from limits import limits
 from utils import HttpError, open_url, redact, retry_after
 
 logger = logging.getLogger(__name__)
@@ -223,6 +226,7 @@ class BaileysWorker:
         proc = subprocess.Popen(
             self.command,
             cwd=self.workdir,
+            env={**os.environ, "PROMO_PYTHON": sys.executable},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -339,7 +343,8 @@ class BaileysWhatsAppChannel:
         if self.worker is None:
             return SendResult(False, "worker do WhatsApp não configurado")
         response = self.worker.request(
-            {"cmd": "send", "to": self.target, "text": text, "imageUrl": image_url or ""}
+            {"cmd": "send", "to": self.target, "text": text, "imageUrl": image_url or "",
+             "imageLimit": limits.get().image_bytes, "imageSeconds": min(45, limits.get().timeout_seconds)}
         )
         identifier = _message_id(response.get("message_id"))
         if response.get("ok") is True and not response.get("uncertain"):

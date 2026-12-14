@@ -6,7 +6,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY whatsapp-test/package.json whatsapp-test/package-lock.json whatsapp-test/worker.mjs whatsapp-test/test.mjs ./whatsapp-test/
+COPY whatsapp-test/package.json whatsapp-test/package-lock.json whatsapp-test/worker.mjs whatsapp-test/test.mjs whatsapp-test/image.mjs ./whatsapp-test/
 RUN cd whatsapp-test && npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 COPY *.py ./

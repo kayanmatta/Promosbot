@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Mapping
 
 from affiliate import validate_templates
+from limits import Limits
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_QUERIES = ["iphone", "notebook", "tv 4k", "air fryer", "fone bluetooth", "ps5"]
@@ -147,6 +148,7 @@ class Settings:
     db_path: str = "promos.db"
     log_level: str = "INFO"
     log_file: str = ""
+    downloads: Limits = field(default_factory=Limits)
 
     @classmethod
     def from_env(
@@ -228,6 +230,7 @@ class Settings:
             db_path=_str(env, "DB_PATH", "promos.db") or "promos.db",
             log_level=_str(env, "LOG_LEVEL", "INFO").upper(),
             log_file=_str(env, "LOG_FILE"),
+            downloads=Limits.from_env(env),
         )
 
     @property
@@ -272,7 +275,7 @@ class Settings:
         return notes
 
     def validate(self, dry_run: bool = False) -> list[str]:
-        errors: list[str] = []
+        errors = self.downloads.errors()
         if not self.search_queries:
             errors.append("SEARCH_QUERIES está vazio")
         if not 0 <= self.min_discount_pct < self.max_discount_pct <= 100:

@@ -84,3 +84,17 @@ O [roadmap](ROADMAP.md) mantém inicialmente Python, Node.js e SQLite. Os itens 
 2. **Inteligência** — associar anúncios equivalentes a um produto, comparar o preço efetivo com seu histórico e revalidar os dados antes do envio.
 3. **Publicação** — separar coleta e envio. O publicador consumirá a fila conforme regras de cada destino e validará os links de afiliados.
 4. **Escala e operação** — medir o desempenho, agrupar operações SQLite, controlar concorrência e expor métricas e estado de saúde.
+
+## Limites de recursos
+
+| Variável | Padrão | Motivo |
+| --- | --- | --- |
+| `DOWNLOAD_JSON_BYTES` | 4194304 | 4 MiB para páginas de API, OAuth e respostas dos canais. Corpos de erro ficam limitados a 16 KiB. |
+| `DOWNLOAD_FEED_BYTES` | 16777216 | 16 MiB para um catálogo em trânsito, inclusive gzip. |
+| `DOWNLOAD_EXPANDED_BYTES` | 67108864 | 64 MiB após descompressão, permitindo expansão moderada. |
+| `DOWNLOAD_IMAGE_BYTES` | 5242880 | 5 MiB para fotos de produtos, sem passar URLs ao Baileys. |
+| `DOWNLOAD_TIMEOUT_SECONDS` | 45 | Prazo total por download, incluindo tentativas e pausas. Vale o menor prazo entre configuração e operação. |
+
+Todos os valores devem ser inteiros positivos. Os tetos respectivos são 32, 128, 256 e 16 MiB e 300 segundos. No worker, o teto de tempo por imagem é 45 segundos. O utilitário manual usa os padrões. O Node chama `image_download.py` via pipes e precisa do Python local. A imagem é opcional antes do envio. O Telegram faz a busca remota de fotos em seu próprio serviço.
+
+O leitor confere tamanho anunciado e efetivo, em blocos de até 64 KiB. O gzip tem orçamento separado. XML não aceita DTD, mais de 64 níveis ou mais de 250 mil elementos. Feeds inválidos mantêm o cache anterior com sua idade original. Esses limites não equivalem a um teto de memória do processo, pois objetos CSV, JSON, XML e imagens decodificadas podem ocupar mais espaço. O chamador deixa de esperar no prazo. Até quatro operações bloqueadas pelo sistema podem continuar até o retorno da chamada de rede.

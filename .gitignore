@@ -57,6 +57,7 @@ whatsapp-test/*
 !whatsapp-test/package-lock.json
 !whatsapp-test/worker.mjs
 !whatsapp-test/test.mjs
+!whatsapp-test/image.mjs
 
 # SQLite, arquivos auxiliares e backups
 *.sqlite*

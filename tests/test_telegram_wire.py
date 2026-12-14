@@ -8,8 +8,9 @@ from notifiers import TelegramChannel
 class _Resp:
     def __init__(self, body):
         self._b = body
-    def read(self):
-        return self._b
+    def read(self, size):
+        chunk, self._b = self._b[:size], self._b[size:]
+        return chunk
     def __enter__(self):
         return self
     def __exit__(self, *a):

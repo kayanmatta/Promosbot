@@ -3,6 +3,7 @@
 // Não é oficial: use número dedicado e volume baixo. A sessão precisa estar pareada antes
 // (rode "node test.mjs list" e escaneie o QR).
 import { existsSync } from 'node:fs'
+import { downloadImage } from './image.mjs'
 import { join } from 'node:path'
 import readline from 'node:readline'
 
@@ -86,9 +87,15 @@ async function handle(req) {
     return { ok: false, error: 'WhatsApp desconectado (timeout ao reconectar)' }
   }
   // Uma exceção após sendMessage pode significar perda da confirmação.
-  const content = req.imageUrl
-    ? { image: { url: req.imageUrl }, caption: req.text }
-    : { text: req.text }
+  let content = { text: req.text, linkPreview: null }
+  if (req.imageUrl) {
+    try {
+      const image = await downloadImage(req.imageUrl, req.imageLimit, req.imageSeconds)
+      content = { image, caption: req.text }
+    } catch {
+      diag('Imagem indisponível antes do envio. Usando texto.')
+    }
+  }
   const sent = await sock.sendMessage(req.to, content)
   const message_id = sent?.key?.id
   const status = proto.WebMessageInfo.Status

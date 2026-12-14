@@ -33,6 +33,7 @@ from config import Settings
 from fixtures import demo_products
 from mercadolivre_auth import MercadoLivreAuth
 from formatter import format_html, format_plain
+from limits import limits
 from models import Product
 from notifiers import (
     BaileysWhatsAppChannel,
@@ -581,6 +582,7 @@ def main(argv: list[str] | None = None) -> int:
     store: SeenStore | None = None
     worker: BaileysWorker | None = None
     signal.signal(signal.SIGTERM, _raise_interrupt)
+    policy = limits.set(settings.downloads)
 
     try:
         if not dry_run and settings.ml_client_id:
@@ -646,6 +648,7 @@ def main(argv: list[str] | None = None) -> int:
         logger.info("Encerrado.")
         return 130
     finally:
+        limits.reset(policy)
         if store is not None:
             store.close()
         if token_store is not None:

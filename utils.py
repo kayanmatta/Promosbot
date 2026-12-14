@@ -4,12 +4,16 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
 import time
 import unicodedata
 import urllib.error
 import urllib.request
+from concurrent.futures import Future, TimeoutError as FutureTimeout
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable
+
+from limits import InvalidContent, bounded_read, limits, remaining
 
 USER_AGENT = "promo-bot/1.0"
 MAX_RETRY_WAIT = 60.0
@@ -75,35 +79,71 @@ def retry_after(header: str | None, body: str) -> float:
     return max(waits)
 
 
+# Limita também a espera por DNS e cabeçalhos, que podem bloquear antes do primeiro read.
+_slots = threading.BoundedSemaphore(4)
+
+
+def _download(request, deadline: float, cap: int) -> bytes:
+    result = Future()
+
+    def transfer():
+        try:
+            try:
+                with urllib.request.urlopen(request, timeout=remaining(deadline)) as response:
+                    data = bounded_read(response, cap, deadline)
+            except urllib.error.HTTPError as exc:
+                with exc:
+                    try:
+                        body = bounded_read(exc, min(cap, 16384), deadline).decode("utf-8", "replace")
+                    except (InvalidContent, OSError):
+                        body = ""
+                    wait = retry_after(exc.headers.get("Retry-After") if exc.headers else None, body)
+                    raise HttpError(exc.code, body[:300], wait) from None
+            result.set_result(data)
+        except Exception as exc:
+            result.set_exception(exc)
+        finally:
+            _slots.release()
+
+    if not _slots.acquire(blocking=False):
+        raise TimeoutError("Limite de conexões pendentes")
+    threading.Thread(target=transfer, daemon=True).start()
+    try:
+        return result.result(timeout=remaining(deadline))
+    except FutureTimeout:
+        raise TimeoutError("Prazo total de download excedido") from None
+
+
 def open_url(
     request: urllib.request.Request,
     *,
     timeout: float = 20,
+    max_bytes: int | None = None,
     retries: int = 3,
     retry_ambiguous: bool = True,
     backoff: float = 2.0,
     sleep: Callable[[float], None] = time.sleep,
 ) -> bytes:
     """Repete 429. Para envios, desative retry_ambiguous para evitar repetir após 5xx ou erro de rede."""
+    policy = limits.get()
+    deadline = time.monotonic() + min(timeout, policy.timeout_seconds)
+    cap = policy.json_bytes if max_bytes is None else max_bytes
     for attempt in range(1, retries + 1):
+        remaining(deadline)
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return response.read()
-        except urllib.error.HTTPError as exc:
-            body = ""
-            try:
-                body = exc.read(16384).decode("utf-8", "replace")
-            except Exception:  # corpo ilegível: segue sem ele
-                pass
-            retryable = exc.code == 429 or (retry_ambiguous and exc.code >= 500)
-            wait = retry_after(exc.headers.get("Retry-After") if exc.headers else None, body)
+            return _download(request, deadline, cap)
+        except HttpError as exc:
+            retryable = exc.status == 429 or (retry_ambiguous and exc.status >= 500)
             if not retryable or attempt == retries:
-                raise HttpError(exc.code, body[:300], wait) from None
-            sleep(min(wait or backoff * attempt, MAX_RETRY_WAIT))
+                raise
+            wait = min(exc.retry_after or backoff * attempt, MAX_RETRY_WAIT)
         except (urllib.error.URLError, TimeoutError, OSError):
             if not retry_ambiguous or attempt == retries:
                 raise
-            sleep(backoff * attempt)
+            wait = backoff * attempt
+        if wait >= remaining(deadline):
+            raise TimeoutError("Prazo insuficiente para repetir a consulta")
+        sleep(wait)
     raise RuntimeError("open_url: tentativas esgotadas")  # inalcançável
 
 
@@ -118,4 +158,5 @@ def fetch_json(url: str, headers: dict[str, str] | None = None, **kwargs: Any) -
 def fetch_bytes(url: str, **kwargs: Any) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
     kwargs.setdefault("timeout", 60)
+    kwargs.setdefault("max_bytes", limits.get().feed_bytes)
     return open_url(request, **kwargs)
