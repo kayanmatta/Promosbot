@@ -207,6 +207,7 @@ def pending_candidates(
         needed = [
             name
             for name in channel_names
+            if not product.retry_channels or name in product.retry_channels
             if store.needs_delivery(product, name, now=now,
                                     cooldown_days=settings.repost_cooldown_days,
                                     drop_pct=settings.repost_price_drop_pct)
@@ -274,6 +275,7 @@ def run_cycle(
         disclosure = settings.disclosure_text if link.tracked else ""
 
         any_ok = False
+        failed_channels = []
         for name in needed:
             channel = by_name.get(name)
             if channel is None:
@@ -287,10 +289,15 @@ def run_cycle(
             if result.ok:
                 any_ok = True
                 store.mark_sent(product, name, now)  # só este canal; os outros tentam de novo
+            elif result.uncertain:
+                logger.warning("Entrega incerta em %s para '%s': %s", name, product.title[:60], result.error)
             else:
+                failed_channels.append(name)
                 report.failed_sends += 1
                 logger.error("Falha em %s para '%s': %s", name, product.title[:60], result.error)
             sleep(settings.send_interval_seconds)
+        if failed_channels:
+            new_backlog.append(replace(product, retry_channels=tuple(failed_channels)))
         if any_ok:
             report.posted += 1
             per_category[category] += 1

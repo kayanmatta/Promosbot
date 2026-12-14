@@ -69,6 +69,7 @@ class WorkerTests(unittest.TestCase):
         result = self.run_with_mode("silent", lambda w: w.request({"cmd": "send", "to": "1@g.us", "text": "x"}),
                                     request_timeout=0.5)
         self.assertFalse(result["ok"])
+        self.assertTrue(result["uncertain"])
         self.assertLess(time.monotonic() - start, 20)
 
 

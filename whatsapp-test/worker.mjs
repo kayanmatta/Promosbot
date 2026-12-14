@@ -113,7 +113,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       const result = await handle(req)
       if (result !== null) emit({ id: req.id, ...result })
     } catch (err) {
-      emit({ id: req.id, ok: false, error: String(err?.message || err) })
+      emit({ id: req.id, ok: false, uncertain: true, error: String(err?.message || err) })
     }
   })
 })

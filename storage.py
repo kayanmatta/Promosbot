@@ -44,6 +44,7 @@ def _serialize_product(product: Product) -> str:
             "price_context": product.price_context,
             "fetched_at": product.fetched_at.isoformat(),
             "sold_count": product.sold_count,
+            "retry_channels": product.retry_channels,
         }
     )
 
@@ -72,6 +73,7 @@ def _deserialize_product(raw: str) -> Product | None:
             coupon_note=data.get("coupon_note"),
             price_context=data.get("price_context"),
             fetched_at=fetched_at,
+            retry_channels=tuple(data.get("retry_channels", ())),
             sold_count=int(data["sold_count"]) if data.get("sold_count") is not None else None,
         )
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):

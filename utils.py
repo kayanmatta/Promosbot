@@ -71,10 +71,11 @@ def open_url(
     *,
     timeout: float = 20,
     retries: int = 3,
+    retry_ambiguous: bool = True,
     backoff: float = 2.0,
     sleep: Callable[[float], None] = time.sleep,
 ) -> bytes:
-    """Faz a requisição com retry em 429, 5xx e erros de rede. Outros 4xx falham logo."""
+    """Repete 429. Para envios, desative retry_ambiguous para evitar repetir após 5xx ou erro de rede."""
     for attempt in range(1, retries + 1):
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -85,12 +86,12 @@ def open_url(
                 body = exc.read().decode("utf-8", "replace")[:300]
             except Exception:  # corpo ilegível: segue sem ele
                 pass
-            retryable = exc.code == 429 or exc.code >= 500
+            retryable = exc.code == 429 or (retry_ambiguous and exc.code >= 500)
             if not retryable or attempt == retries:
                 raise HttpError(exc.code, body) from None
             sleep(_retry_after(exc, body, backoff * attempt))
         except (urllib.error.URLError, TimeoutError, OSError):
-            if attempt == retries:
+            if not retry_ambiguous or attempt == retries:
                 raise
             sleep(backoff * attempt)
     raise RuntimeError("open_url: tentativas esgotadas")  # inalcançável

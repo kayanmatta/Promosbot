@@ -40,10 +40,10 @@ def settings(**overrides):
     return s
 
 
-def run(s, channels, store, products, backlog=None, builder=None):
+def run(s, channels, store, products, backlog=None, builder=None, now=NOW):
     return run_cycle(
         s, channels, builder or AffiliateLinkBuilder(TEMPLATE), store, products,
-        backlog or [], now=NOW, sleep=lambda _: None,
+        backlog or [], now=now, sleep=lambda _: None,
     )
 
 
@@ -66,6 +66,63 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(len(wa.sent), 1)  # não repostou no WhatsApp
         self.assertEqual(len(tg.sent), 2)  # Telegram tentou de novo e deu certo
         self.assertEqual(report.posted, 1)
+
+    def test_total_failure_persists_once_and_recovers_without_collection(self):
+        channels = [FakeChannel("telegram", fail=True), FakeChannel("whatsapp:x", fail=True)]
+        s = settings()
+        report, backlog = run(s, channels, self.store, [offer(1), offer(1)])
+        self.assertEqual((report.posted, report.failed_sends, report.backlog), (0, 2, 1))
+        self.assertEqual(self.store.load_backlog(), backlog)
+        for channel in channels:
+            channel.fail = False
+        report, backlog = run(s, channels, self.store, [], self.store.load_backlog(),
+                              now=NOW + timedelta(minutes=5))
+        self.assertEqual([len(c.sent) for c in channels], [2, 2])
+        self.assertEqual(report.posted, 1)
+        self.assertEqual(backlog, [])
+        self.assertEqual(self.store.load_backlog(), [])
+
+    def test_partial_failure_retries_only_failed_destination_without_collection(self):
+        tg = FakeChannel("telegram", fail=True)
+        wa = FakeChannel("whatsapp:x")
+        channels = [tg, wa]
+        report, backlog = run(settings(), channels, self.store, [offer(1)])
+        self.assertEqual((report.posted, report.failed_sends, report.backlog), (1, 1, 1))
+        self.assertEqual(backlog[0].retry_channels, ("telegram",))
+        tg.fail = False
+        report, backlog = run(settings(), channels, self.store, [], self.store.load_backlog(),
+                              now=NOW + timedelta(minutes=5))
+        self.assertEqual((len(tg.sent), len(wa.sent)), (2, 1))
+        self.assertEqual((report.posted, backlog), (1, []))
+
+    def test_repeated_failure_does_not_extend_expiry(self):
+        tg = FakeChannel("telegram", fail=True)
+        s = settings(backlog_max_age_minutes=60)
+        original = offer(1, at=NOW - timedelta(minutes=50))
+        _, backlog = run(s, [tg], self.store, [original])
+        _, backlog = run(s, [tg], self.store, [], backlog, now=NOW + timedelta(minutes=5))
+        self.assertEqual(self.store.load_backlog()[0].fetched_at, original.fetched_at)
+        tg.fail = False
+        _, backlog = run(s, [tg], self.store, [], backlog, now=NOW + timedelta(minutes=11))
+        self.assertEqual(len(tg.sent), 2)
+        self.assertEqual(backlog, [])
+        self.assertEqual(self.store.load_backlog(), [])
+
+    def test_uncertain_destination_is_not_retried_with_confirmed_failure(self):
+        from unittest.mock import Mock
+
+        unknown = FakeChannel("whatsapp:x")
+        unknown.send = Mock(return_value=SendResult(False, "timeout", uncertain=True))
+        tg = FakeChannel("telegram", fail=True)
+        channels = [unknown, tg]
+        report, _ = run(settings(), channels, self.store, [offer(1)])
+        self.assertEqual(report.failed_sends, 1)
+        self.assertTrue(self.store.needs_delivery(offer(1), unknown.name, now=NOW))
+        tg.fail = False
+        _, backlog = run(settings(), channels, self.store, [], self.store.load_backlog())
+        unknown.send.assert_called_once()
+        self.assertEqual(len(tg.sent), 2)
+        self.assertEqual(backlog, [])
 
     def test_same_offer_twice_in_one_cycle_posted_once(self):
         tg = FakeChannel("telegram", "html")

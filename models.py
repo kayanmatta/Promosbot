@@ -28,6 +28,7 @@ class Product:
     price_context: str | None = None  # ex.: "23% abaixo da mediana de 30 dias" (preenchido pelo filtro histórico)
     fetched_at: datetime = field(default_factory=_utc_now)
     sold_count: int | None = None  # unidades vendidas, quando a fonte informa de forma exata
+    retry_channels: tuple[str, ...] = ()  # backlog: somente falhas confirmadas
 
     @property
     def discount_pct(self) -> float:

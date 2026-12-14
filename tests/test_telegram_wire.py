@@ -35,6 +35,14 @@ class TelegramWireTests(unittest.TestCase):
         opened.assert_not_called()
         self.assertTrue(result.ok and result.dry_run)
 
+    def test_timeout_after_photo_does_not_trigger_another_send(self):
+        ch = TelegramChannel("test", "chat")
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError()) as opened:
+            result = ch.send("texto", "https://example.invalid/image")
+        opened.assert_called_once()
+        self.assertFalse(result.ok)
+        self.assertTrue(result.uncertain)
+
     def test_error_is_redacted(self):
         import urllib.error, io, email.message
         err = urllib.error.HTTPError("u", 401, "x", email.message.Message(), io.BytesIO(b'{"description":"Unauthorized 123:SECRET"}'))
@@ -42,6 +50,7 @@ class TelegramWireTests(unittest.TestCase):
         with mock.patch("urllib.request.urlopen", side_effect=err):
             result = ch.send("x")
         self.assertFalse(result.ok)
+        self.assertFalse(result.uncertain)
         self.assertNotIn("SECRET", result.error)
 
 
