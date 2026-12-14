@@ -4,6 +4,8 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from destinations import allowed_url
+
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -57,4 +59,6 @@ class Product:
         return value
 
     def is_valid(self) -> bool:
-        return bool(self.title and self.url.startswith("http") and self.price > 0)
+        return bool(self.title and self.price > 0 and self.currency == "BRL"
+                    and allowed_url(self.source, self.url)
+                    and (not self.affiliate_url or allowed_url(self.source, self.affiliate_url, affiliate=True)))

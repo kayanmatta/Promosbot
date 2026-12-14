@@ -10,7 +10,7 @@ from notifiers import SendResult
 from storage import SeenStore
 
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
-TEMPLATE = {"mercadolivre": "https://go.example/?u={url}"}
+TEMPLATE = {"mercadolivre": "https://meli.la/?u={url}"}
 
 
 class FakeChannel:
@@ -28,7 +28,7 @@ class FakeChannel:
 
 
 def offer(i, price=50.0, original=100.0, at=NOW):
-    return Product("mercadolivre", str(i), f"Oferta {i}", f"https://ml/{i}", price, original, fetched_at=at)
+    return Product("mercadolivre", str(i), f"Oferta {i}", f"https://produto.mercadolivre.com.br/{i}", price, original, fetched_at=at)
 
 
 def settings(**overrides):
@@ -220,12 +220,12 @@ class CycleTests(unittest.TestCase):
     def test_feed_max_age_keeps_cached_feed_within_limit(self):
         s = settings(shopee_feed_url="https://feed", backlog_max_age_minutes=60, feed_max_age_minutes=1440)
         fresh_feed = Product(
-            "shopee", "1", "Fone", "https://s/1", 50, 100,
-            affiliate_url="https://aff/1", fetched_at=NOW - timedelta(hours=12),
+            "shopee", "1", "Fone", "https://shopee.com.br/1", 50, 100,
+            affiliate_url="https://shope.ee/1", fetched_at=NOW - timedelta(hours=12),
         )
         stale_feed = Product(
-            "shopee", "2", "Mouse", "https://s/2", 50, 100,
-            affiliate_url="https://aff/2", fetched_at=NOW - timedelta(hours=30),
+            "shopee", "2", "Mouse", "https://shopee.com.br/2", 50, 100,
+            affiliate_url="https://shope.ee/2", fetched_at=NOW - timedelta(hours=30),
         )
         cands = pending_candidates([fresh_feed, stale_feed], [], self.store, ["telegram"], s, NOW)
         self.assertEqual([p.external_id for p, _ in cands], ["1"])

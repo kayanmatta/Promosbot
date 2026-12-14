@@ -115,7 +115,7 @@ class SimulationTests(unittest.TestCase):
 
     def test_collect_only_calls_source_and_lists_without_building_channels(self):
         channels = self.guard("main.build_channels")
-        response = b'{"results":[{"title":"example","permalink":"https://example.invalid","price":10}]}'
+        response = b'{"results":[{"title":"example","permalink":"https://produto.mercadolivre.com.br/test","price":10}]}'
         with patch("utils.open_url", return_value=response) as fetch:
             self.assertIn("example", self.simulate("--collect-only", "--dry-run"))
         fetch.assert_called_once()

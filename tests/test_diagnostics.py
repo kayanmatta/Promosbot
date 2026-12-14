@@ -63,7 +63,7 @@ class DiscountBreakdownTests(unittest.TestCase):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
     def product(self, price, original):
-        return Product("shopee", str(price), "Produto", "https://x/1", price, original, fetched_at=self.now)
+        return Product("shopee", str(price), "Produto", "https://shopee.com.br/1", price, original, fetched_at=self.now)
 
     def test_counts_each_outcome(self):
         products = [

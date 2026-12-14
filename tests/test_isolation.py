@@ -22,7 +22,7 @@ class IsolationTests(unittest.TestCase):
         broken = Mock(source="bad")
         broken.collect.side_effect = RuntimeError("private-detail")
         data = {"results": [None, {"price": 10 ** 400}, {"id": "3", "title": "ok", "price": 2,
-                                                         "permalink": "https://example.invalid"}]}
+                                                         "permalink": "https://www.mercadolivre.com.br/p/test"}]}
         ml = MercadoLivreCollector(["q"], fetch=lambda *_: data)
         generic = GenericJsonCollector("shop", "fake", [], fetch=lambda _: [
             {"price": 10 ** 400}, {"title": "ok", "price": 2, "url": "https://example.invalid"}

@@ -121,8 +121,8 @@ class CategoryCapTests(unittest.TestCase):
                 return SendResult(True)
         now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
         products = [
-            Product("shopee", str(i), f"Produto {i} oleo", f"https://s/{i}", 50 - i, 100,
-                    affiliate_url=f"https://aff/{i}", category="Beauty", fetched_at=now)
+            Product("shopee", str(i), f"Produto {i} oleo", f"https://shopee.com.br/{i}", 50 - i, 100,
+                    affiliate_url=f"https://shope.ee/{i}", category="Beauty", fetched_at=now)
             for i in range(4)
         ]
         s = Settings.from_env({}, dotenv=None)

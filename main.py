@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+from destinations import allowed_url
 from affiliate import AffiliateLinkBuilder, Link
 
 from collectors import (
@@ -280,7 +281,7 @@ def latest_observations(products, backlog) -> dict[str, Product]:
     best = {}
     for index, product in enumerate([*backlog, *products], 1):
         if not valid_product(product):
-            logger.warning("Produto inv?lido na sele??o item=%d", index)
+            logger.warning("Produto inválido na seleção item=%d", index)
         else:
             current = best.get(product.dedupe_key)
             if current is None or product.fetched_at >= current.fetched_at:
@@ -412,7 +413,7 @@ def run_cycle(
     for product, needed in candidates:
         try:
             link: Link = builder.build(product)
-            if not isinstance(link.url, str) or not link.url or not isinstance(link.tracked, bool):
+            if not isinstance(link.tracked, bool) or not allowed_url(product.source, link.url, affiliate=link.tracked):
                 raise ValueError("link")
         except ITEM_ERRORS as exc:
             report.processing_errors += 1

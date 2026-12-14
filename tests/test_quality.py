@@ -12,7 +12,7 @@ NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 
 def prod(title, price=80, original=100, sold=None, source="mercadolivre", rating=None, ext=None):
-    return Product(source, ext or title, title, "https://x/" + title[:8].replace(" ", ""), price, original,
+    return Product(source, ext or title, title, "https://www.mercadolivre.com.br/" + title[:8].replace(" ", ""), price, original,
                    fetched_at=NOW, sold_count=sold, rating=rating)
 
 
@@ -20,6 +20,20 @@ def settings(**kw):
     base = dict(min_discount_pct=20, max_discount_pct=80, exclude_words=["capinha", "capa", "película"])
     base.update(kw)
     return Settings(**base)
+
+
+class CurrencyTests(unittest.TestCase):
+    def test_reject_foreign_price_before_normalization(self):
+        from collectors import KabumCollector, _shopee_product
+
+        row = dict(title="Teste", price=50, original_price=100, url="https://shopee.com.br/test")
+        for key in ("currency_id", "currency_code", "currency"):
+            data = {**row, key: "USD"}
+            self.assertIsNone(_product_from_item("shop", data, "id", "title", "url", "price",
+                                                 "original_price", "image"))
+            self.assertIsNone(_shopee_product(dict(data, product_link=row["url"]), [], 0))
+            attrs = dict(row, external_url="https://kabum.com.br/test", offer=data)
+            self.assertIsNone(KabumCollector()._to_product({"attributes": attrs}))
 
 
 class ExclusionTests(unittest.TestCase):

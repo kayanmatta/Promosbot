@@ -8,12 +8,12 @@
 
 Em `affiliate.py`, `AffiliateLinkBuilder.build()` usa a primeira opção disponível, nesta ordem.
 
-1. Repassa `Product.affiliate_url` de `models.py` sem modificar o link recebido.
+1. Aceita o campo dedicado da Awin ou o link curto da Shopee após validar os destinos.
 2. Aplica o template da fonte, substituindo `{url}` pela URL completa do produto codificada para uso em uma URL.
 3. Para Amazon ou Mercado Livre, usa a regra local da loja. `_add_query()` substitui os parâmetros que está definindo e preserva os demais.
 4. Sem essas opções, devolve a URL original com `tracked=False`.
 
-Nas três primeiras opções, `tracked=True` expressa uma suposição do código. O construtor não verifica domínio, redirecionamentos, titularidade do identificador, elegibilidade da oferta ou registro da conversão. `REQUIRE_AFFILIATE` controla o descarte de links sem essa marcação e `DISCLOSURE_TEXT` define o aviso usado nas ofertas marcadas. Nenhum dos dois comprova comissão.
+Nas três primeiras opções, `tracked=True` expressa uma suposição do código. A validação local exige HTTPS sem credenciais, porta padrão e domínio permitido por fonte em `destinations.py`. Para lojas personalizadas sem lista própria, a página passa por validação sintática e o link afiliado deve ser da Awin. A configuração do feed é uma relação de confiança. Verifique o anunciante antes de ativá-lo. O construtor não verifica redirecionamentos, titularidade do identificador, elegibilidade da oferta ou registro da conversão. `REQUIRE_AFFILIATE` controla o descarte de links sem essa marcação e `DISCLOSURE_TEXT` define o aviso usado nas ofertas marcadas. Nenhum dos dois comprova comissão.
 
 ## Plataformas e configuração
 

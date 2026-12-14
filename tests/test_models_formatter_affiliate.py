@@ -60,6 +60,30 @@ class FormatterTests(unittest.TestCase):
 
 
 class AffiliateTests(unittest.TestCase):
+    def test_reject_invalid_destinations(self):
+        builder = AffiliateLinkBuilder()
+        for url in ("javascript:alert(1)", "http://mercadolivre.com.br/p",
+                    "https://user:pass@mercadolivre.com.br/p", "https://mercadolivre.com.br.evil.test/",
+                    "https://evilmercadolivre.com.br/", "https://shopee.com.br/p",
+                    "https://mercadolivre.com.br:1234/p", "https://[bad"):
+            with self.subTest(url=url):
+                for field in ("url", "affiliate_url"):
+                    with self.assertRaises(ValueError):
+                        builder.build(prod(**{field: url}))
+        with self.assertRaises(ValueError):
+            AffiliateLinkBuilder({"mercadolivre": "https://evil.test/?p={url}"}).build(prod())
+
+    def test_currency_and_affiliation(self):
+        for currency in ("USD", "EUR", "ARS"):
+            self.assertFalse(prod(currency=currency).is_valid())
+        builder = AffiliateLinkBuilder()
+        self.assertFalse(builder.build(prod(url="https://meli.la/test?tag=fake")).tracked)
+        self.assertFalse(builder.build(prod(affiliate_url="https://mercadolivre.com.br/p")).tracked)
+        for host in ("shope.ee", "s.shopee.com.br"):
+            item = prod(source="shopee", url="https://shopee.com.br/test",
+                        affiliate_url=f"https://{host}/test")
+            self.assertTrue(builder.build(item).tracked)
+
     def test_amazon_tag_added(self):
         p = prod(source="amazon", url="https://www.amazon.com.br/dp/B000000000")
         link = AffiliateLinkBuilder(amazon_tag="minha-20").build(p)
@@ -78,8 +102,8 @@ class AffiliateTests(unittest.TestCase):
         self.assertEqual(link.url, "https://www.mercadolivre.com.br/p/1")
 
     def test_template_encodes_url_per_product(self):
-        builder = AffiliateLinkBuilder({"shopee": "https://go.example/?u={url}"})
-        link = builder.build(prod(source="shopee", url="https://shopee.com.br/a b?x=1"))
+        builder = AffiliateLinkBuilder({"shopee": "https://s.shopee.com.br/?u={url}"})
+        link = builder.build(prod(source="shopee", url="https://shopee.com.br/a%20b?x=1"))
         self.assertTrue(link.tracked)
         self.assertIn("https%3A%2F%2Fshopee.com.br", link.url)
 

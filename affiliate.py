@@ -3,13 +3,14 @@ from __future__ import annotations
 import urllib.parse
 from dataclasses import dataclass
 
+from destinations import AWIN, allowed_url
 from models import Product
 
 
 @dataclass(frozen=True)
 class Link:
     url: str
-    tracked: bool  # True = contém seu código de afiliado
+    tracked: bool  # Mecanismo configurado ou campo dedicado, sem comprovação de comissão.
 
 
 def _add_query(url: str, params: dict[str, str]) -> str:
@@ -37,12 +38,22 @@ class AffiliateLinkBuilder:
         self.ml_matt_word = ml_matt_word
 
     def build(self, product: Product) -> Link:
-        if product.affiliate_url:  # já veio rastreado da fonte (ex.: feed da Awin)
-            return Link(product.affiliate_url, True)
+        if not product.is_valid():
+            raise ValueError("Oferta inválida")
+        if product.affiliate_url:
+            host = urllib.parse.urlsplit(product.affiliate_url).hostname or ""
+            feed_link = any(host == d or host.endswith("." + d) for d in AWIN)
+            if product.source == "shopee":
+                feed_link = host in ("shope.ee", "s.shopee.com.br")
+            if feed_link:
+                return Link(product.affiliate_url, True)
         template = self.templates.get(product.source)
         if template:
             encoded = urllib.parse.quote(product.url, safe="")
-            return Link(template.replace("{url}", encoded), True)
+            destination = template.replace("{url}", encoded)
+            if "{url}" not in template or not allowed_url(product.source, destination, affiliate=True):
+                raise ValueError("Template inválido")
+            return Link(destination, True)
         if product.source == "amazon" and self.amazon_tag:
             return Link(_add_query(product.url, {"tag": self.amazon_tag}), True)
         if product.source == "mercadolivre" and self.ml_matt_tool:
@@ -55,9 +66,13 @@ class AffiliateLinkBuilder:
 
 def validate_templates(templates: dict[str, str]) -> list[str]:
     """Template sem {url} daria o mesmo link para todos os produtos."""
-    return [
+    errors = [
         f"AFFILIATE_TEMPLATE_{source.upper()} não contém {{url}}: "
         "o mesmo link seria usado para todos os produtos"
         for source, template in templates.items()
         if "{url}" not in template
     ]
+    for source, template in templates.items():
+        if "{url}" in template and not allowed_url(source, template.replace("{url}", "test"), affiliate=True):
+            errors.append(f"AFFILIATE_TEMPLATE_{source.upper()} com destino inválido")
+    return errors

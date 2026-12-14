@@ -136,8 +136,7 @@ def _awin_rejection(row: dict[str, str], queries: list[str]) -> str | None:
     """Motivo pelo qual a linha do feed da Awin foi descartada, ou None se ela passa."""
     if row.get("in_stock", "1").lower() in ("0", "false", "no"):
         return "sem estoque"
-    currency = row.get("currency", "BRL").upper() or "BRL"
-    if currency != "BRL":
+    if not _brl(row):
         return "moeda diferente de BRL"
     if parse_brl(row.get("search_price") or row.get("store_price")) is None:
         return "sem preço válido"
@@ -343,8 +342,15 @@ def parse_sold(value: Any) -> int | None:
     return None
 
 
+def _brl(*records):
+    return all(str(record.get(key, "BRL")).strip().upper() == "BRL"
+               for record in records for key in ("currency", "currency_id", "currency_code"))
+
+
 def _product_from_item(source: str, item: dict[str, Any], id_key: str, title_key: str,
                        url_key: str, price_key: str, original_key: str, image_key: str) -> Product | None:
+    if not _brl(item):
+        return None
     price = parse_brl(item.get(price_key))
     title = str(item.get(title_key) or "").strip()
     url = str(item.get(url_key) or "").strip()
@@ -414,6 +420,8 @@ def _shopee_product(
     exclude: list[str] | None = None,
     stats: dict[str, int] | None = None,
 ) -> Product | None:
+    if not _brl(row):
+        return None
     reason = _shopee_rejection(row, queries, min_rating, categories, exclude)
     if reason is not None:
         _bump(stats, reason)
@@ -605,6 +613,8 @@ class KabumCollector:
         if attrs.get("available") is False:
             return None
         offer = attrs.get("offer") or {}
+        if not _brl(item, attrs, offer):
+            return None
         final_price = parse_brl(
             offer.get("price_with_discount")
             or attrs.get("price_with_discount")
