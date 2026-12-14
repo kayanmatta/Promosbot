@@ -9,6 +9,7 @@ import readline from 'node:readline'
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
+  proto,
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
@@ -84,18 +85,18 @@ async function handle(req) {
   if (!ready && !(await waitReady(60000))) {
     return { ok: false, error: 'WhatsApp desconectado (timeout ao reconectar)' }
   }
-  if (req.imageUrl) {
-    try {
-      await sock.sendMessage(req.to, { image: { url: req.imageUrl }, caption: req.text })
-      return { ok: true }
-    } catch (err) {
-      diag(`imagem falhou (${err.message}); enviando só texto`)
-    }
-    await sock.sendMessage(req.to, { text: req.text })
-    return { ok: true, fallback: true }
+  // Uma exceção após sendMessage pode significar perda da confirmação.
+  const content = req.imageUrl
+    ? { image: { url: req.imageUrl }, caption: req.text }
+    : { text: req.text }
+  const sent = await sock.sendMessage(req.to, content)
+  const message_id = sent?.key?.id
+  const status = proto.WebMessageInfo.Status
+  const confirmed = [status.SERVER_ACK, status.DELIVERY_ACK, status.READ, status.PLAYED]
+  if (!message_id || sent.status == null || !confirmed.includes(sent.status)) {
+    return { ok: false, uncertain: true, message_id, error: 'sem confirmação' }
   }
-  await sock.sendMessage(req.to, { text: req.text })
-  return { ok: true }
+  return { ok: true, message_id }
 }
 
 // Pedidos são processados um de cada vez, na ordem de chegada.

@@ -51,6 +51,7 @@ class CycleReport:
     candidates: int = 0
     posted: int = 0
     failed_sends: int = 0
+    uncertain_sends: int = 0
     untracked_skipped: int = 0
     backlog: int = 0
 
@@ -247,9 +248,9 @@ def retry_delay(attempts: int, minimum: float) -> float:
 
 def finish_attempt(store, job: int, result: SendResult, now: datetime, limit: int) -> None:
     if result.uncertain:
-        store.finish(job, "UNKNOWN", now)
+        store.finish(job, "UNKNOWN", now, message_id=result.message_id)
     elif result.ok:
-        store.finish(job, "SENT", now)
+        store.finish(job, "SENT", now, message_id=result.message_id)
     else:
         attempts, expiry = store.attempt_info(job)
         if result.permanent or attempts >= limit:
@@ -330,18 +331,23 @@ def run_cycle(
             if job is None:
                 continue
             remaining -= 1
-            result: SendResult = channel.send(text, product.image_url)
+            try:
+                result: SendResult = channel.send(text, product.image_url)
+            except Exception:
+                # Após entrar no canal, não é seguro inferir que o provedor rejeitou.
+                result = SendResult(False, "confirmação indisponível", uncertain=True)
             completed = current_time()
             if result.retry_after > 0:
                 store.pause_destination(name, completed, result.retry_after)
             finish_attempt(store, job, result, completed, settings.delivery_max_attempts)
-            if result.ok:
+            if result.uncertain:
+                report.uncertain_sends += 1
+                logger.warning("Entrega incerta id=%d. Verifique antes de reenviar.", job)
+            elif result.ok:
                 any_ok = True
-            elif result.uncertain:
-                logger.warning("Entrega incerta em %s para '%s': %s", name, product.title[:60], result.error)
             else:
                 report.failed_sends += 1
-                logger.error("Falha em %s para '%s': %s", name, product.title[:60], result.error)
+                logger.error("Falha confirmada id=%d status=%s", job, result.status)
             sleep(settings.send_interval_seconds)
         if any_ok:
             report.posted += 1
@@ -352,9 +358,10 @@ def run_cycle(
     report.backlog = len(new_backlog)
     store.prune_price_history(now=now)
     logger.info(
-        "Ciclo: %d coletados, %d candidatos, %d publicados, %d falhas de envio, %d sem afiliado, %d na fila",
+        "Ciclo: %d coletados, %d candidatos, %d publicados, %d falhas de envio, "
+        "%d incertos, %d sem afiliado, %d na fila",
         report.collected, report.candidates, report.posted, report.failed_sends,
-        report.untracked_skipped, report.backlog,
+        report.uncertain_sends, report.untracked_skipped, report.backlog,
     )
     return report, new_backlog
 

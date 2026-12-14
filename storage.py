@@ -16,7 +16,7 @@ from pathlib import Path
 from config import _restrict_permissions
 from models import Product
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 PRICE_HEARTBEAT_HOURS = 24
 
 
@@ -81,8 +81,8 @@ def _deserialize_product(raw: str) -> Product | None:
 
 
 class SeenStore:
-    def __init__(self, db_path: str = "promos.db") -> None:
-        self.conn = sqlite3.connect(db_path)
+    def __init__(self, db_path: str = "promos.db", *, uri: bool = False) -> None:
+        self.conn = sqlite3.connect(db_path, uri=uri)
         try:
             self._migrate()
         except Exception:
@@ -165,6 +165,11 @@ class SeenStore:
         self.conn.execute("""CREATE INDEX IF NOT EXISTS queue_lookup
             ON delivery_queue(dedupe_key, channel, state, expires_at)""")
 
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS delivery_resolutions (
+            job_id INTEGER PRIMARY KEY, action TEXT NOT NULL CHECK(action IN ('sent','retry','expire')),
+            resolved_at TEXT NOT NULL, previous_error TEXT, replacement_id INTEGER UNIQUE
+        )""")
+
     def recover_queue(self, now: datetime, max_attempts: int) -> None:
         """Somente o publicador exclusivo pode recuperar tentativas interrompidas."""
         stamp = now.isoformat()
@@ -228,19 +233,55 @@ class SeenStore:
             "SELECT attempts,expires_at FROM delivery_queue WHERE id=?", (job,)).fetchone()
         return attempts, datetime.fromisoformat(expires)
 
-    def finish(self, job: int, state: str, now: datetime, *, retry_at: datetime | None = None) -> None:
+    def finish(self, job: int, state: str, now: datetime, *, retry_at: datetime | None = None,
+               message_id: str | None = None) -> None:
         if state not in ('SENT', 'UNKNOWN', 'RETRY', 'FAILED', 'EXPIRED'):
             raise ValueError(state)
         stamp = now.isoformat()
         with self.conn:
             cursor = self.conn.execute("""UPDATE delivery_queue SET state=?,updated_at=?,
-                next_attempt=?,last_error=? WHERE id=? AND state='PROCESSING'""",
-                (state, stamp, (retry_at or now).isoformat() if state == 'RETRY' else None,
+                next_attempt=?,message_id=?,last_error=? WHERE id=? AND state='PROCESSING'""",
+                (state, stamp, (retry_at or now).isoformat() if state == 'RETRY' else None, message_id,
                  {'UNKNOWN': 'unconfirmed', 'RETRY': 'rejected', 'FAILED': 'failed'}.get(state), job))
             if not cursor.rowcount:
                 raise RuntimeError("Transição de entrega inválida")
             if state == 'SENT':
                 self._publish_history(job, now)
+
+    def resolve_unknown(self, job: int, action: str, now: datetime) -> None:
+        """Decisão local explícita, sem envio. A repetição mantém a validade original."""
+        if action not in ("sent", "retry", "expire"):
+            raise ValueError("Ação inválida")
+        stamp = now.isoformat()
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            row = self.conn.execute("""SELECT expires_at,last_error FROM delivery_queue
+                WHERE id=? AND state='UNKNOWN'""", (job,)).fetchone()
+            if not row:
+                raise ValueError("Entrega ausente ou já resolvida")
+            expiry, error = row
+            replacement = None
+            if action == "sent":
+                self._publish_history(job, now)
+                self.conn.execute("""UPDATE delivery_queue SET state='SENT',updated_at=?,last_error=NULL
+                    WHERE id=?""", (stamp, job))
+            elif action == "expire":
+                if datetime.fromisoformat(expiry) >= now:
+                    raise ValueError("Oferta ainda válida")
+                self.conn.execute("""UPDATE delivery_queue SET state='EXPIRED',updated_at=?,
+                    last_error='manual_expiry' WHERE id=?""", (stamp, job))
+            else:
+                if datetime.fromisoformat(expiry) <= now:
+                    raise ValueError("Oferta expirada")
+                self.conn.execute("""UPDATE delivery_queue SET state='FAILED',updated_at=?,
+                    last_error='manual_retry' WHERE id=?""", (stamp, job))
+                replacement = self.conn.execute("""INSERT INTO delivery_queue
+                    (dedupe_key,channel,payload,price,state,created_at,updated_at,expires_at,next_attempt)
+                    SELECT dedupe_key,channel,payload,price,'PENDING',?,?,expires_at,?
+                    FROM delivery_queue WHERE id=?""", (stamp, stamp, stamp, job)).lastrowid
+            self.conn.execute("""INSERT INTO delivery_resolutions
+                (job_id,action,resolved_at,previous_error,replacement_id) VALUES (?,?,?,?,?)""",
+                (job, action, stamp, error, replacement))
 
     def _publish_history(self, job: int, now: datetime) -> None:
         payload, channel = self.conn.execute(

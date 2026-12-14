@@ -17,6 +17,8 @@ for line in sys.stdin:
     req = json.loads(line)
     if req.get("cmd") == "exit":
         break
+    if mode == "lost_confirmation":
+        sys.exit(1)
     if mode == "silent":
         continue
     print(json.dumps({"id": req["id"], "ok": True, "echo": req.get("text", "")}, ensure_ascii=False), flush=True)

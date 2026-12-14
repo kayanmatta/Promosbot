@@ -31,6 +31,22 @@ class SendResult:
     permanent: bool = False
     retry_after: float = 0
     status: int | None = None
+    message_id: str | None = None
+
+
+def _message_id(value) -> str | None:
+    if type(value) not in (str, int):
+        return None
+    text = str(value)
+    return text if text.strip() and text.isprintable() and len(text) <= 256 else None
+
+
+def _response(body: bytes) -> dict:
+    try:
+        value = json.loads(body)
+    except (ValueError, UnicodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def _http_failure(status: int, error: str, wait: float) -> SendResult:
@@ -102,9 +118,11 @@ class TelegramChannel:
             return _http_failure(exc.status, error, exc.retry_after)
         except OSError as exc:
             return SendResult(False, redact(str(exc), self.secrets), uncertain=True)
-        payload = json.loads(body.decode("utf-8"))
-        if payload.get("ok"):
-            return SendResult(True)
+        payload = _response(body)
+        if payload.get("ok") is True:
+            data = payload.get("result")
+            identifier = data.get("message_id") if isinstance(data, dict) else None
+            return SendResult(True, message_id=_message_id(identifier))
         error = redact(str(payload.get("description", "erro desconhecido")), self.secrets)
         if payload.get("ok") is False and isinstance(payload.get("error_code"), int):
             return _http_failure(payload["error_code"], error, retry_after(None, body.decode("utf-8")))
@@ -142,13 +160,19 @@ class WhatsAppChannel:
             method="POST",
         )
         try:
-            open_url(request, timeout=30, retries=1, retry_ambiguous=False)
+            body = open_url(request, timeout=30, retries=1, retry_ambiguous=False)
         except HttpError as exc:
             error = redact(f"HTTP {exc.status}: {exc.detail}", self.secrets)
             return _http_failure(exc.status, error, exc.retry_after)
         except OSError as exc:
             return SendResult(False, redact(str(exc), self.secrets), uncertain=True)
-        return SendResult(True)
+        payload = _response(body)
+        key = payload.get("key")
+        identifier = _message_id(key.get("id")) if isinstance(key, dict) else None
+        if (identifier and not payload.get("error") and payload.get("success") is not False
+                and payload.get("status") in ("SERVER_ACK", "DELIVERY_ACK", "READ", "PLAYED")):
+            return SendResult(True, message_id=identifier)
+        return SendResult(False, "Sem confirmação da Evolution", uncertain=True, message_id=identifier)
 
 
 # ---------------------------------------------------------------- WhatsApp via Baileys (worker persistente)
@@ -236,7 +260,8 @@ class BaileysWorker:
         if not line:
             return {}
         try:
-            return json.loads(line)
+            message = json.loads(line)
+            return message if isinstance(message, dict) else {}
         except ValueError:  # saída que não é JSON (ex.: log do Baileys): ignora
             logger.debug("baileys (não-JSON): %s", redact(line, self.secrets))
             return {}
@@ -316,10 +341,10 @@ class BaileysWhatsAppChannel:
         response = self.worker.request(
             {"cmd": "send", "to": self.target, "text": text, "imageUrl": image_url or ""}
         )
-        if response.get("ok"):
-            if response.get("fallback"):
-                logger.info("%s: imagem falhou, enviada só com texto", self.name)
-            return SendResult(True)
+        identifier = _message_id(response.get("message_id"))
+        if response.get("ok") is True and not response.get("uncertain"):
+            return SendResult(True, message_id=identifier)
         error = redact(str(response.get("error", "erro desconhecido")), self.secrets)
         return SendResult(False, error, permanent=bool(response.get("permanent")),
-                          uncertain=response.get("uncertain", response.get("ok") is not False))
+                          uncertain=response.get("ok") is not False or bool(response.get("uncertain")),
+                          message_id=identifier)

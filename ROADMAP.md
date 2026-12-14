@@ -25,9 +25,8 @@ Marque uma tarefa como concluída após validar o resultado.
 - [x] 1.1 — Preservar falhas confirmadas no backlog atual. O JSON guarda os destinos que falharam e mantém a data de coleta original. O ciclo seguinte reaplica filtros, limites e histórico de entregas mesmo sem nova coleta. Validação local com 156 testes aprovados.
 - [x] 1.2 — Persistir a fila por oferta e destino com estado independente de cada entrega.
 - [x] 1.3 — Definir retentativas com espera progressiva (backoff) e recuperação após interrupções.
-- [ ] 1.4 — Registrar envios de resultado incerto e reconciliá-los antes de repetir.
-  - Hoje, uma resposta perdida após o envio gera aviso, sem marcar sucesso ou incluir o destino na repetição por falha. Uma nova coleta pode selecionar esse destino novamente. Revisar também o fallback de imagem para texto dentro do worker.
-  - O backlog é salvo ao fim do ciclo. Uma interrupção antes dessa gravação pode perder pendências. Entre o envio e a gravação do sucesso, ainda há risco de duplicação.
+- [x] 1.4 — Bloquear resultados incertos e exigir [resolução administrativa](ARCHITECTURE.md#entregas-incertas). Suíte local com 176 testes aprovados.
+  - Pendente de evidência externa: confirmar respostas e identificadores dos provedores. Sem consulta confiável de confirmação, a reconciliação é manual. Não há garantia de entrega exatamente uma vez.
 - [ ] Isolar falhas por fonte, oferta e destino.
 - [ ] Impedir que modos de simulação alterem o estado de produção.
 - [ ] Limitar downloads e o tamanho dos dados descomprimidos.

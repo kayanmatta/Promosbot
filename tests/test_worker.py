@@ -64,6 +64,15 @@ class WorkerTests(unittest.TestCase):
             return worker.request({"cmd": "send", "to": "1@g.us", "text": "b"})
         self.assertTrue(self.run_with_mode("ok", fn)["ok"])
 
+    def test_worker_exits_after_reading_request(self):
+        def send(worker):
+            result = worker.request({"cmd": "send", "to": "1@g.us", "text": "test"})
+            self.assertEqual(worker._next_id, 1)
+            return result
+        result = self.run_with_mode("lost_confirmation", send)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["uncertain"])
+
     def test_timeout_does_not_hang(self):
         start = time.monotonic()
         result = self.run_with_mode("silent", lambda w: w.request({"cmd": "send", "to": "1@g.us", "text": "x"}),

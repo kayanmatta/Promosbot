@@ -29,7 +29,7 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 ### Estado e limitações
 
 - `deliveries` guarda o último envio por oferta e canal. `price_history` registra preços por chave de deduplicação. `kv` guarda estado como os tokens OAuth.
-- No esquema v4, `delivery_queue` é a fonte de estado. Cada entrega possui ID, chave da oferta, destino, produto serializado, preço, validade, horários, tentativas e código de erro. Há no máximo uma linha ativa por chave e destino. Telegram usa o hash do chat e consulta também o histórico legado.
+- Desde o esquema v4, `delivery_queue` é a fonte de estado. Cada entrega possui ID, chave da oferta, destino, produto serializado, preço, validade, horários, tentativas e código de erro. Há no máximo uma linha ativa por chave e destino. Telegram usa o hash do chat e consulta também o histórico legado.
 - A migração transacional preserva `backlog` como entrada legada. A conversão precisa dos canais configurados e remove a entrada na mesma transação em que cria as entregas. A lista devolvida pelo ciclo é uma projeção, sem regravação integral.
 - `PENDING` e `RETRY` podem passar a `PROCESSING` ou `EXPIRED`. O resultado é `SENT`, `RETRY`, `FAILED` ou `UNKNOWN`. Uma interrupção em processamento gera `UNKNOWN` e bloqueia nova coleta para esse destino. Republicações elegíveis criam uma linha nova.
 - O alerta de coleta vazia considera a quantidade coletada. Um ciclo com produtos e nenhuma publicação não aciona esse alerta.
@@ -40,6 +40,25 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 - `DELIVERY_MAX_ATTEMPTS` inclui a primeira tentativa (padrão 5, intervalo 1–100). `DELIVERY_ATTEMPTS_PER_CYCLE` limita reservas por ciclo (padrão 30, intervalo 1–10000). Os limites de publicação por oferta e categoria continuam valendo.
 - A fila usa espera exponencial com teto inicial de 60 segundos, dobrando até 30 minutos, e sorteia entre metade e o total do teto. A execução ocorre no primeiro ciclo elegível. `Retry-After` ou a espera informada pelo Telegram estabelece um piso persistente para o destino, sem suspender os demais.
 - HTTP 429 e falhas antes do despacho permitem nova tentativa. Outros 4xx, exceto 408, são rejeições permanentes. Timeout após despacho e 5xx ficam incertos. Os envios HTTP não repetem chamadas internamente. Falha permanente ou limite esgotado encerra a entrega até o fim da validade original.
+
+### Entregas incertas
+
+O publicador grava `UNKNOWN` quando perde a resposta após despacho ou não consegue determinar o resultado. Na recuperação, uma reserva interrompida também fica incerta, mesmo que o processo tenha parado antes de transmitir. A chave continua bloqueada após expiração, reinício e novas coletas, inclusive com novo preço.
+
+- Telegram usa a confirmação explícita da API. O fallback de foto para texto só ocorre após rejeição HTTP 400 sem espera solicitada. O worker Node não repete uma imagem como texto.
+- No WhatsApp, apenas ID com confirmação de servidor, entrega, leitura ou reprodução conta como sucesso. Resposta pendente ou sem confirmação imediata pode exigir revisão manual mesmo se a mensagem chegar depois. O ID disponível fica registrado. Não há consulta posterior confiável implementada nem garantia de entrega exatamente uma vez.
+- A ferramenta local `delivery_admin.py` exige caminho absoluto de banco existente no esquema v5. Restrinja o acesso pelo sistema operacional. A consulta usa modo somente leitura e mostra IDs, horários, preço, tentativas e identificadores abreviados por hash, sem links ou conteúdo. Confira a mensagem no destino antes de decidir. Em caso de dúvida, mantenha a pendência.
+
+Com o publicador parado para alterações, substitua o caminho e o ID de exemplo. Cada ação é uma alternativa independente.
+
+| Operação | Exemplo |
+| --- | --- |
+| Consultar pendências | `python delivery_admin.py --db /dados/exemplo.db list` |
+| Confirmar envio verificado e iniciar cooldown na resolução | `python delivery_admin.py --db /dados/exemplo.db sent --id 42 --confirm sent:42` |
+| Autorizar nova entrega de oferta válida, com risco de duplicação | `python delivery_admin.py --db /dados/exemplo.db retry --id 42 --confirm retry:42` |
+| Encerrar oferta já vencida, liberando futuras coletas sem marcar sucesso | `python delivery_admin.py --db /dados/exemplo.db expire --id 42 --confirm expire:42` |
+
+A ferramenta não envia mensagens. Ela usa a trava da instância e registra a decisão, horário, motivo anterior e eventual ID substituto em `delivery_resolutions`, na mesma transação da mudança de estado. O reenvio explícito abre nova entrega com orçamento próprio e vencimento original, mantendo a tentativa anterior para auditoria.
 
 ## Arquitetura pretendida
 
