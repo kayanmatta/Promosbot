@@ -32,7 +32,7 @@ Marque uma tarefa como concluída após validar o resultado.
 - [x] 1.7 — Limitar downloads, imagens, XML e descompressão e preservar caches válidos.
 - [x] 1.8 — Validar URLs, DNS e redirecionamentos e fixar o IP por conexão, inclusive para imagens.
 - [x] 1.9 — Proteger credenciais, sessões e registros de diagnóstico. Ver rotação em ARCHITECTURE.md.
-- [ ] Alertar sobre falhas por fonte e destino, fila crescente e ausência de publicações.
+- [x] 1.10 — Monitoramento operacional
 - [ ] Automatizar backups e testar a restauração do banco e das sessões.
 - [ ] Corrigir o truncamento de HTML e os códigos de saída em caso de falha.
 

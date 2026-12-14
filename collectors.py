@@ -206,6 +206,7 @@ class AwinFeedCollector:
         self.drops: Counter = Counter()
 
     def collect(self) -> list[Product]:
+        self.stale_seconds = 0
         now = self._clock()
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
             try:
@@ -214,6 +215,7 @@ class AwinFeedCollector:
                 if not rows:
                     raise InvalidContent("Feed sem linhas")
             except FETCH_ERRORS as exc:
+                self.stale_seconds = max(1, int(now - self._cached_at))
                 if self._cache is None:
                     raise CollectorError(f"feed da Awin falhou: {type(exc).__name__}") from None
                 logger.warning("%s: feed falhou, usando cache anterior (%s)", self.source, type(exc).__name__)
@@ -324,6 +326,7 @@ class MercadoLivreCollector:
                         _bump(self.last_stats, "incompletos")
         if self.queries and len(failures) == len(self.queries):
             raise CollectorError("todas as buscas falharam: " + "; ".join(failures))
+        self.partial = bool(failures)
         for failure in failures:
             logger.warning("Mercado Livre: busca falhou %s", failure)
         return products
@@ -512,12 +515,14 @@ class ShopeeFeedCollector:
         return products
 
     def collect(self) -> list[Product]:
+        self.stale_seconds = 0
         now = self._clock()
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
             try:
                 stats: dict[str, int] = {}
                 products = self._read(self._fetch(self.feed_url), stats)
             except FETCH_ERRORS as exc:
+                self.stale_seconds = max(1, int(now - self._cached_at))
                 if self._cache is None:
                     raise CollectorError(f"feed da Shopee falhou: {type(exc).__name__}") from None
                 logger.warning("Shopee: feed falhou, usando cache anterior (%s)", type(exc).__name__)
@@ -589,6 +594,7 @@ class KabumCollector:
                             products.append(product)
         if self.categories and len(failures) == len(self.categories) * len(pages):
             raise CollectorError("todas as categorias falharam: " + "; ".join(failures[:3]))
+        self.partial = bool(failures)
         for failure in failures:
             logger.warning("KaBuM: %s", failure)
         self.last_stats["aceitos"] = len(products)

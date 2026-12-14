@@ -13,7 +13,8 @@ import sqlite3
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from monitor import label, observe
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -51,6 +52,10 @@ logger = logging.getLogger("promos")
 
 @dataclass
 class CycleReport:
+    destinations: dict = field(default_factory=dict)
+    processing_errors: int = 0
+    selected: int = 0
+    discarded: int = 0
     collected: int = 0
     candidates: int = 0
     posted: int = 0
@@ -219,10 +224,13 @@ def _item_error(stage: str, product: Product, exc: Exception, destination: str =
     logger.warning("Etapa=%s oferta=%s destino=%s erro=%s", stage, ref, destination, type(exc).__name__)
 
 
-def collect_products(collectors: list) -> tuple[list[Product], list[str]]:
+def collect_products(collectors: list, stats=None) -> tuple[list[Product], list[str]]:
     products: list[Product] = []
     errors: list[str] = []
-    for collector in collectors:
+    for position, collector in enumerate(collectors):
+        info = {"status": "failed", "count": 0}
+        if stats is not None:
+            stats[label(f"{position}:{collector.source}")] = info
         try:
             got = collector.collect()
             if not isinstance(got, list):
@@ -233,6 +241,9 @@ def collect_products(collectors: list) -> tuple[list[Product], list[str]]:
             logger.error("Falha na coleta %s", reason)
             continue
         logger.info("%s: %d produtos", collector.source, len(got))
+        stale = getattr(collector, "stale_seconds", 0)
+        info.update(status="stale" if stale else "partial" if getattr(collector, "partial", False)
+                    else "ok", count=len(got), stale_seconds=stale)
         for index, item in enumerate(got, 1):
             if valid_product(item):
                 products.append(item)
@@ -380,6 +391,7 @@ def run_cycle(
         if isinstance(channel, TelegramChannel) and channel.chat_id:
             name += ":" + hashlib.sha256(channel.chat_id.encode()).hexdigest()
         by_name[name] = channel
+        report.destinations[label(name)] = Counter()
     current_time = clock or (lambda: now)
     store.recover_queue(now, settings.delivery_max_attempts)
     saved = store.load_backlog()
@@ -399,6 +411,7 @@ def run_cycle(
             if not isinstance(link.url, str) or not link.url or not isinstance(link.tracked, bool):
                 raise ValueError("link")
         except ITEM_ERRORS as exc:
+            report.processing_errors += 1
             _item_error("afiliado", product, exc)
             continue
         if settings.require_affiliate and not link.tracked:
@@ -407,6 +420,10 @@ def run_cycle(
             continue
         ready.append((product, needed, link))
 
+    report.selected = len(ready)
+    selected_keys = {item.dedupe_key for item, _, _ in ready}
+    report.discarded = len(products) - len({p.dedupe_key for p in products
+                                           if valid_product(p) and p.dedupe_key in selected_keys})
     store.stage(((p, names, expires_at(p, settings)) for p, names, _ in ready), now)
     remaining = settings.delivery_attempts_per_cycle
     last_attempt = store.destination_order()
@@ -433,6 +450,8 @@ def run_cycle(
                     raise ValueError("mensagem")
                 text.encode("utf-8")
             except ITEM_ERRORS as exc:
+                report.processing_errors += 1
+                report.destinations[label(name)]["format"] += 1
                 _item_error("formatação", product, exc, hashlib.sha256(name.encode()).hexdigest()[:12])
                 continue
             job = store.claim(product, name, current_time())
@@ -455,6 +474,8 @@ def run_cycle(
             if result.retry_after > 0:
                 store.pause_destination(name, completed, result.retry_after)
             finish_attempt(store, job, result, completed, settings.delivery_max_attempts)
+            status = "unknown" if result.uncertain else "sent" if result.ok else "failed"
+            report.destinations[label(name)][status] += 1
             if result.uncertain:
                 report.uncertain_sends += 1
                 logger.warning("Entrega incerta id=%d. Verifique antes de reenviar.", job)
@@ -552,12 +573,12 @@ def _raise_interrupt(*_: object) -> None:
     raise KeyboardInterrupt
 
 
-def _alert(channels: list[Channel], message: str) -> None:
+def _alert(channels: list[Channel], message: str) -> bool:
     for channel in channels:
         if isinstance(channel, TelegramChannel) and not channel.dry_run:
-            if channel.send_alert(message).ok:
-                return
+            return channel.send_alert(message).ok
     logger.error("ALERTA: %s", message)
+    return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -650,19 +671,19 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         collectors = build_collectors(settings, token_store, diagnostic=dry_run)
-        empty_cycles = 0
         while True:
             try:
                 now = datetime.now(timezone.utc)
-                products, source_errors = collect_products(collectors)
+                started = time.monotonic()
+                sources = {}
+                products, _ = collect_products(collectors, sources)
                 if products:
                     logger.info("Descontos desta coleta: %s", dict(discount_breakdown(products, settings)))
-                run_cycle(settings, channels, builder, store, products, [], now=now,
+                report, _ = run_cycle(settings, channels, builder, store, products, [], now=now,
                           clock=lambda: datetime.now(timezone.utc))
-                empty_cycles = empty_cycles + 1 if not products else 0
-                if not dry_run and empty_cycles == settings.alert_after_empty_cycles:
-                    _alert(channels, f"⚠️ Nenhum produto coletado em {empty_cycles} ciclos. Erros: "
-                                     + "; ".join(source_errors or ["sem erro registrado"]))
+                if not dry_run:
+                    observe(store, report, sources, datetime.now(timezone.utc), time.monotonic() - started,
+                            settings.alert_after_empty_cycles, lambda msg: _alert(channels, msg))
             except sqlite3.Error as exc:
                 logger.critical("Persistência interrompida: %s", type(exc).__name__)
                 raise

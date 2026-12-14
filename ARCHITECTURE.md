@@ -32,7 +32,7 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 - Desde o esquema v4, `delivery_queue` é a fonte de estado. Cada entrega possui ID, chave da oferta, destino, produto serializado, preço, validade, horários, tentativas e código de erro. Há no máximo uma linha ativa por chave e destino. Telegram usa o hash do chat e consulta também o histórico legado.
 - A migração transacional preserva `backlog` como entrada legada. A conversão precisa dos canais configurados e remove a entrada na mesma transação em que cria as entregas. A lista devolvida pelo ciclo é uma projeção, sem regravação integral.
 - `PENDING` e `RETRY` podem passar a `PROCESSING` ou `EXPIRED`. O resultado é `SENT`, `RETRY`, `FAILED` ou `UNKNOWN`. Uma interrupção em processamento gera `UNKNOWN` e bloqueia nova coleta para esse destino. Republicações elegíveis criam uma linha nova.
-- O alerta de coleta vazia considera a quantidade coletada. Um ciclo com produtos e nenhuma publicação não aciona esse alerta.
+- O monitor registra ciclos completos e agrega alertas operacionais.
 
 ### Modos de execução
 
@@ -123,3 +123,9 @@ O SQLite guarda tokens na chave ml_oauth_state da tabela kv. O banco, seus auxil
 2. Revogue os acessos afetados no provedor. Regenere tokens do Telegram, URLs privadas de feed, chaves de API e concessões OAuth aplicáveis. Desvincule o dispositivo WhatsApp comprometido no celular e refaça o pareamento em pasta privada nova.
 3. Atualize a configuração privada fora do Git. O refresh token salvo prevalece sobre a configuração. Na troca da concessão, faça manutenção offline transacional apenas da entrada ml_oauth_state com autorização e cópia verificada. Preserve a fila e o histórico. Restaurações antigas podem exigir nova autorização.
 4. Reinicie em ambiente controlado, confira autenticação e logs filtrados, confirme a revogação anterior e restrinja ou descarte cópias obsoletas conforme a política de retenção.
+
+## Monitoramento operacional (1.10)
+
+monitor.py conserva em kv/monitor 96 ciclos completos e o estado de alerta. Duração exclui alertas. Descartes contam entradas da coleta válida sem seleção única, incluindo duplicatas. Seleção inclui fila. Fonte usa SHA-256 abreviado de posição (desde zero), dois pontos e nome. Destino usa hash do nome interno. Cache vencido registra idade. Sem elegíveis nem pendências, publicação ociosa é normal.
+
+ALERT_AFTER_EMPTY_CYCLES (3) vale para incidentes consecutivos, incluindo fila com 100 entregas ou idade de uma hora. UNKNOWN é imediato, sujeito ao limite global. Um resumo Telegram por vez, intervalo mínimo cinco minutos, lembrete horário, até três tentativas antes de pausa de uma hora. Recuperação no próximo resumo elegível. Sem Telegram, consulte logs. Não detecta processo parado.
