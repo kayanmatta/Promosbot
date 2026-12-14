@@ -70,7 +70,7 @@ A busca do Mercado Livre pode responder **403** sem autenticação. Com um aplic
    ML_CLIENT_SECRET=<Client Secret>
    ML_REFRESH_TOKEN=<refresh_token>
    ```
-4. Teste com `python main.py --collect-only`.
+4. `python main.py --collect-only` verifica a coleta pública ou com token estático. Esse diagnóstico não testa a renovação OAuth.
 
 Como funciona:
 - O access_token vale cerca de 6 horas. O bot renova 5 minutos antes de vencer, e também quando a API responde 401.
@@ -96,7 +96,8 @@ O bot não contorna bloqueios. Ele registra o erro e segue com as outras fontes.
 - **Mesmo ciclo:** a mesma oferta em buscas diferentes é publicada uma vez.
 - **Descontos:** entre `MIN_DISCOUNT_PCT` e `MAX_DISCOUNT_PCT` (padrão 20% a 80%). Acima disso, quase sempre é preço original errado.
 - **Fila:** o que não coube em `MAX_POSTS_PER_CYCLE` entra na fila. Ofertas da fila mais velhas que `BACKLOG_MAX_AGE_MINUTES` são descartadas.
-- **Dry-run e demo:** não gravam ofertas no `promos.db`. O dry-run grava apenas o estado do token do Mercado Livre, quando ele está configurado, para não perder um refresh_token já trocado.
+- **Demonstração** (`--demo`) usa apenas exemplos locais, sem rede ou leitura da configuração de produção.
+- **Diagnóstico** (`--dry-run` e `--collect-only`) consulta fontes externas, sem publicação, worker, gravação de logs em arquivo ou acesso ao banco de produção. A prévia usa SQLite em memória. A coleta isolada apenas lista os produtos. Sem `ML_ACCESS_TOKEN` válido, a busca do Mercado Livre pode ficar indisponível. Nenhum diagnóstico renova tokens. Veja [modos de execução](ARCHITECTURE.md#modos-de-execução).
 - **Sem canal:** o bot não inicia fora do dry-run. Antes ele marcava ofertas como enviadas sem enviar.
 
 ## Telegram

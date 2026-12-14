@@ -28,7 +28,7 @@ Marque uma tarefa como concluída após validar o resultado.
 - [x] 1.4 — Bloquear resultados incertos e exigir [resolução administrativa](ARCHITECTURE.md#entregas-incertas). Suíte local com 176 testes aprovados.
   - Pendente de evidência externa: confirmar respostas e identificadores dos provedores. Sem consulta confiável de confirmação, a reconciliação é manual. Não há garantia de entrega exatamente uma vez.
 - [x] 1.5 — Isolar falhas por fonte, oferta e destino, propagando erros críticos de persistência.
-- [ ] Impedir que modos de simulação alterem o estado de produção.
+- [x] 1.6 — Isolar simulações do banco, da renovação OAuth, da trava e dos canais reais. Ver [modos de execução](ARCHITECTURE.md#modos-de-execução).
 - [ ] Limitar downloads e o tamanho dos dados descomprimidos.
 - [ ] Validar URLs e redirecionamentos e proteger contra SSRF.
 - [ ] Proteger credenciais, sessões e registros de diagnóstico.

@@ -34,11 +34,12 @@ def _restrict_permissions(path: Path) -> None:
         pass
 
 
-def load_dotenv(path: Path, environ: dict[str, str]) -> None:
+def load_dotenv(path: Path, environ: dict[str, str], *, read_only: bool = False) -> None:
     """Lê KEY=VALUE. Aceita 'export', aspas e comentário no fim da linha. Não sobrescreve o que já existe."""
     if not path.exists():
         return
-    _restrict_permissions(path)
+    if not read_only:
+        _restrict_permissions(path)
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -152,10 +153,12 @@ class Settings:
         cls,
         environ: Mapping[str, str] | None = None,
         dotenv: Path | None = ROOT / ".env",
+        *,
+        read_only: bool = False,
     ) -> "Settings":
         env = dict(os.environ) if environ is None else dict(environ)
         if dotenv is not None:
-            load_dotenv(dotenv, env)
+            load_dotenv(dotenv, env, read_only=read_only)
         templates = {}
         for source in ("shopee", "amazon", "kabum", "mercadolivre"):
             if value := _str(env, f"AFFILIATE_TEMPLATE_{source.upper()}"):
@@ -250,15 +253,15 @@ class Settings:
                   self.ml_client_secret, self.ml_refresh_token)
         return [s for s in values if s]
 
-    def warnings(self) -> list[str]:
+    def warnings(self, *, diagnostic: bool = False) -> list[str]:
         """Avisos que não impedem o bot de rodar, mas que o dono precisa conhecer."""
         notes = []
-        if not self.require_affiliate:
+        if not diagnostic and not self.require_affiliate:
             notes.append(
                 "REQUIRE_AFFILIATE=false: ofertas sem link de afiliado serão publicadas "
                 "(sem o aviso de afiliado)"
             )
-        if self.ml_access_token and not self.ml_client_id:
+        if not diagnostic and self.ml_access_token and not self.ml_client_id:
             notes.append("ML_ACCESS_TOKEN sem renovação: expira em cerca de 6 horas. "
                          "Use ML_CLIENT_ID, ML_CLIENT_SECRET e ML_REFRESH_TOKEN.")
         if self.kabum_unofficial:

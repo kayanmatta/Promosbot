@@ -76,9 +76,13 @@ def setup_logging(level: str, log_file: str = "") -> None:
     )
 
 
-def build_collectors(settings: Settings, token_store=None) -> list:
+def build_collectors(settings: Settings, token_store=None, *, diagnostic: bool = False) -> list:
     auth = None
-    if settings.ml_client_id or settings.ml_access_token:
+    if diagnostic:
+        # Não disponibilizar ao coletor os meios para renovar um token, nem mesmo após 401.
+        if settings.ml_access_token:
+            auth = MercadoLivreAuth(access_token=settings.ml_access_token)
+    elif settings.ml_client_id or settings.ml_access_token:
         auth = MercadoLivreAuth(
             client_id=settings.ml_client_id,
             client_secret=settings.ml_client_secret,
@@ -87,7 +91,8 @@ def build_collectors(settings: Settings, token_store=None) -> list:
             store=token_store,
         )
     collectors: list = [
-        MercadoLivreCollector(settings.search_queries, auth=auth, pause=settings.ml_pause_seconds)
+        MercadoLivreCollector(settings.search_queries, auth=auth, pause=settings.ml_pause_seconds,
+                              allow_refresh=not diagnostic)
     ]
     for source, url in settings.awin_feeds.items():
         collectors.append(
@@ -111,9 +116,26 @@ def build_collectors(settings: Settings, token_store=None) -> list:
     return collectors
 
 
+@dataclass
+class PreviewChannel:
+    """Saída exclusivamente local, sem cliente de rede, token ou sessão."""
+    name: str
+    kind: str
+
+    def send(self, text: str, image_url: str | None = None) -> SendResult:
+        print(f"[Prévia {self.kind}]\n{text}\n")
+        return SendResult(True, dry_run=True)
+
+
 def build_channels(settings: Settings, dry_run: bool) -> tuple[list[Channel], BaileysWorker | None]:
+    if dry_run:
+        previews: list[Channel] = [PreviewChannel("telegram", "html")]
+        if settings.whatsapp_configured:
+            previews.extend(PreviewChannel(f"whatsapp:{target}", "plain") for target in settings.whatsapp_targets)
+        return previews, None
+
     channels: list[Channel] = []
-    if settings.telegram_configured or dry_run:
+    if settings.telegram_configured:
         channels.append(
             TelegramChannel(settings.telegram_bot_token, settings.telegram_chat_id,
                             dry_run=dry_run, secrets=settings.secrets())
@@ -121,8 +143,7 @@ def build_channels(settings: Settings, dry_run: bool) -> tuple[list[Channel], Ba
     worker: BaileysWorker | None = None
     if settings.whatsapp_configured:
         if settings.whatsapp_mode == "baileys":
-            if not dry_run:
-                worker = BaileysWorker(secrets=settings.secrets())
+            worker = BaileysWorker(secrets=settings.secrets())
             for target in settings.whatsapp_targets:
                 channels.append(
                     BaileysWhatsAppChannel(target, dry_run=dry_run, worker=worker, secrets=settings.secrets())
@@ -524,21 +545,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verbose", action="store_true", help="log em DEBUG")
     args = parser.parse_args(argv)
 
-    settings = Settings.from_env()
+    dry_run = args.dry_run or args.demo or args.collect_only
+    if args.demo:
+        settings = Settings(require_affiliate=False)
+    elif dry_run:
+        settings = Settings.from_env(read_only=True)
+    else:
+        settings = Settings.from_env()
+    if dry_run:
+        settings = replace(settings, db_path=":memory:", log_file="", send_interval_seconds=0,
+                           ml_client_id="", ml_client_secret="", ml_refresh_token="")
     if args.limit:
         settings.max_posts_per_cycle = max(args.limit, 1)
     setup_logging("DEBUG" if args.verbose else settings.log_level, settings.log_file)
-
-    dry_run = args.dry_run or args.demo or args.collect_only  # listar não precisa de canal
-    if args.demo:
-        settings.require_affiliate = False
+    if dry_run and not args.demo:
+        logger.warning("Diagnóstico com coleta externa. Mercado Livre sem renovação OAuth ou acesso ao banco. "
+                       "A coleta autenticada pode ficar indisponível.")
     errors = settings.validate(dry_run=dry_run)
     if errors:
         for error in errors:
             logger.error("Configuração: %s", error)
         return 2
-    for note in settings.warnings():
-        logger.warning(note)
+    if not args.demo:
+        for note in settings.warnings(diagnostic=dry_run):
+            logger.warning(note)
 
     lock: InstanceLock | None = None
     if not dry_run and settings.db_path != ":memory:":
@@ -553,13 +583,15 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _raise_interrupt)
 
     try:
-        # O estado do token do ML vai sempre para o banco real: se o dry-run gastasse o refresh_token
-        # sem salvar o novo, a próxima execução falharia.
-        token_store = SeenStore(settings.db_path) if settings.ml_client_id and not args.demo else None
+        if not dry_run and settings.ml_client_id:
+            token_store = SeenStore(settings.db_path)
 
         if args.collect_only:
-            collectors = build_collectors(settings, token_store)
-            products, errors = collect_products(collectors)
+            if args.demo:
+                collectors, products, errors = [], demo_products(), []
+            else:
+                collectors = build_collectors(settings, diagnostic=True)
+                products, errors = collect_products(collectors)
             for product in sorted(products, key=lambda p: p.discount_pct, reverse=True):
                 tag = "afiliado" if product.affiliate_url else "sem afiliado"
                 print(f"{product.discount_pct:5.1f}%  {product.price:>10.2f}  {product.source:<12} {tag:<12} {product.title[:60]}")
@@ -589,7 +621,7 @@ def main(argv: list[str] | None = None) -> int:
             run_cycle(settings, channels, builder, store, demo_products(), [], now=datetime.now(timezone.utc))
             return 0
 
-        collectors = build_collectors(settings, token_store)
+        collectors = build_collectors(settings, token_store, diagnostic=dry_run)
         empty_cycles = 0
         while True:
             try:
@@ -600,7 +632,7 @@ def main(argv: list[str] | None = None) -> int:
                 run_cycle(settings, channels, builder, store, products, [], now=now,
                           clock=lambda: datetime.now(timezone.utc))
                 empty_cycles = empty_cycles + 1 if not products else 0
-                if empty_cycles == settings.alert_after_empty_cycles:
+                if not dry_run and empty_cycles == settings.alert_after_empty_cycles:
                     _alert(channels, f"⚠️ Nenhum produto coletado em {empty_cycles} ciclos. Erros: "
                                      + "; ".join(source_errors or ["sem erro registrado"]))
             except sqlite3.Error as exc:

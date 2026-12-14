@@ -33,7 +33,17 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 - A migração transacional preserva `backlog` como entrada legada. A conversão precisa dos canais configurados e remove a entrada na mesma transação em que cria as entregas. A lista devolvida pelo ciclo é uma projeção, sem regravação integral.
 - `PENDING` e `RETRY` podem passar a `PROCESSING` ou `EXPIRED`. O resultado é `SENT`, `RETRY`, `FAILED` ou `UNKNOWN`. Uma interrupção em processamento gera `UNKNOWN` e bloqueia nova coleta para esse destino. Republicações elegíveis criam uma linha nova.
 - O alerta de coleta vazia considera a quantidade coletada. Um ciclo com produtos e nenhuma publicação não aciona esse alerta.
-- `--dry-run` e `--collect-only` podem usar o banco real para renovar tokens do Mercado Livre. Os testes automatizados usam recursos isolados.
+
+### Modos de execução
+
+| Modo | Chamadas externas | Estado usado |
+| --- | --- | --- |
+| `--demo` | Nenhuma. Usa exemplos e configuração padrão, mesmo combinado com outros modos. | SQLite em memória para prévias. Com `--collect-only`, apenas lista exemplos. |
+| `--dry-run` | Coleta nas fontes configuradas, sem publicação nem alertas. Use `--once` para um único ciclo. | Fila e histórico em memória, mantidos apenas durante a execução. |
+| `--collect-only` | Coleta e lista produtos. Tem precedência sobre a prévia. | Sem SQLite ou canais. |
+| Execução normal, inclusive `--once` sozinho | Coleta, renovação OAuth se configurada, publicação e alertas. | Banco configurado, trava de instância para banco em disco e worker quando aplicável. |
+
+Os diagnósticos não adquirem a trava de produção, não inicializam o worker e não abrem o banco real nem o arquivo de log configurado. O cache dos coletores é local à execução. Fora da demonstração, os diagnósticos leem a configuração sem alterar permissões. A coleta do Mercado Livre usa apenas `ML_ACCESS_TOKEN` estático, se fornecido, ou busca pública. Sem acesso autorizado, pode faltar essa fonte no resultado. O diagnóstico não consulta tokens do SQLite nem renova credenciais, inclusive após HTTP 401.
 
 ### Isolamento de falhas
 

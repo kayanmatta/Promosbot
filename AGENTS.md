@@ -20,6 +20,6 @@
 - Preserve inicialmente Python, Node.js e SQLite. Justifique qualquer nova dependência antes de adicioná-la.
 - Não acesse nem exponha credenciais, arquivos de segredos ou sessões autenticadas.
 - Não execute o bot real durante testes. Use mocks, o worker simulado e bancos em memória ou temporários. Nunca envie mensagens reais nos testes.
-- Os comandos de execução acima são referências operacionais. `--dry-run` e `--collect-only` podem renovar tokens no banco real e não substituem testes isolados.
+- `--demo` usa exemplos locais. `--dry-run` e `--collect-only` consultam fontes externas quando executados pelo usuário, sem renovar tokens ou abrir o banco real. Nos testes, simule a rede e a configuração.
 - Execute os testes relevantes e depois a suíte de regressão. Informe falhas e verificações indisponíveis.
 - Após validar cada tarefa, atualize [ROADMAP.md](ROADMAP.md), revise o diff e crie commits pequenos e focados. Consulte [ARCHITECTURE.md](ARCHITECTURE.md) quando a tarefa envolver o fluxo do sistema.

@@ -235,6 +235,7 @@ class MercadoLivreCollector:
         queries: list[str],
         *,
         auth: Any = None,
+        allow_refresh: bool = True,
         pause: float = 1.5,
         limit: int = 50,
         fetch: Callable[..., Any] = fetch_json,
@@ -242,6 +243,7 @@ class MercadoLivreCollector:
     ) -> None:
         self.queries = list(queries)
         self.auth = auth
+        self.allow_refresh = allow_refresh
         self.pause = pause
         self.limit = limit
         self._fetch = fetch
@@ -253,7 +255,9 @@ class MercadoLivreCollector:
         try:
             return self._fetch(url, headers)
         except HttpError as exc:
-            if exc.status == 401 and self.auth is not None:
+            if exc.status in (401, 403) and not self.allow_refresh:
+                logger.warning("Mercado Livre: acesso recusado no diagnóstico. Renovação OAuth desativada.")
+            if exc.status == 401 and self.auth is not None and self.allow_refresh:
                 self.auth.invalidate()  # token venceu: renova e tenta uma vez
                 return self._fetch(url, self.auth.header())
             raise
