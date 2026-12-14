@@ -1,12 +1,11 @@
 """Imita o worker.mjs (mesmo protocolo) para testar o lado Python sem WhatsApp."""
 import json
-import os
 import sys
 
 for stream in (sys.stdin, sys.stdout, sys.stderr):
     stream.reconfigure(encoding="utf-8", errors="strict")
 
-mode = os.environ.get("FAKE_MODE", "ok")
+mode = sys.argv[1] if len(sys.argv) > 1 else "ok"
 if mode == "not_paired":
     print(json.dumps({"event": "error", "error": "sessão não pareada"}), flush=True)
     sys.exit(2)

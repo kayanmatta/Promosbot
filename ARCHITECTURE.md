@@ -107,3 +107,19 @@ O leitor confere tamanho anunciado e efetivo, em blocos de até 64 KiB. O gzip t
 - Apenas o POST ao caminho de envio da Evolution configurada em `WHATSAPP_API_URL` admite IPv4 privado RFC 1918 literal, com porta e origem correspondentes. Para nomes públicos, exige HTTPS. Não use HTTP privado fora de rede confiável, pois expõe a chave no transporte. Hosts internos por DNS, loopback e metadados permanecem bloqueados.
 - Telegram recebe fotos por upload. O worker e o utilitário manual recebem a imagem via helper Python local. Baileys recebe um buffer, sem URL para buscar ou gerar prévia automática no worker. Uma imagem recusada antes do envio permite prévia textual ou envio de texto.
 - O transporte não controla conexões internas do SDK Baileys, roteamento, NAT ou serviços acessíveis por IPs publicamente roteáveis. Complemente com regras de saída na infraestrutura. Links publicados para o leitor não são downloads do bot. A validação comercial dos links é independente.
+
+## Credenciais e rotação (1.9)
+
+O log de console e o de arquivo filtram URLs, parâmetros sensíveis e segredos conhecidos, inclusive tokens OAuth carregados ou renovados no contexto da execução. As prévias ocultam URLs. Os canais descartam detalhes HTTP e a fila usa códigos fixos para falhas. O worker recebe apenas caminhos, diretórios temporários, localização, fuso e o executável Python. Não registre a tela de pareamento, QR, grupos ou identificadores administrativos. A filtragem não identifica todo segredo arbitrário ou ofuscado.
+
+O SQLite guarda tokens na chave ml_oauth_state da tabela kv. O banco, seus auxiliares, payloads, backups, a configuração e a sessão local podem conter dados legíveis. Não há criptografia na aplicação. Use disco e backups criptografados com chaves geridas separadamente. O cache de feeds fica em memória. Guarde arquivos locais fora do repositório e do contexto Docker, sobretudo bancos com nomes sem extensão reconhecida. Verifique o índice Git antes de cada commit. Exclusões não removem dados já versionados.
+
+- POSIX — execute com conta dedicada, umask 077, diretórios privados 0700 e arquivos 0600. O publicador restringe configuração na execução real, banco local, auxiliares existentes e logs. O Node restringe a pasta da sessão e seus arquivos. Proteja também cópias antigas e volumes. Use diretórios locais exclusivos sem links e sem escrita por terceiros.
+- Windows — restrinja as ACLs NTFS da pasta e arquivos à conta do serviço e administradores autorizados. Revise herança, permissões de compartilhamento, volumes, logs, cópias e pasta de sessão. O código não configura ACLs.
+
+### Troca ou suspeita de vazamento
+
+1. Pare as instâncias e restrinja o acesso. Preserve uma cópia SQLite consistente e protegida. Investigue histórico Git, logs, artefatos e backups sem divulgar valores.
+2. Revogue os acessos afetados no provedor. Regenere tokens do Telegram, URLs privadas de feed, chaves de API e concessões OAuth aplicáveis. Desvincule o dispositivo WhatsApp comprometido no celular e refaça o pareamento em pasta privada nova.
+3. Atualize a configuração privada fora do Git. O refresh token salvo prevalece sobre a configuração. Na troca da concessão, faça manutenção offline transacional apenas da entrada ml_oauth_state com autorização e cópia verificada. Preserve a fila e o histórico. Restaurações antigas podem exigir nova autorização.
+4. Reinicie em ambiente controlado, confira autenticação e logs filtrados, confirme a revogação anterior e restrinja ou descarte cópias obsoletas conforme a política de retenção.

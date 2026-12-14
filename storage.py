@@ -82,14 +82,18 @@ def _deserialize_product(raw: str) -> Product | None:
 
 class SeenStore:
     def __init__(self, db_path: str = "promos.db", *, uri: bool = False) -> None:
+        if db_path and db_path != ":memory:" and not uri:
+            _restrict_permissions(Path(db_path), create=True)
+            for ext in ("-wal", "-shm", "-journal"):
+                sidecar = Path(str(db_path) + ext)
+                if sidecar.exists():
+                    _restrict_permissions(sidecar)
         self.conn = sqlite3.connect(db_path, uri=uri)
         try:
             self._migrate()
         except Exception:
             self.conn.close()
             raise
-        if db_path != ":memory:" and not db_path.startswith("file:"):
-            _restrict_permissions(Path(db_path))
 
     def __enter__(self) -> "SeenStore":
         return self

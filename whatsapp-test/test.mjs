@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { protectSession } from './session.mjs'
 import { downloadImage } from './image.mjs'
 
 import makeWASocket, {
@@ -27,6 +28,7 @@ function promoMessage() {
 }
 
 async function connect() {
+  protectSession(AUTH_DIR)
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
   const { version } = await fetchLatestBaileysVersion()
   const sock = makeWASocket({
@@ -133,7 +135,7 @@ async function main() {
         console.log('[ok] Imagem enviada')
       } else {
         await sock.sendMessage(group.id, { text })
-        console.log(`\n[ok] Mensagem de teste enviada para "${group.subject}" (${group.id}):\n\n${text}`)
+        console.log(`\n[ok] Mensagem de teste enviada para "${group.subject}" (${group.id})`)
       }
     } else {
       throw new Error(`Modo desconhecido: ${mode}. Use "list", "join", "send" ou "send-image".`)
@@ -144,6 +146,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`\n[erro] ${err.message}`)
+  console.error(`\n[erro] falha no teste do WhatsApp`)
   process.exit(1)
 })

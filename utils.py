@@ -1,6 +1,8 @@
 """Utilitários compartilhados: preço em reais, HTTP com retry e redação de segredos."""
 from __future__ import annotations
 
+from contextvars import ContextVar
+from urllib.parse import quote, quote_plus
 import json
 import math
 import re
@@ -22,9 +24,9 @@ MAX_RETRY_WAIT = 60.0
 
 class HttpError(Exception):
     def __init__(self, status: int, detail: str = "", retry_after: float = 0) -> None:
-        super().__init__(f"HTTP {status}" + (f": {detail}" if detail else ""))
+        super().__init__(f"HTTP {status}")
         self.status = status
-        self.detail = detail
+        self.detail = ""  # O corpo pode ecoar credenciais.
         self.retry_after = retry_after
 
 
@@ -51,11 +53,22 @@ def normalize(text: str) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
 
 
-def redact(text: str, secrets: list[str] | tuple[str, ...]) -> str:
-    for secret in secrets:
-        if secret:
-            text = text.replace(secret, "***")
-    return text
+oauth_tokens: ContextVar[tuple[str, ...]] = ContextVar("oauth_tokens", default=())
+
+
+def redact(text: str, secrets: list[str] | tuple[str, ...] = ()) -> str:
+    text = re.sub(r"(?i)https?://[^\s<>\"']+", "***", text)
+    values = set()
+    for value in (*secrets, *oauth_tokens.get()):
+        if isinstance(value, str) and value:
+            values.update((value, quote(value, safe=""), quote_plus(value)))
+    for value in sorted(values, key=len, reverse=True):
+        text = text.replace(value, "***")
+    text = re.sub(r"(?i)\bbearer\s+\S+", "Bearer ***", text)
+    return re.sub(
+        r"""(?ix)(\b(?:access_token|refresh_token|client_secret|api[_-]?key|password|token|signature)
+            ["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&,;]+)""", r"\1***", text,
+    )
 
 
 def retry_after(header: str | None, body: str) -> float:
@@ -100,7 +113,7 @@ def _download(request, deadline: float, cap: int, evolution: str | None) -> byte
                     except (InvalidContent, OSError):
                         body = ""
                     wait = retry_after(exc.headers.get("Retry-After") if exc.headers else None, body)
-                    raise HttpError(exc.code, body[:300], wait) from None
+                    raise HttpError(exc.code, retry_after=wait) from None
             result.set_result(data)
         except Exception as exc:
             result.set_exception(exc)

@@ -2,7 +2,6 @@ import sys
 import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from tests import helpers  # noqa: F401
 from notifiers import BaileysWhatsAppChannel, BaileysWorker
@@ -11,25 +10,23 @@ HERE = Path(__file__).resolve().parent
 
 
 def make_worker(mode="ok", **kwargs):
-    env = {"FAKE_MODE": mode}
     worker = BaileysWorker(
         workdir=HERE,
-        command=[sys.executable, "fake_worker.py"],
+        command=[sys.executable, "fake_worker.py", mode],
         ready_timeout=5,
         request_timeout=kwargs.pop("request_timeout", 5),
         **kwargs,
     )
-    return worker, env
+    return worker
 
 
 class WorkerTests(unittest.TestCase):
     def run_with_mode(self, mode, fn, **kwargs):
-        worker, env = make_worker(mode, **kwargs)
-        with mock.patch.dict("os.environ", env):
-            try:
-                return fn(worker)
-            finally:
-                worker.close()
+        worker = make_worker(mode, **kwargs)
+        try:
+            return fn(worker)
+        finally:
+            worker.close()
 
     def test_roundtrip_reuses_one_connection(self):
         def fn(worker):

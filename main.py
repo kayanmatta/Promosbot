@@ -29,7 +29,8 @@ from collectors import (
     ShopeeFeedCollector,
     excluded_word,
 )
-from config import Settings
+from config import Settings, _restrict_permissions
+from utils import oauth_tokens, redact
 from fixtures import demo_products
 from mercadolivre_auth import MercadoLivreAuth
 from formatter import format_html, format_plain
@@ -59,16 +60,37 @@ class CycleReport:
     backlog: int = 0
 
 
-def setup_logging(level: str, log_file: str = "") -> None:
+class PrivateLog(logging.handlers.RotatingFileHandler):
+    def _open(self):
+        _restrict_permissions(Path(self.baseFilename), create=True)
+        return super()._open()
+
+
+class SafeFormatter(logging.Formatter):
+    def __init__(self, secrets=()):
+        super().__init__("%(asctime)s %(levelname)-7s %(message)s")
+        self.secrets = secrets
+
+    def format(self, record):
+        return redact(super().format(record), self.secrets).replace("\r", " ").replace("\n", " ")
+
+
+def setup_logging(level: str, log_file: str = "", *, secrets=()) -> None:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except (AttributeError, OSError):
         pass
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
     if log_file:
+        for suffix in range(1, 6):
+            previous = Path(f"{log_file}.{suffix}")
+            if previous.exists():
+                _restrict_permissions(previous)
         handlers.append(
-            logging.handlers.RotatingFileHandler(log_file, maxBytes=1_000_000, backupCount=5, encoding="utf-8")
+            PrivateLog(log_file, maxBytes=1_000_000, backupCount=5, encoding="utf-8")
         )
+    for handler in handlers:
+        handler.setFormatter(SafeFormatter(secrets))
     logging.basicConfig(
         level=getattr(logging, level, logging.INFO),
         format="%(asctime)s %(levelname)-7s %(message)s",
@@ -122,17 +144,19 @@ class PreviewChannel:
     """Saída exclusivamente local, sem cliente de rede, token ou sessão."""
     name: str
     kind: str
+    secrets: tuple[str, ...] = ()
 
     def send(self, text: str, image_url: str | None = None) -> SendResult:
-        print(f"[Prévia {self.kind}]\n{text}\n")
+        print(f"[Prévia {self.kind}]\n{redact(text, self.secrets)}\n")
         return SendResult(True, dry_run=True)
 
 
 def build_channels(settings: Settings, dry_run: bool) -> tuple[list[Channel], BaileysWorker | None]:
     if dry_run:
-        previews: list[Channel] = [PreviewChannel("telegram", "html")]
+        secrets = tuple(settings.secrets())
+        previews: list[Channel] = [PreviewChannel("telegram", "html", secrets)]
         if settings.whatsapp_configured:
-            previews.extend(PreviewChannel(f"whatsapp:{target}", "plain") for target in settings.whatsapp_targets)
+            previews.extend(PreviewChannel(f"whatsapp:{target}", "plain", secrets) for target in settings.whatsapp_targets)
         return previews, None
 
     channels: list[Channel] = []
@@ -443,7 +467,7 @@ def run_cycle(
         if any_ok:
             report.posted += 1
             per_category[category] += 1
-            logger.info("[ok] %s -%.0f%% %s", product.source, product.discount_pct, product.title[:70])
+            logger.info("[ok] %s -%.0f%%", product.source, product.discount_pct)
 
     new_backlog = store.load_backlog()
     report.backlog = len(new_backlog)
@@ -553,12 +577,13 @@ def main(argv: list[str] | None = None) -> int:
         settings = Settings.from_env(read_only=True)
     else:
         settings = Settings.from_env()
+    secrets = settings.secrets()
     if dry_run:
         settings = replace(settings, db_path=":memory:", log_file="", send_interval_seconds=0,
                            ml_client_id="", ml_client_secret="", ml_refresh_token="")
     if args.limit:
         settings.max_posts_per_cycle = max(args.limit, 1)
-    setup_logging("DEBUG" if args.verbose else settings.log_level, settings.log_file)
+    setup_logging("DEBUG" if args.verbose else settings.log_level, settings.log_file, secrets=secrets)
     if dry_run and not args.demo:
         logger.warning("Diagnóstico com coleta externa. Mercado Livre sem renovação OAuth ou acesso ao banco. "
                        "A coleta autenticada pode ficar indisponível.")
@@ -582,6 +607,7 @@ def main(argv: list[str] | None = None) -> int:
     store: SeenStore | None = None
     worker: BaileysWorker | None = None
     signal.signal(signal.SIGTERM, _raise_interrupt)
+    token_context = oauth_tokens.set(())
     policy = limits.set(settings.downloads)
 
     try:
@@ -596,7 +622,7 @@ def main(argv: list[str] | None = None) -> int:
                 products, errors = collect_products(collectors)
             for product in sorted(products, key=lambda p: p.discount_pct, reverse=True):
                 tag = "afiliado" if product.affiliate_url else "sem afiliado"
-                print(f"{product.discount_pct:5.1f}%  {product.price:>10.2f}  {product.source:<12} {tag:<12} {product.title[:60]}")
+                print(f"{product.discount_pct:5.1f}%  {product.price:>10.2f}  {product.source:<12} {tag:<12} {redact(product.title, secrets)[:60]}")
             print("\nMotivos de descarte na coleta:")
             for collector in collectors:
                 drops = getattr(collector, "drops", None)
@@ -610,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
             if stat_lines:
                 print("Resumo detalhado por fonte:")
                 for line in stat_lines:
-                    print(line)
+                    print(redact(line, secrets))
             return 0
 
         builder = AffiliateLinkBuilder(settings.affiliate_templates, settings.amazon_tag,
@@ -648,6 +674,7 @@ def main(argv: list[str] | None = None) -> int:
         logger.info("Encerrado.")
         return 130
     finally:
+        oauth_tokens.reset(token_context)
         limits.reset(policy)
         if store is not None:
             store.close()

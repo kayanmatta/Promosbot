@@ -3,6 +3,7 @@
 // Não é oficial: use número dedicado e volume baixo. A sessão precisa estar pareada antes
 // (rode "node test.mjs list" e escaneie o QR).
 import { existsSync } from 'node:fs'
+import { protectSession } from './session.mjs'
 import { downloadImage } from './image.mjs'
 import { join } from 'node:path'
 import readline from 'node:readline'
@@ -26,7 +27,7 @@ const diag = (msg) => process.stderr.write(`[worker] ${msg}\n`)
 // Espera a linha sair antes de encerrar; sem isso o pipe pode perder a mensagem.
 const exitAfter = (code) => process.stdout.write('', () => process.exit(code))
 const fatal = (err) => {
-  emit({ event: 'error', error: String(err?.message || err) })
+  emit({ event: 'error', error: 'falha interna do WhatsApp' })
   exitAfter(1)
 }
 
@@ -36,6 +37,7 @@ async function connect() {
     exitAfter(2)
     return
   }
+  protectSession(AUTH_DIR)
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
   const { version } = await fetchLatestBaileysVersion()
   sock = makeWASocket({ version, auth: state, logger, printQRInTerminal: false })
@@ -80,7 +82,7 @@ async function handle(req) {
     exitAfter(0)
     return null
   }
-  if (req.cmd !== 'send') return { ok: false, error: `comando desconhecido: ${req.cmd}` }
+  if (req.cmd !== 'send') return { ok: false, error: 'comando desconhecido' }
   if (!TARGET_RE.test(req.to || '')) return { ok: false, permanent: true, error: 'destino inválido' }
   if (!req.text) return { ok: false, permanent: true, error: 'mensagem vazia' }
   if (!ready && !(await waitReady(60000))) {
@@ -121,7 +123,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       const result = await handle(req)
       if (result !== null) emit({ id: req.id, ...result })
     } catch (err) {
-      emit({ id: req.id, ok: false, uncertain: true, error: String(err?.message || err) })
+      emit({ id: req.id, ok: false, uncertain: true, error: 'falha interna do WhatsApp' })
     }
   })
 })

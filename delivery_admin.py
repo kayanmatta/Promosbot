@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from main import InstanceLock
+from utils import redact
 from storage import SCHEMA_VERSION, SeenStore
 
 
@@ -22,7 +23,7 @@ def list_unknown(conn: sqlite3.Connection) -> list[dict]:
 
     return [
         dict(id=job, offer=fingerprint(key), destination=fingerprint(channel), price=price,
-             attempts=attempts, updated_at=updated, expires_at=expiry, message_id=message)
+             attempts=attempts, updated_at=updated, expires_at=expiry, message_id=redact(message) if message else message)
         for job, key, channel, price, attempts, updated, expiry, message in rows
     ]
 
@@ -54,7 +55,7 @@ def main(argv=None) -> int:
         print(f"Resolução registrada: {args.action}:{args.id}")
         return 0
     except (ValueError, sqlite3.Error, OSError) as exc:
-        parser.error(str(exc))
+        parser.error(f"Falha administrativa ({type(exc).__name__})")
     finally:
         lock.release()
 

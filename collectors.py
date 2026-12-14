@@ -215,7 +215,7 @@ class AwinFeedCollector:
                     raise InvalidContent("Feed sem linhas")
             except FETCH_ERRORS as exc:
                 if self._cache is None:
-                    raise CollectorError(f"feed da Awin falhou: {type(exc).__name__}") from exc
+                    raise CollectorError(f"feed da Awin falhou: {type(exc).__name__}") from None
                 logger.warning("%s: feed falhou, usando cache anterior (%s)", self.source, type(exc).__name__)
                 return self._as_fresh(self._cache)
             stats: dict[str, int] = {"lidas": len(rows)}
@@ -298,13 +298,13 @@ class MercadoLivreCollector:
             try:
                 data = self._get(f"{self.search_url}?{params}")
             except MlAuthError as exc:
-                raise CollectorError(str(exc)) from exc
+                raise CollectorError(str(exc)) from None
             except HttpError as exc:
                 if exc.status in (401, 403):
                     raise CollectorError(
                         f"respondeu {exc.status}: a busca pública está bloqueada para este IP "
                         "ou exige token. Veja o README (seção Mercado Livre)."
-                    ) from exc
+                    ) from None
                 failures.append(f"consulta {index + 1}: HTTP {exc.status}")
                 continue
             except FETCH_ERRORS as exc:
@@ -519,7 +519,7 @@ class ShopeeFeedCollector:
                 products = self._read(self._fetch(self.feed_url), stats)
             except FETCH_ERRORS as exc:
                 if self._cache is None:
-                    raise CollectorError(f"feed da Shopee falhou: {type(exc).__name__}") from exc
+                    raise CollectorError(f"feed da Shopee falhou: {type(exc).__name__}") from None
                 logger.warning("Shopee: feed falhou, usando cache anterior (%s)", type(exc).__name__)
                 return AwinFeedCollector._as_fresh(self._cache)
             self.last_stats = stats
@@ -652,7 +652,7 @@ class GenericJsonCollector:
         try:
             data = self._fetch(self.api_url)
         except FETCH_ERRORS as exc:
-            raise CollectorError(f"endpoint falhou: {type(exc).__name__}") from exc
+            raise CollectorError(f"endpoint falhou: {type(exc).__name__}") from None
         items = data if isinstance(data, list) else (data.get("results") or data.get("items") or [])
         products: list[Product] = []
         for number, item in enumerate(items, 1):

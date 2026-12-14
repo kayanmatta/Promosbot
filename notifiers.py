@@ -89,7 +89,7 @@ class TelegramChannel:
 
     def send(self, text: str, image_url: str | None = None) -> SendResult:
         if self.dry_run:
-            print(f"[DRY-RUN Telegram]\n{text}\n")
+            print(f"[DRY-RUN Telegram]\n{redact(text, self.secrets)}\n")
             return SendResult(ok=True, dry_run=True)
         if image_url and len(text) <= TELEGRAM_CAPTION_MAX:
             try:
@@ -131,16 +131,16 @@ class TelegramChannel:
         try:
             body = open_url(request, timeout=30, retries=1, retry_ambiguous=False)
         except HttpError as exc:
-            error = redact(f"HTTP {exc.status}: {exc.detail}", self.secrets)
+            error = f"HTTP {exc.status}"
             return _http_failure(exc.status, error, exc.retry_after)
         except OSError as exc:
-            return SendResult(False, redact(str(exc), self.secrets), uncertain=True)
+            return SendResult(False, type(exc).__name__, uncertain=True)
         payload = _response(body)
         if payload.get("ok") is True:
             data = payload.get("result")
             identifier = data.get("message_id") if isinstance(data, dict) else None
             return SendResult(True, message_id=_message_id(identifier))
-        error = redact(str(payload.get("description", "erro desconhecido")), self.secrets)
+        error = "Telegram sem sucesso confirmado"
         if payload.get("ok") is False and isinstance(payload.get("error_code"), int):
             return _http_failure(payload["error_code"], error, retry_after(None, body.decode("utf-8")))
         return SendResult(False, error, uncertain=payload.get("ok") is not False)
@@ -164,7 +164,7 @@ class WhatsAppChannel:
 
     def send(self, text: str, image_url: str | None = None) -> SendResult:
         if self.dry_run:
-            print(f"[DRY-RUN WhatsApp {self.target}]\n{text}\n")
+            print(f"[DRY-RUN WhatsApp]\n{redact(text, self.secrets)}\n")
             return SendResult(ok=True, dry_run=True)
         url = f"{self.api_url}/message/sendText/{urllib.parse.quote(self.instance, safe='')}"
         headers = {"Content-Type": "application/json"}
@@ -179,10 +179,10 @@ class WhatsAppChannel:
         try:
             body = open_url(request, timeout=30, retries=1, retry_ambiguous=False, evolution=self.api_url)
         except HttpError as exc:
-            error = redact(f"HTTP {exc.status}: {exc.detail}", self.secrets)
+            error = f"HTTP {exc.status}"
             return _http_failure(exc.status, error, exc.retry_after)
         except OSError as exc:
-            return SendResult(False, redact(str(exc), self.secrets), uncertain=True)
+            return SendResult(False, type(exc).__name__, uncertain=True)
         payload = _response(body)
         key = payload.get("key")
         identifier = _message_id(key.get("id")) if isinstance(key, dict) else None
@@ -193,6 +193,13 @@ class WhatsAppChannel:
 
 
 # ---------------------------------------------------------------- WhatsApp via Baileys (worker persistente)
+
+def worker_environment() -> dict[str, str]:
+    keys = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "TZ")
+    env = {key: os.environ[key] for key in keys if key in os.environ}
+    env["PROMO_PYTHON"] = sys.executable
+    return env
+
 
 class BaileysWorker:
     """Mantém UMA conexão Baileys aberta (whatsapp-test/worker.mjs) e envia pedidos por JSON linha a linha.
@@ -231,16 +238,15 @@ class BaileysWorker:
 
     def _stderr_reader(self, proc: subprocess.Popen) -> None:
         for line in proc.stderr:  # type: ignore[union-attr]
-            text = redact(line.strip(), self.secrets)
-            if text:
-                logger.debug("baileys: %s", text)
+            if line.strip():
+                logger.debug("Baileys escreveu em stderr")
 
     def _start(self) -> None:
         self.close()
         proc = subprocess.Popen(
             self.command,
             cwd=self.workdir,
-            env={**os.environ, "PROMO_PYTHON": sys.executable},
+            env=worker_environment(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -281,7 +287,7 @@ class BaileysWorker:
             message = json.loads(line)
             return message if isinstance(message, dict) else {}
         except ValueError:  # saída que não é JSON (ex.: log do Baileys): ignora
-            logger.debug("baileys (não-JSON): %s", redact(line, self.secrets))
+            logger.debug("Baileys retornou saída não JSON")
             return {}
 
     # -- API -----------------------------------------------------------
@@ -351,8 +357,8 @@ class BaileysWhatsAppChannel:
 
     def send(self, text: str, image_url: str | None = None) -> SendResult:
         if self.dry_run:
-            extra = f"\n[imagem: {image_url}]" if image_url else ""
-            print(f"[DRY-RUN WhatsApp {self.target}]\n{text}{extra}\n")
+            extra = "\n[imagem]" if image_url else ""
+            print(f"[DRY-RUN WhatsApp]\n{redact(text, self.secrets)}{extra}\n")
             return SendResult(ok=True, dry_run=True)
         if self.worker is None:
             return SendResult(False, "worker do WhatsApp não configurado")

@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
-from utils import HttpError, open_url, redact
+from utils import HttpError, oauth_tokens, open_url, redact
 
 logger = logging.getLogger(__name__)
 TOKEN_URL = "https://api.mercadolibre.com/oauth/token"
@@ -58,6 +58,11 @@ class MercadoLivreAuth:
         self._clock = clock
         self._secrets = [client_secret, refresh_token, access_token]
         self._state = self._load(refresh_token, access_token)
+        self._protect_tokens()
+
+    def _protect_tokens(self) -> None:
+        current = (self._state["access_token"], self._state["refresh_token"])
+        oauth_tokens.set(current + oauth_tokens.get()[:2])
 
     @property
     def oauth(self) -> bool:
@@ -113,10 +118,10 @@ class MercadoLivreAuth:
                 raise MlAuthError(
                     "Mercado Livre recusou a renovação (credenciais ou refresh_token inválidos ou revogados). "
                     "Gere um novo refresh_token pelo painel de aplicativos."
-                ) from exc
-            raise MlAuthError(redact(f"renovação do token falhou: HTTP {exc.status}", self._secrets)) from exc
+                ) from None
+            raise MlAuthError(redact(f"renovação do token falhou: HTTP {exc.status}", self._secrets)) from None
         except OSError as exc:
-            raise MlAuthError(redact(f"renovação do token falhou: {exc}", self._secrets)) from exc
+            raise MlAuthError(redact(f"renovação do token falhou: {type(exc).__name__}", self._secrets)) from None
 
         access = data.get("access_token")
         if not access:
@@ -125,6 +130,7 @@ class MercadoLivreAuth:
         self._state["expires_at"] = self._clock() + float(data.get("expires_in", 21600))
         # Se vier refresh_token novo, ele substitui o antigo (o antigo já não vale).
         self._state["refresh_token"] = data.get("refresh_token") or self._state["refresh_token"]
+        self._protect_tokens()
         self._save()
         logger.info("Mercado Livre: token renovado")
         return access

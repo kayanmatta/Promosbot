@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
@@ -25,21 +26,29 @@ DEFAULT_SHOPEE_EXCLUDE = [
 ]
 
 
-def _restrict_permissions(path: Path) -> None:
-    """No POSIX, .env/banco têm segredos: só o dono lê/escreve. No Windows é no-op."""
+def _restrict_permissions(path: Path, *, create: bool = False) -> None:
     if os.name != "posix":
         return
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    # Abrir e fechar outro descritor pode liberar locks POSIX do SQLite.
+    if create:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(fd)
+            return
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("arquivo privado inválido")
+    os.chmod(path, 0o600)
 
 
 def load_dotenv(path: Path, environ: dict[str, str], *, read_only: bool = False) -> None:
     """Lê KEY=VALUE. Aceita 'export', aspas e comentário no fim da linha. Não sobrescreve o que já existe."""
     if not path.exists():
         return
-    if not read_only:
+    if not read_only and path.name != ".env.example":
         _restrict_permissions(path)
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
@@ -91,7 +100,7 @@ def _list(env: Mapping[str, str], name: str, default: list[str]) -> list[str]:
     return items or list(default)
 
 
-@dataclass
+@dataclass(repr=False)
 class Settings:
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
@@ -253,7 +262,9 @@ class Settings:
 
     def secrets(self) -> list[str]:
         values = (self.telegram_bot_token, self.whatsapp_api_key, self.ml_access_token,
-                  self.ml_client_secret, self.ml_refresh_token)
+                  self.ml_client_secret, self.ml_refresh_token, self.whatsapp_api_url,
+                  self.shopee_feed_url, *self.awin_feeds.values(), *self.generic_api_urls.values(),
+                  *self.affiliate_templates.values())
         return [s for s in values if s]
 
     def warnings(self, *, diagnostic: bool = False) -> list[str]:
