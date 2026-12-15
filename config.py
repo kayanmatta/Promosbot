@@ -174,6 +174,7 @@ class Settings:
     watchlist: str = "[]"
     collection: Policy = field(default_factory=Policy)
     downloads: Limits = field(default_factory=Limits)
+    telegram_test_chat_id: str = ""
 
     @classmethod
     def from_env(
@@ -202,6 +203,7 @@ class Settings:
         return cls(
             telegram_bot_token=_str(env, "TELEGRAM_BOT_TOKEN"),
             telegram_chat_id=_str(env, "TELEGRAM_CHAT_ID"),
+            telegram_test_chat_id=_str(env, "TELEGRAM_TEST_CHAT_ID"),
             whatsapp_enabled=_bool(env, "WHATSAPP_ENABLED"),
             whatsapp_mode=_str(env, "WHATSAPP_MODE", "evolution").lower() or "evolution",
             whatsapp_api_url=_str(env, "WHATSAPP_API_URL").rstrip("/"),

@@ -115,9 +115,27 @@ A watchlist observa IDs nas respostas recebidas. O preço-alvo em reais alimenta
 
 As pausas maiores de cada adaptador prevalecem. Só a KaBuM opcional já tinha paginação confirmada no código. O Mercado Livre permanece na primeira página por termo. Busca direta por ID depende de interface autorizada. Consulte [arquitetura](ARCHITECTURE.md) para limites e métricas.
 
-## Laboratório privado Shopee e Telegram
+## Laboratório Shopee e Telegram
 
-Na raiz, abra uma conversa pessoal com o bot configurado, inicie a conversa e confira o ID do chat privado. Use somente um destino sob seu controle. O laboratório aceita apenas IDs numéricos positivos, sem grupos, canais ou nomes públicos. A verificação do destino é manual, sem consulta ao cadastro do Telegram.
+Use apenas um destino autorizado. **O teste publica mensagens reais**, visíveis aos participantes. Para testar em um grupo, adicione o bot ao grupo e confirme seu acesso. Na configuração local, defina `TELEGRAM_TEST_CHAT_ID` com o ID numérico completo, incluindo o sinal negativo e o prefixo original, sem acrescentar dígitos. Não use @nome, convite ou token como ID. Mantenha `TELEGRAM_CHAT_ID` inalterado para a operação normal.
+
+Para uma execução na raiz do projeto em PowerShell, a variável de ambiente prevalece sobre o arquivo local. Este exemplo restaura a opção anterior da sessão.
+
+```powershell
+$destinoAnterior = $env:TELEGRAM_TEST_CHAT_ID
+$idGrupo = Read-Host 'ID completo do grupo autorizado'
+if ($idGrupo -notmatch '^-[1-9][0-9]*$') { throw 'Use o ID negativo do grupo' }
+try {
+    $env:TELEGRAM_TEST_CHAT_ID = $idGrupo
+    python main.py --telegram-test --strategy hibrido --limit 1
+} finally {
+    $env:TELEGRAM_TEST_CHAT_ID = $destinoAnterior
+}
+```
+
+Com o destino de teste vazio, o laboratório aceita somente o ID positivo de uma conversa privada já configurada em `TELEGRAM_CHAT_ID`. Um ID de teste inválido ou não autorizado suspende o envio, sem trocar de destino. Cada ID tem cooldown e fila próprios dentro do banco de laboratório. O histórico de preços é compartilhado entre esses testes.
+
+Outras opções de execução
 
 ```powershell
 python main.py --telegram-test --strategy hibrido --limit 1
@@ -130,9 +148,10 @@ Cada comando faz uma nova leitura externa de SHOPEE_FEED_URL. Escolha um por vez
 O filtro opcional --categories restringe as categorias normalizadas, após os filtros do CSV. Use IDs separados por vírgula conforme a prévia ou [categories.py](categories.py). Sem esse filtro, todos os nichos que passaram pela coleta podem concorrer.
 
 1. Confira a prévia HTML, com URLs ocultas. A data é de leitura local em UTC. A idade na origem é desconhecida. O desconto anunciado compara os preços do CSV. A análise histórica considera até 30 dias anteriores do laboratório e exige cinco dias distintos para avaliar a economia. Score e confiança são heurísticos.
-2. Enter vazio cancela sem envio. Para prosseguir, digite PRIVADO, espaço e o ID completo do chat. Faça isso em terminal privado. Não digite token. REQUIRE_AFFILIATE ativo exclui links sem rastreamento reconhecido. Quando desativado, links sem rastreamento ainda exigem a frase SEM COMISSAO. A comissão de qualquer link continua sem confirmação comercial.
-3. Digite ENVIAR seguido de espaço e da quantidade exibida. O canal pode usar a imagem HTTPS do feed em domínio permitido e recorrer ao texto conforme disponibilidade. A revalidação é local. O comando não consulta a Open API, não inicia WhatsApp nem renova OAuth.
-4. Preserve .telegram-lab/shopee.db e proteja a pasta. A prévia guarda observações locais mesmo se cancelada. Uma confirmação incerta bloqueia nova entrega do item para aquele destino. Confira a conversa e o ID local da entrega antes de qualquer reconciliação manual. Não apague o banco para repetir um teste. A fila principal é independente.
+2. Após a prévia, o laboratório consulta o Telegram para conferir o ID e o tipo com getChat. Em destinos coletivos também usa getMe e getChatMember. Em grupos e supergrupos, aceita administradores ou membros com permissões explícitas de texto e, quando aplicável, foto. Em canais exige administrador com can_post_messages. Dados inconclusivos suspendem o lote. No privado inicie a conversa com o bot. A consulta não garante que ele possa enviar se estiver bloqueado.
+3. Enter vazio cancela sem envio. Para prosseguir, digite exatamente o tipo solicitado (`PRIVADO`, `GRUPO`, `SUPERGRUPO` ou `CANAL`), espaço e o ID completo, inclusive o sinal. Faça isso em terminal privado. Não digite token. REQUIRE_AFFILIATE ativo exclui links sem rastreamento reconhecido. Quando desativado, links sem rastreamento ainda exigem a frase SEM COMISSAO. A comissão de qualquer link continua sem confirmação comercial.
+4. Digite ENVIAR seguido de espaço e da quantidade exibida. Para uma oferta, digite `ENVIAR 1`. O canal pode usar a imagem HTTPS do feed em domínio permitido e recorrer ao texto conforme disponibilidade. A revalidação é local. O comando não consulta a Open API, não inicia WhatsApp nem renova OAuth.
+5. Preserve .telegram-lab/shopee.db e proteja a pasta. A prévia guarda observações locais mesmo se cancelada. Uma confirmação incerta bloqueia nova entrega do item para aquele destino. Confira a conversa e o ID local da entrega antes de qualquer reconciliação manual. Não apague o banco para repetir um teste. A fila principal é independente.
 
 ### Diagnóstico de falhas na coleta Shopee
 
@@ -157,7 +176,7 @@ Uma coleta concluída com zero ofertas elegíveis tem diagnóstico próprio de f
 
 1. No painel da Shopee, abra **Criativo > Feed de produto** e clique em **Ver Link** no feed **Shopee Brasil**.
 2. Coloque a URL completa em `SHOPEE_FEED_URL` no `.env`.
-3. Para testar apenas a Shopee, use o laboratório privado acima. O modo `--collect-only` também consulta as demais fontes configuradas.
+3. Para testar apenas a Shopee, use o laboratório acima. O modo `--collect-only` também consulta as demais fontes configuradas.
 
 Como o feed é lido:
 - O campo `product_short_link` pode fornecer um link curto da Shopee. Confira a atribuição nos relatórios do programa.

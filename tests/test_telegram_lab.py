@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 import socket
 import ssl
 import unittest
@@ -25,8 +26,26 @@ def item(i=1, title="SSD 500 GB", original=100, **kwargs):
                    rating=5, **kwargs)
 
 
-class Preview(unittest.TestCase):
+class TelegramMocks(unittest.TestCase):
     def setUp(self):
+        self.chat = {"id": 123456, "type": "private"}
+        self.bot = {"id": 7654321, "is_bot": True}
+        self.member = {"user": dict(self.bot), "status": "administrator"}
+        patcher = patch.object(lab, "open_url", side_effect=self.respond)
+        self.lookup = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def respond(self, request, **options):
+        results = {"getChat": self.chat, "getMe": self.bot, "getChatMember": self.member}
+        method = request.full_url.rsplit("/", 1)[-1]
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(options["retries"], 1)
+        return json.dumps({"ok": True, "result": results[method]}).encode()
+
+
+class Preview(TelegramMocks):
+    def setUp(self):
+        super().setUp()
         self.settings = Settings(telegram_bot_token="fixture", telegram_chat_id="123456",
                                  shopee_feed_url="https://feed.invalid/data", send_interval_seconds=0)
         self.store = SeenStore(":memory:")
@@ -109,7 +128,14 @@ class Preview(unittest.TestCase):
         self.assertFalse(self.preview([item()]))
         self.assertEqual(self.store.conn.execute("SELECT state FROM delivery_queue").fetchone()[0],"UNKNOWN")
 
-    def test_private_destination_only(self):
+    def test_test_setting_does_not_change_production(self):
+        settings = Settings.from_env(environ={"TELEGRAM_CHAT_ID":"123456","TELEGRAM_TEST_CHAT_ID":"-987654",
+                                              "TELEGRAM_BOT_TOKEN":"fixture"}, dotenv=None)
+        self.assertEqual(settings.telegram_chat_id, "123456")
+        self.assertEqual(settings.telegram_test_chat_id, "-987654")
+        self.assertEqual(settings.channel_names(), ["telegram"])
+
+    def test_implicit_destination_must_be_private(self):
         self.settings.telegram_chat_id = "-123"
         with patch.object(Settings,"from_env",return_value=self.settings), patch.object(lab,"collect") as collect:
             self.assertEqual(main.main(["--telegram-test"]),2)
@@ -125,8 +151,11 @@ class Preview(unittest.TestCase):
         p = item()
         p.affiliate_url = "https://shope.ee.invalid/x"
         self.assertFalse(self.preview([p]))
-class LabCommand(unittest.TestCase):
+
+
+class LabCommand(TelegramMocks):
     def setUp(self):
+        super().setUp()
         from pathlib import Path
         from tempfile import TemporaryDirectory
 
@@ -165,6 +194,106 @@ class LabCommand(unittest.TestCase):
         if self.settings.shopee_feed_url:
             self.assertNotIn(self.settings.shopee_feed_url, self.output.getvalue())
         return status, prompt.call_count
+
+    def group(self, kind="group", target=-987654):
+        self.settings.telegram_test_chat_id = str(target)
+        self.chat = {"type": kind, "id": target}
+
+    def test_group_and_private_have_independent_cooldowns(self):
+        self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1"), (0,2))
+        self.group()
+        self.assertEqual(self.execute("GRUPO -987654","ENVIAR 1"), (0,2))
+        self.assertEqual(self.execute(), (0,0))
+        self.assertEqual(self.send.call_count,2)
+        self.assertEqual(self.settings.telegram_chat_id, "123456")
+        self.assertIn(b"chat_id=-987654",self.lookup.call_args.args[0].data)
+        self.assertIn(b"user_id=7654321",self.lookup.call_args.args[0].data)
+        self.assertNotIn("-987654", self.output.getvalue())
+        with SeenStore(str(lab.LAB / "shopee.db")) as store:
+            self.assertEqual(store.conn.execute("SELECT COUNT(DISTINCT channel) FROM deliveries").fetchone()[0],2)
+            self.assertEqual(store.conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0],1)
+
+    def test_supergroup_without_production_destination(self):
+        self.settings.telegram_chat_id = ""
+        self.group("supergroup",-1009876543210)
+        with patch.object(lab, "TelegramChannel") as channel:
+            channel.return_value.send.return_value = lab.SendResult(True,message_id="5")
+            self.assertEqual(self.execute("SUPERGRUPO -1009876543210","ENVIAR 1"), (0,2))
+            self.assertEqual(channel.call_args.args[1], "-1009876543210")
+            channel.return_value.send.assert_called_once()
+
+    def test_explicit_private_overrides_production(self):
+        self.settings.telegram_chat_id = "-777"
+        self.settings.telegram_test_chat_id = "123456"
+        self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1"), (0,2))
+        self.assertEqual(self.lookup.call_count,1)
+
+    def test_uncertain_group_delivery_does_not_repeat_or_block_private(self):
+        self.group()
+        self.send.return_value = lab.SendResult(False, uncertain=True)
+        self.assertEqual(self.execute("GRUPO -987654", "ENVIAR 1"), (1, 2))
+        self.assertEqual(self.execute(), (0, 0))
+        self.send.assert_called_once()
+        self.settings.telegram_test_chat_id = ""
+        self.chat = {"id": 123456, "type": "private"}
+        self.send.return_value = lab.SendResult(True, message_id="10")
+        self.assertEqual(self.execute("PRIVADO 123456", "ENVIAR 1"), (0, 2))
+
+    def test_group_must_confirm_id_type_and_quantity(self):
+        self.group()
+        for replies in [("GRUPO 987654",), ("GRUPO -654",), ("PRIVADO 123456",),
+                        ("GRUPO -987654","ENVIAR 2")]:
+            self.assertEqual(self.execute(*replies), (0,len(replies)))
+        self.send.assert_not_called()
+
+    def test_channel_requires_explicit_post_right(self):
+        self.group("channel",-100111222333)
+        for value in [False, None, 1]:
+            self.member["can_post_messages"] = value
+            self.assertEqual(self.execute(), (1,0))
+        self.send.assert_not_called()
+        self.member["can_post_messages"] = True
+        self.assertEqual(self.execute("CANAL -100111222333","ENVIAR 1"), (0,2))
+
+    def test_group_member_requires_text_and_photo_rights(self):
+        self.group()
+        self.member["status"] = "member"
+        for permissions in [{},{"can_send_messages":True},{"can_send_photos":True}]:
+            self.chat["permissions"] = permissions
+            self.assertEqual(self.execute(), (1,0))
+        self.send.assert_not_called()
+        self.chat["permissions"] = {"can_send_messages":True,"can_send_photos":True}
+        self.assertEqual(self.execute("GRUPO -987654","ENVIAR 1"), (0,2))
+
+    def test_group_mismatched_identity_and_missing_permissions_fail_closed(self):
+        self.group()
+        for status in ["left","kicked","restricted",None]:
+            self.member["status"] = status
+            self.assertEqual(self.execute(), (1,0))
+        self.member.update(status="administrator",user={"id":5,"is_bot":True})
+        self.assertEqual(self.execute(), (1,0))
+        self.member["user"] = self.bot
+        self.chat["type"] = "private"
+        self.assertEqual(self.execute(), (1,0))
+        self.chat.update(type="group",id=-555)
+        self.assertEqual(self.execute(), (1,0))
+        self.send.assert_not_called()
+
+    def test_failed_lookup_never_claims_or_falls_back(self):
+        self.group()
+        self.lookup.side_effect = [TimeoutError("test-secret"), b"not-json", b'{"ok":false}']
+        for _ in range(3):
+            self.assertEqual(self.execute(), (1,0))
+        with SeenStore(str(lab.LAB / "shopee.db")) as store:
+            self.assertEqual(store.conn.execute("SELECT count(*) FROM delivery_queue").fetchone()[0],0)
+        self.send.assert_not_called()
+
+    def test_invalid_explicit_test_id_never_falls_back(self):
+        for target in ("-0", "0", "-01", "@group", "1.5", "-4503599627370496"):
+            self.settings.telegram_test_chat_id = target
+            self.assertEqual(self.execute(),(2,0))
+        self.fetch.assert_not_called()
+        self.lookup.assert_not_called()
 
     def test_csv_to_telegram_and_repeat(self):
         self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1",

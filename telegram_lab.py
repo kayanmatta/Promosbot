@@ -3,11 +3,13 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
+import json
 from pathlib import Path
 import re
 import stat
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request
 
 import find_collections
 import selection
@@ -19,13 +21,13 @@ from outbound import BlockedURL, parse_url
 from config import Settings
 from availability import expires_at
 from notifiers import TelegramChannel, SendResult
-from formatter import format_html, MessageTooLong
+from formatter import TELEGRAM_CAPTION_MAX, MessageTooLong, format_html, telegram_size
 from limits import limits
 from models import Product
 from priority import category
 from revalidation import review
 from storage import SeenStore
-from utils import redact
+from utils import HttpError, open_url, redact
 
 
 @dataclass(frozen=True)
@@ -252,13 +254,57 @@ def prepare(core, store, products, settings, mode, categories):
     return offers
 
 
-def authorized(offers, settings):
-    if not offers:
-        return False
+CHAT_TYPES = {"private": "PRIVADO", "group": "GRUPO", "supergroup": "SUPERGRUPO", "channel": "CANAL"}
+
+
+def telegram_info(token, method, **fields):
+    request = Request(f"https://api.telegram.org/bot{token}/{method}",
+                      data=urlencode(fields).encode(), method="POST")
+    payload = json.loads(open_url(request, timeout=15, retries=1, retry_ambiguous=False))
+    if not isinstance(payload, dict) or payload.get("ok") is not True or not isinstance(payload.get("result"), dict):
+        raise ValueError("Consulta Telegram inconclusiva")
+    return payload["result"]
+
+
+def verified_type(settings, offers):
+    token = settings.telegram_bot_token
+    target = settings.telegram_chat_id
+    chat = telegram_info(token, "getChat", chat_id=target)
+    kind = chat.get("type")
+    if type(chat.get("id")) is not int or str(chat["id"]) != target or kind not in CHAT_TYPES:
+        return None
+    if kind == "private":
+        # O Telegram não expõe permissões de grupo nem garante que o usuário não bloqueou o bot.
+        return kind if chat["id"] > 0 else None
+    if chat["id"] >= 0 or target != settings.telegram_test_chat_id:
+        return None
+    bot = telegram_info(token, "getMe")
+    if type(bot.get("id")) is not int or bot["id"] <= 0 or bot.get("is_bot") is not True:
+        return None
+    member = telegram_info(token, "getChatMember", chat_id=target, user_id=bot["id"])
+    user = member.get("user")
+    if (not isinstance(user, dict) or type(user.get("id")) is not int
+            or user["id"] != bot["id"] or user.get("is_bot") is not True):
+        return None
+    status = member.get("status")
+    if kind == "channel":
+        return kind if status == "administrator" and member.get("can_post_messages") is True else None
+    if status == "administrator":
+        return kind
+    permissions = chat.get("permissions")
+    if status != "member" or not isinstance(permissions, dict) or permissions.get("can_send_messages") is not True:
+        return None
+    needs_photo = any(image_for(o.product) and telegram_size(o.text) <= TELEGRAM_CAPTION_MAX for o in offers)
+    if needs_photo and permissions.get("can_send_photos") is not True:
+        return None
+    return kind
+
+
+def authorized(offers, settings, kind):
+    label = CHAT_TYPES[kind]
     suffix = settings.telegram_chat_id[-3:]
-    print(f"Telegram • destino ***{suffix}. Confira pessoalmente o ID da conversa privada.")
-    if input("Confirme digitando PRIVADO seguido de espaço e do ID completo: ") != (
-            "PRIVADO " + settings.telegram_chat_id):
+    print(f"Telegram • {label} • destino ***{suffix}. Confira o ID completo antes de publicar.")
+    if input(f"Digite {label} seguido de espaço e do ID completo: ") != label + " " + settings.telegram_chat_id:
         return False
     if any(not o.link.tracked for o in offers):
         if settings.require_affiliate or input("Para incluir links sem rastreamento, digite SEM COMISSAO: ") != "SEM COMISSAO":
@@ -279,10 +325,23 @@ def image_for(product):
 
 
 def deliver(core, store, offers, settings):
-    if not authorized(offers, settings):
-        print("Nenhum envio autorizado.")
+    if not offers:
         return Counter()
     name = destination(settings)
+    try:
+        kind = verified_type(settings, offers)
+    except HttpError as exc:
+        if exc.retry_after > 0:
+            store.pause_destination(name, now(), exc.retry_after)
+        kind = None
+    except (OSError, ValueError, TypeError):
+        kind = None
+    if not kind:
+        print("Envio suspenso. Confira o ID, acesso ao Telegram e permissões do bot para texto, foto ou canal.")
+        return Counter(suspensas=len(offers))
+    if not authorized(offers, settings, kind):
+        print("Nenhum envio autorizado.")
+        return Counter()
     channel = TelegramChannel(settings.telegram_bot_token, settings.telegram_chat_id, secrets=settings.secrets())
     results = Counter()
     for i, offer in enumerate(offers):
@@ -351,12 +410,16 @@ def run(core, args):
         print("SHOPEE_FEED_URL inválida ou bloqueada por segurança. "
               "Use o link HTTPS público sem credenciais embutidas.")
         return 2
-    if not settings.telegram_configured:
-        print("Configuração incompleta. Confira TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID.")
+    # Somente a cópia do laboratório usa o destino de teste. Nunca usar um grupo por fallback.
+    target = settings.telegram_test_chat_id or settings.telegram_chat_id
+    if not settings.telegram_bot_token or not target:
+        print("Configuração incompleta. Confira TELEGRAM_BOT_TOKEN e TELEGRAM_TEST_CHAT_ID.")
         return 2
-    if not re.fullmatch(r"[1-9][0-9]{0,18}", settings.telegram_chat_id):
-        print("Use somente o identificador numérico positivo de uma conversa privada.")
+    if (not re.fullmatch(r"-?[1-9][0-9]{0,15}", target) or abs(int(target)) >= 2**52
+            or (target.startswith("-") and not settings.telegram_test_chat_id)):
+        print("Configure TELEGRAM_TEST_CHAT_ID com o ID numérico completo do destino autorizado.")
         return 2
+    settings = replace(settings, telegram_chat_id=target)
     categories = ({key.strip() for key in args.categories.split(",")}
                   if args.categories is not None else set())
     if categories - LABELS.keys() or args.limit is not None and not 1 <= args.limit <= 10:

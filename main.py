@@ -768,7 +768,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--collect-only", action="store_true", help="só coleta e lista os produtos")
     parser.add_argument("--limit", type=int, help="sobrescreve MAX_POSTS_PER_CYCLE")
     parser.add_argument("--verbose", action="store_true", help="log em DEBUG")
-    parser.add_argument("--telegram-test", action="store_true", help="laboratório Shopee e Telegram privado")
+    parser.add_argument("--telegram-test", action="store_true", help="laboratório Shopee e Telegram com destino confirmado")
     parser.add_argument("--strategy", choices=("promocoes", "achadinhos", "hibrido"))
     parser.add_argument("--categories", help="IDs de categorias separados por vírgula")
     args = parser.parse_args(argv)
