@@ -77,6 +77,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] G.4 — Sinais explicáveis de desconto para revisão. Calibração comercial pendente.
 - [ ] Avaliar ofertas sem preço original.
 - [ ] Equilibrar o ranking considerando a confiança nos dados.
+- [x] H.1 — Contrato de cupons e elegibilidade local.
 - [ ] Calcular o preço efetivo com cupons aplicáveis.
 - [ ] Comparar preços entre lojas.
 - [ ] Revalidar a oferta antes da publicação.

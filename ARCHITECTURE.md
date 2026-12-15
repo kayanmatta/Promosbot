@@ -123,6 +123,10 @@ Passe `Thresholds` a `assess` para ajustar as hipóteses iniciais. São sinais d
 
 `record_prices` consome até 250 leituras por transação. Cada lote confirma identidade, associação e séries de preços juntos. Uma falha desfaz o lote em curso e preserva os anteriores. A chave temporal torna a repetição da mesma leitura idempotente. A reserva e a confirmação de entregas continuam independentes. Consulte as [medições](docs/BENCHMARKS.md).
 
+## Condições comerciais
+
+A fila armazena os campos opcionais no JSON do schema 8. A fonte autorizada informa o escopo de produto, categoria interna, vendedor, períodos, mínimos, teto, pagamento e restrições pessoais. O motor distingue ausência, informação sem verificação, elegibilidade desconhecida, inatividade, expiração, conflito, condição e confirmação. Confirmação descreve a evidência fornecida. Não consulta contas nem presume saldo de usos. Um contrato malformado suspende a leitura identificável. Cupons livres legados não entram no cálculo.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.

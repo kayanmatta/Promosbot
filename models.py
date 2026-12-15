@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from commercial import Coupon
 from categories import LABELS, classify
 from destinations import allowed_url
 
@@ -38,6 +39,9 @@ class Product:
     source_category_id: str | None = None
     category_key: str | None = None
     identity: dict = field(default_factory=dict)
+    promotion: Coupon | None = None
+    seller: str | None = None
+    commercial_error: bool = False
 
     def __post_init__(self):
         if not isinstance(self.category_key, str) or self.category_key not in LABELS:
@@ -70,6 +74,6 @@ class Product:
         return value
 
     def is_valid(self) -> bool:
-        return bool(not self.unavailable and self.title and self.price > 0 and self.currency == "BRL"
+        return bool(not self.commercial_error and not self.unavailable and self.title and self.price > 0 and self.currency == "BRL"
                     and allowed_url(self.source, self.url)
                     and (not self.affiliate_url or allowed_url(self.source, self.affiliate_url, affiliate=True)))

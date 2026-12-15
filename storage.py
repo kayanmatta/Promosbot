@@ -11,6 +11,8 @@ import json
 import math
 import sqlite3
 import statistics
+from dataclasses import asdict
+from commercial import Coupon
 from datetime import datetime, timedelta, timezone
 from itertools import islice
 from pathlib import Path
@@ -47,6 +49,8 @@ def _serialize_product(product: Product) -> str:
             "source_category_id": product.source_category_id,
             "category_key": product.category_key,
             "identity": identity.attributes(product.identity),
+            "promotion": asdict(product.promotion) if product.promotion else None,
+            "seller": product.seller,
             "coupon": product.coupon,
             "coupon_note": product.coupon_note,
             "price_context": product.price_context,
@@ -81,6 +85,8 @@ def _deserialize_product(raw: str) -> Product | None:
             source_category_id=data.get("source_category_id"),
             category_key=data.get("category_key"),
             identity=identity.attributes(data.get("identity")),
+            promotion=Coupon(**data["promotion"]) if data.get("promotion") is not None else None,
+            seller=data.get("seller"),
             coupon=data.get("coupon"),
             coupon_note=data.get("coupon_note"),
             price_context=data.get("price_context"),

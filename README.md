@@ -70,6 +70,10 @@ As fases de preparação e confiabilidade estão tecnicamente concluídas. A Fas
 
 Os [benchmarks SQLite](docs/BENCHMARKS.md) usam banco temporário e dados fictícios. Execute `python benchmark_sqlite.py 1000 batch` para reproduzir a menor carga.
 
+## Condições comerciais
+
+O JSON próprio autorizado aceita `seller` e `promotion` conforme [Coupon](commercial.py). Informe código, fonte, origem e um único desconto fixo ou percentual. Horários ISO 8601 exigem fuso. Só registre `verified_at` com evidência de verificação e `applies_to_advertised=true` quando o desconto ainda incidir sobre o preço anunciado. Texto promocional não comprova validade.
+
 ## Identidade local
 
 O JSON próprio pode fornecer `identity` com campos de [identity.py](identity.py). Envie EAN ou GTIN como texto, preservando zeros iniciais. Atributos ausentes são permitidos. A coleta não pressupõe campos novos das lojas.
