@@ -209,3 +209,5 @@ Leitura local em fluxo, limites próprios e resultados parciais implementados. O
 | Brinquedo Fidget | Teclado | Distinguir brinquedo de periférico e abster-se quando ambíguo |
 
 Os quatro casos são pendências semânticas. A validação de leitura de arquivos não corrige essas classificações.
+### K.10.11.2.1 — Configuração Shopee
+O coletor anterior lê uma URL inteira em memória e compartilha um único marcador de versão. A lista opcional SHOPEE_FEEDS define catálogos, partes, prioridade e frequência. As URLs dependem de autorização e renovação pelo operador.

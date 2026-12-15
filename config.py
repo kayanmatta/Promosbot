@@ -8,6 +8,7 @@ from typing import Mapping
 
 from affiliate import validate_templates
 from limits import Limits
+from shopee_sources import Sources
 from availability import freshness
 from find_collections import policy as finds_policy
 from ranking import thresholds, weights
@@ -186,6 +187,11 @@ class Settings:
     collection: Policy = field(default_factory=Policy)
     downloads: Limits = field(default_factory=Limits)
     telegram_test_chat_id: str = ""
+    shopee_sources: Sources = field(default_factory=Sources)
+
+    @property
+    def shopee_enabled(self):
+        return bool(self.shopee_sources.parts if self.shopee_sources.configured else self.shopee_feed_url)
 
     @classmethod
     def from_env(
@@ -239,6 +245,7 @@ class Settings:
             shopee_find_subcategories=_list(env, "SHOPEE_FIND_SUBCATEGORIES", []),
             shopee_find_queries=_list(env, "SHOPEE_FIND_QUERIES", []),
             shopee_find_exclude=_list(env, "SHOPEE_FIND_EXCLUDE", []),
+            shopee_sources=Sources.parse(env),
             shopee_feed_url=_str(env, "SHOPEE_FEED_URL"),
             shopee_min_rating=_float(env, "SHOPEE_MIN_RATING", 4.5),
             shopee_refresh_minutes=max(_int(env, "SHOPEE_REFRESH_MINUTES", 1440), 60),
@@ -320,7 +327,8 @@ class Settings:
     def secrets(self) -> list[str]:
         values = (self.telegram_bot_token, self.whatsapp_api_key, self.ml_access_token,
                   self.ml_client_secret, self.ml_refresh_token, self.whatsapp_api_url,
-                  self.shopee_feed_url, *self.awin_feeds.values(), *self.generic_api_urls.values(),
+                  self.shopee_feed_url, *(p.url for p in self.shopee_sources.parts),
+                  *self.awin_feeds.values(), *self.generic_api_urls.values(),
                   *self.affiliate_templates.values())
         return [s for s in values if s]
 
