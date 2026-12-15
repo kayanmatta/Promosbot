@@ -59,3 +59,35 @@ class ModeTests(unittest.TestCase):
     def test_cooldown(self):
         self.db.mark_sent(offer(1), "telegram", NOW)
         self.assertEqual(self.cycle("intelligent", [offer(1)]).posted, 0)
+
+    def opportunity(self, stock=True, days=10, **kwargs):
+        from commercial import Availability
+        p = replace(offer(9, 60, 65), identity={"gtin":"4006381333931"},
+                    availability=Availability("available", "fixture") if stock else None)
+        self.db.record_prices(replace(p, price=100, fetched_at=NOW-timedelta(days=i+1))
+                              for i in range(days))
+        return replace(p, **kwargs)
+
+    def test_low_advertised(self):
+        p = self.opportunity()
+        self.assertEqual(self.cycle("legacy", [p]).posted, 0)
+        shadow = self.cycle("shadow", [p])
+        self.assertEqual((shadow.posted, shadow.backlog, shadow.ranking["count"]), (0, 0, 1))
+        self.assertEqual(self.cycle("intelligent", [p]).posted, 1)
+        self.assertEqual(self.cycle("intelligent", [p]).posted, 0)
+
+    def test_no_history(self):
+        self.assertEqual(self.cycle("intelligent", [self.opportunity(days=1)]).posted, 0)
+
+    def test_unknown_stock(self):
+        self.assertEqual(self.cycle("intelligent", [self.opportunity(stock=False)]).posted, 0)
+
+    def test_no_identity(self):
+        self.assertEqual(self.cycle("intelligent", [self.opportunity(identity={})]).posted, 0)
+
+    def test_inflated_excluded_from_exception(self):
+        p = self.opportunity(original_price=150)
+        self.assertEqual(self.cycle("intelligent", [p], min_discount_pct=70).posted, 0)
+
+    def test_without_reference(self):
+        self.assertEqual(self.cycle("intelligent", [self.opportunity(original_price=None)]).posted, 1)

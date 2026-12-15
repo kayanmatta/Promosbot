@@ -39,7 +39,7 @@ def score(p, history, cost, stock, settings, now, *, comparison=None, popularity
         reasons.append("apenas_anunciado")
         saving = min(20, p.discount_pct / 2)
 
-    commercial = {"available": 65, "limited": 65, "unknown": 25}.get(stock, 0)
+    commercial = {"available": 65, "limited": 65, "unknown": 0}.get(stock, 0)
     if cost.confirmed_total is not None:
         commercial += 35
     if cost.conditional or p.promotion and cost.status != "confirmed":
@@ -61,7 +61,7 @@ def score(p, history, cost, stock, settings, now, *, comparison=None, popularity
     for (key, value), weight in zip(dims.items(), weights(settings.ranking_weights)):
         if value is None:
             reasons.append("ausente_" + key)
-        total += weight * (20 if value is None else bound(value)) / 100
+        total += weight * (0 if value is None else bound(value)) / 100
     return Score(round(bound(total), 4), dims, tuple(reasons))
 
 

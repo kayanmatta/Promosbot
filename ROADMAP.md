@@ -134,3 +134,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] J.5 Integração opcional, simulação e validação local com 403 testes. Schema 8 mantido.
 
 Implementação planejada dos blocos F a J concluída tecnicamente. Permanecem pendentes a auditoria independente da Fase 2, validação comercial das heurísticas e integrações, e operação em produção. Extensões dependentes de fontes autorizadas seguem no backlog.
+
+## Bloco K — Auditoria corretiva
+
+- [x] K.1 Via histórica conservadora em intelligent e projeção em shadow.

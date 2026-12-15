@@ -341,7 +341,7 @@ def pending_candidates(
     return _eligible(latest_observations(products, backlog, now), store, channel_names, settings, now)
 
 
-def _filtered(best, settings, now, theme=None, matches=None):
+def _filtered(best, settings, now, theme=None, matches=None, explore=False):
     for product in best.values():
         if not valid_product(product) or product.recheck_after:
             continue
@@ -353,7 +353,7 @@ def _filtered(best, settings, now, theme=None, matches=None):
             match = identify(product, theme, settings, now) if theme else None
             if match:
                 matches[product.dedupe_key] = match
-            elif product.discount_pct < settings.min_discount_pct:
+            elif not explore and product.discount_pct < settings.min_discount_pct:
                 continue
             if settings.exclude_words and excluded_word(product.title, settings.exclude_words):
                 continue
@@ -372,15 +372,13 @@ def _filtered(best, settings, now, theme=None, matches=None):
         yield rank, product
 
 
-def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=None):
+def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=None, opportunities=None):
     candidates = []
     matches = {}
-    filtered = _filtered(best, settings, now, theme, matches)
+    filtered = _filtered(best, settings, now, theme, matches, opportunities is not None)
     for rank, product, needed, median in store.selection_batches(filtered, channel_names, settings, now):
         if finds is not None and product.dedupe_key in matches:
             finds.append((replace(product, price_context=None), needed, matches.pop(product.dedupe_key)))
-        if product.discount_pct < settings.min_discount_pct:
-            continue
         ctx: str | None = None
         if settings.price_history_filter:
             if median is not None and median > 0:
@@ -389,6 +387,10 @@ def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=No
                 drop_vs_median = (1 - product.price / median) * 100
                 if round(drop_vs_median) >= 1:
                     ctx = f"{drop_vs_median:.0f}% abaixo da mediana de {settings.price_history_window_days} dias"
+        if product.discount_pct < settings.min_discount_pct:
+            if opportunities is not None:
+                opportunities.append((replace(product, price_context=ctx), needed))
+            continue
         candidates.append((rank, replace(product, price_context=ctx), needed))
     candidates.sort(key=lambda item: item[0], reverse=True)
     return [(product, needed) for _, product, needed in candidates]
@@ -462,8 +464,9 @@ def run_cycle(
     rule = (find_collections.policy(settings.finds_collection)
             if settings.finds_mode != "disabled" else None)
     thematic = [] if rule else None
+    extra = [] if settings.ranking_mode != 'legacy' else None
     candidates = _eligible(latest, store, list(by_name), settings, now,
-                           theme=rule.theme if rule else None, finds=thematic)
+                           theme=rule.theme if rule else None, finds=thematic, opportunities=extra)
     report.candidates = len(candidates)
 
     store.record_prices(p for p in products if valid_product(p) and not p.cached
@@ -484,6 +487,22 @@ def run_cycle(
             logger.warning("Sem link de afiliado para %s: oferta ignorada", product.source)
             continue
         ready.append((product, needed, link))
+
+    projected = []
+    if extra:
+        for p, names in selection.historical_opportunities(store.conn, extra, settings, now):
+            try:
+                link = builder.build(p)
+                failed = p.source in failed_sources and p.dedupe_key not in fresh
+                if review(p, settings, link, now, failed=failed).allowed:
+                    projected.append((p, names, link))
+            except ITEM_ERRORS:
+                continue
+        if settings.ranking_mode == "intelligent":
+            ready.extend(projected)
+            candidates.extend((p, names) for p, names, _ in projected)
+            report.candidates += len(projected)
+            projected = []
 
     featured = []
     finds_only = set()
@@ -522,7 +541,9 @@ def run_cycle(
         failed_keys = {p.dedupe_key for p, _, _ in promotions if p.source in failed_sources and p.dedupe_key not in fresh}
         report.ranking.update(mode=settings.ranking_mode, filtered=len(latest) - len(ready))
         try:
-            ordered = selection.ordered(store.conn, promotions, settings, now, report.ranking, consumed, failed_keys)
+            shadow_extra = [entry for entry in projected if entry[0].dedupe_key not in selected_keys]
+            ordered = selection.ordered(store.conn, promotions, settings, now, report.ranking,
+                                        consumed, failed_keys, shadow_extra)
         except ITEM_ERRORS as exc:
             logger.warning("Ranking indisponível erro=%s", type(exc).__name__)
             report.ranking["error"] = True

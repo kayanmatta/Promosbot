@@ -114,8 +114,8 @@ def evaluate(conn, ready, settings, now, metrics, failed=()):
     return rows
 
 
-def ordered(conn, ready, settings, now, metrics, consumed, failed):
-    rows = evaluate(conn, ready, settings, now, metrics, failed)
+def ordered(conn, ready, settings, now, metrics, consumed, failed, extra=()):
+    rows = evaluate(conn, ready + list(extra) if extra else ready, settings, now, metrics, failed)
     by_key = {entry[0].dedupe_key: entry for entry in ready}
     reasons = metrics["reasons"]
     if settings.ranking_mode == "shadow":
@@ -136,3 +136,19 @@ def ordered(conn, ready, settings, now, metrics, consumed, failed):
             reasons["priorizada"] += 1
             yield by_key[row.product.dedupe_key]
     return stream()
+
+
+def historical_opportunities(conn, pending, settings, now):
+    """Porta adicional conservadora para desconto anunciado abaixo do mínimo."""
+    from discount_quality import assess
+
+    groups = defaultdict(list)
+    names = {p.dedupe_key: channels for p, channels in pending}
+    for p, canonical, level, _ in associations(conn, [p for p, _ in pending], now):
+        if (canonical and level == "alta" and not p.refresh_failed
+                and p.fetched_at <= now and availability(p, settings, now) in ("available", "limited")):
+            groups[canonical].append((p,))
+    for group, hist in histories(conn, groups):
+        for (p,) in group:
+            if assess(p, hist).status == "evidencia_favoravel":
+                yield p, names[p.dedupe_key]
