@@ -21,6 +21,7 @@ from functools import wraps
 from commercial import Availability, attach
 from discovery import Planner
 from identity import attributes
+from shopee_evidence import enrich
 from collection_budget import Budget, Exhausted, Policy, active
 from typing import Any, Callable
 
@@ -589,6 +590,7 @@ def _shopee_product(
     affiliate = row.get("product_short_link", "").strip() or None
     category = row.get("global_category1", "").strip()
     item_id = row.get("itemid", "").strip()
+    evidence = enrich(row)
     return Product(
         source="shopee",
         external_id=item_id or page,
@@ -600,7 +602,8 @@ def _shopee_product(
         affiliate_url=affiliate,
         rating=rating,
         category=category or None,
-        source_category_id=_category(row.get("global_category1_id")),
+        source_category_id=evidence["explicit"].get("category_id", {}).get("value"),
+        enrichment=evidence,
     )
 
 

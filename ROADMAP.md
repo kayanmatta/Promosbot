@@ -172,3 +172,6 @@ A partir de M, entregar cada funcionalidade com banco, API, interface, seguranç
 - K.9.6 • Diagnóstico sanitizado da Shopee por categoria e código HTTP, com orientações no README. Falhas simuladas e proteções de rede verificadas localmente. A causa da falha real ainda depende da próxima execução do proprietário.
 - K.9.7 • O proprietário confirmou a coleta real da Shopee, seleção e entrega no privado. O laboratório agora verifica o destino e as permissões antes de publicar em grupos, supergrupos e canais explicitamente configurados. Testes coletivos simulados. Envio coletivo real e atribuição de comissão continuam pendentes.
 - K.9.8 • Cabeçalho de formulário explícito nas consultas Telegram e no envio de texto. Diagnóstico por método e permissão, sem dados brutos. Canal administrador com texto e foto validado em simulação. O proprietário confirmou sendMessage direto. A causa da suspensão anterior e a entrega pelo laboratório no canal ainda precisam de confirmação real.
+### K.10.2 — Diagnóstico e enriquecimento Shopee
+
+Diagnóstico agregado e evidências locais implementados com fixtures. Confirmar o formato real de global_item_attributes e a disponibilidade de contagens e variantes antes de ampliar mapeamentos ou usar esses sinais na seleção.

@@ -771,7 +771,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--telegram-test", action="store_true", help="laboratório Shopee e Telegram com destino confirmado")
     parser.add_argument("--strategy", choices=("promocoes", "achadinhos", "hibrido"))
     parser.add_argument("--categories", help="IDs de categorias separados por vírgula")
+    parser.add_argument("--shopee-diagnose", action="store_true", help="perfil sanitizado do CSV Shopee")
     args = parser.parse_args(argv)
+    if args.shopee_diagnose:
+        if any(v is not False and v is not None for k, v in vars(args).items() if k != "shopee_diagnose"):
+            parser.error("--shopee-diagnose exige execução isolada")
+        from shopee_diagnostic import run
+        return run()
     if args.telegram_test:
         if args.demo or args.once or args.dry_run or args.collect_only or args.verbose:
             parser.error("--telegram-test exige execução isolada")

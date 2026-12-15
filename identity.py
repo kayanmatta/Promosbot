@@ -30,8 +30,12 @@ def attributes(data):
 
 
 def normalized(product):
-    result = {"category": product.category_key}
-    raw = attributes(product.identity)
+    return {"category": product.category_key, **normalize_fields(product.identity)}
+
+
+def normalize_fields(data):
+    result = {}
+    raw = attributes(data)
     for key, value in raw.items():
         if key in ("ean", "gtin"):
             code = gtin(value)

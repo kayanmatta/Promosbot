@@ -405,3 +405,8 @@ Os pesos representam preço, relevância, diferenciação, evidências, conteúd
 ### Próximas entregas
 
 A [landing KW Promos](landing/README.md) está implementada localmente. Na raiz, execute `python -m http.server 8000 --bind 127.0.0.1 --directory landing` e abra http://127.0.0.1:8000/. Os convites aguardam autorização. O [roadmap](ROADMAP.md) prevê [integrações comerciais](AFFILIATES.md) em L. A fundação web privada começa em M. Confira os [controles atuais e propostos](SECURITY.md).
+## Diagnóstico Shopee (K.10.2)
+
+Execute `python main.py --shopee-diagnose` isoladamente com SHOPEE_FEED_URL configurada. O comando baixa apenas o feed, sem abrir banco ou canais. Analisa as primeiras COLLECT_PRODUCTS linhas não vazias (500 por padrão) antes dos filtros. Uma amostra ordenada pode não representar o catálogo. Linhas desalinhadas entram no denominador, sem contribuir para campos válidos.
+
+O relatório mostra cabeçalhos normalizados reconhecidos, posição, tipos observados, preenchimento, validade sintática e ambiguidades. Colunas desconhecidas recebem campo_N. Texto genérico precisa ser imprimível, preços positivos e finitos, notas de 0 a 5, contagens inteiras não negativas, links conforme política local. Em global_item_attributes, JSON válido em objeto ou lista pode ter estrutura sem mapeamento. O relatório só mostra formas e nomes canônicos reconhecidos. Compartilhe apenas os agregados, sem o CSV ou URL. Nenhuma contagem confirma autenticidade ou atribuição.
