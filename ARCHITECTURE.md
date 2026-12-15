@@ -107,6 +107,8 @@ Um produto canônico tem UUID local. Um anúncio identifica fonte, ID externo (o
 
 Com o publicador parado, faça backup usando a versão anterior e valide a restauração separadamente. A abertura pelo novo código migra em transação imediata. A versão 6 adiciona produtos e anúncios sem converter retrospectivamente preços ou entregas. Para voltar, use código e backup compatíveis, conciliando entregas posteriores antes de religar. O administrador de backup exige versão exata.
 
+A versão 7 indexa a evidência mais forte em `match_keys`. GTIN ou marca com MPN têm confiança alta. Marca e modelo exigem categoria suportada, condição, quantidade, tipo e campos de `matching.ESSENTIAL`, com confiança moderada. Exige-se igualdade dos demais atributos normalizados, inclusive ausências. Marcadores do título vetam variantes incompatíveis. Código inválido, mais de 32 candidatos, empate ou divergência deixam o anúncio separado. O campo `decision` guarda regra, confiança e motivos para revisão futura. Não há fusão retroativa de IDs existentes.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.

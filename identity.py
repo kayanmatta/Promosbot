@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 from utils import normalize
+import matching
 
 FIELDS = ("gtin", "ean", "brand", "model", "mpn", "capacity", "color", "size",
           "voltage", "pack", "condition", "kind", "ram", "interface", "power", "material")
@@ -65,6 +66,9 @@ def schema(conn):
 
 def key(product):
     profile = normalized(product)
+    markers = matching.guards(product.title)
+    if markers:
+        profile["title_guards"] = markers
     encoded = json.dumps(profile, sort_keys=True)
     fingerprint = hashlib.sha256(encoded.encode()).hexdigest()
     return (product.source, product.external_id or product.url, fingerprint), encoded
@@ -76,11 +80,15 @@ def resolve(conn, product):
         WHERE source=? AND external_id=? AND fingerprint=?""", lookup).fetchone()
     if row:
         return Listing(*row)
-    canonical = uuid4().hex
-    conn.execute("INSERT INTO canonical_products VALUES (?,?)", (canonical, encoded))
+    profile = json.loads(encoded)
+    canonical, decision = matching.choose(conn, profile)
+    if canonical is None:
+        canonical = uuid4().hex
+        conn.execute("INSERT INTO canonical_products VALUES (?,?)", (canonical, encoded))
+        matching.index_product(conn, canonical, profile)
     original = json.dumps(dict(attributes=attributes(product.identity),
                                category=product.category, category_id=product.source_category_id))
     cursor = conn.execute("""INSERT INTO listings
         (source,external_id,fingerprint,canonical_id,original,title,decision)
-        VALUES (?,?,?,?,?,?,?)""", (*lookup, canonical, original, product.title, "{}"))
+        VALUES (?,?,?,?,?,?,?)""", (*lookup, canonical, original, product.title, json.dumps(decision)))
     return Listing(cursor.lastrowid, canonical)

@@ -71,7 +71,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [ ] Evoluir o histórico por anúncio, definir retenção histórica e distinguir observações de cache de novas medições.
 
 - [ ] Estender descoberta a canais autorizados com proveniência e revalidação.
-- [ ] Identificar produtos equivalentes entre anúncios e lojas.
+- [x] G.2 — Associar anúncios por evidências estruturadas compatíveis. Ampliar cobertura depende de dados das fontes.
 - [ ] Consolidar o histórico de preços por produto.
 - [ ] Calcular os menores preços históricos.
 - [ ] Ampliar a detecção de descontos enganosos.

@@ -4,7 +4,7 @@
 
 **Da descoberta de ofertas à publicação no Telegram e no WhatsApp**
 
-`Python 3.10+` · `SQLite · esquema 6` · `Node.js para Baileys` · `265 testes locais aprovados`
+`Python 3.10+` · `SQLite · esquema 7` · `Node.js para Baileys` · `265 testes locais aprovados`
 
 [Início rápido](#início-rápido) · [Fontes](#fontes) · [Telegram](#telegram) · [WhatsApp](#whatsapp) · [Testes](#testes) · [Roadmap](ROADMAP.md)
 
@@ -71,6 +71,8 @@ As fases de preparação e confiabilidade estão tecnicamente concluídas. A Fas
 ## Identidade local
 
 O JSON próprio pode fornecer `identity` com campos de [identity.py](identity.py). Envie EAN ou GTIN como texto, preservando zeros iniciais. Atributos ausentes são permitidos. A coleta não pressupõe campos novos das lojas.
+
+A equivalência exige evidência estruturada compatível. Confira o motivo no campo `listings.decision`. A associação é analítica e mantém as entregas independentes por anúncio.
 
 ## Descoberta por ciclo
 
@@ -268,6 +270,7 @@ A suíte usa bancos temporários ou em memória e serviços simulados. A [valida
 - A pasta `whatsapp-test/auth-promo/` é a credencial do número. **Não compartilhe, não coloque em zip, não versione.**
 - Se algum segredo vazar (token do bot, chave, sessão do WhatsApp), revogue: token no @BotFather, chave no painel, e em WhatsApp > Aparelhos conectados desconecte o aparelho e repareie.
 - O pre-commit opcional ajuda a detectar segredos. Revise os arquivos antes de cada commit.
+
 
 ## Solução de problemas
 

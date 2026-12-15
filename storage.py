@@ -18,7 +18,9 @@ from models import Product
 
 import identity
 
-SCHEMA_VERSION = 6
+import matching
+
+SCHEMA_VERSION = 7
 PRICE_HEARTBEAT_HOURS = 24
 
 
@@ -186,6 +188,7 @@ class SeenStore:
         )""")
 
         identity.schema(self.conn)
+        matching.schema(self.conn, version)
 
     def resolve_listing(self, product):
         with self.conn:
