@@ -472,3 +472,8 @@ A seleção proposta em --admission-preview ativa a diversidade compartilhada en
 Compare os funis do CSV com as decisões por estratégia após os filtros obrigatórios. Uma oferta pode aparecer nos dois funis. Cada motivo conta uma evidência e os totais de motivos podem superar os de produtos. A prévia mostra até três exemplos de REVIEW por estratégia. A projeção anterior à diversidade usa os limites de lote e categoria. O resultado posterior inclui a revalidação e a formatação. Confira fontes, categorias e famílias. Uma proposta vazia é válida.
 
 Um código como T90, A6s ou ULT-667 é um identificador textual. Um único código precedido de modelo ou model é uma inferência. O campo estruturado model representa declaração explícita da fonte, sujeita a confirmação independente. Nenhuma pista do título aumenta a nota ou altera a identidade. A prévia distingue média sem volume de nota com contagem conhecida.
+## K.10.8.1 — Leitura e avaliação
+
+SHOPEE_SCAN_ROWS limita a leitura a 50.000 linhas por padrão (1 a 100.000). Acima do teto, o lote falha em vez de publicar a partir de um recorte arbitrário. Permanecem os limites de download, expansão e tempo. COLLECT_PRODUCTS limita candidatos retidos (500 por padrão). MAX_POSTS_PER_CYCLE ou --limit limita o lote final. Nenhum limite é meta.
+
+Na proposta ativa, nota média isolada não pontua. Qualidade documental mede clareza das informações aplicáveis à família. A qualidade aparente resume apenas sinais de avaliações com contagem. Qualidade física comprovada continua desconhecida. Relevância e tema são aproximações de desejabilidade a revisar pelos sócios. A confiança descreve a evidência disponível e a oportunidade financeira depende da estratégia e do histórico. Ausência de evidência não comprova defeito.

@@ -51,6 +51,8 @@ def _normalize_item(source: str, index: int):
     """Restrito à conversão de uma linha, sem operações de rede ou banco."""
     try:
         yield
+    except CollectorError:
+        raise
     except (ValueError, TypeError, AttributeError, LookupError, ArithmeticError, RuntimeError) as exc:
         logger.warning("Normalização fonte=%s item=%d erro=%s", source, index, type(exc).__name__)
 
@@ -673,71 +675,93 @@ class ShopeeFeedCollector:
     def _read(self, raw: bytes, stats: dict[str, int]) -> list[Product]:
         content = feed_content(raw)
         self.digest = sha256(content).hexdigest()
-        text = content.decode("utf-8-sig")
-        reader = csv.DictReader(io.StringIO(text), strict=True)
-        if not {"title", "price", "product_link"} <= {_norm_key(k) for k in reader.fieldnames or []}:
-            raise _ShopeeFormat("header")
-        products = {}
-        deferred = {}
-        drops: Counter = Counter()
-        total = 0
+        from heapq import nsmallest
+        from product_quality import evaluate
+
+        limit = self.routes.settings.shopee_scan_rows if self.routes else 50000
+        drops = Counter()
         if self.routes:
             for funnel in self.routes.funnel.values():
                 funnel.clear()
-        for number, row in enumerate(reader, 1):
-            if self.budget.clock() >= self.budget.end:
-                raise CollectorError("Prazo do feed", reason="csv_timeout")
-            with _normalize_item(self.source, number):
-                total += 1
-                _bump(stats, "lidas")
-                normalized = {_norm_key(k): (v or "") for k, v in row.items() if k}
-                routes = []
-                reason = _shopee_rejection(normalized, [] if self.routes else self.queries, self.min_rating,
-                                           None if self.routes else self.categories,
-                                           None if self.routes else self.exclude)
-                if not _brl(normalized):
-                    reason = "moeda diferente de BRL"
-                common = reason
-                if self.routes:
-                    routes, reason = self.routes.classify(normalized, common, self.queries)
-                if reason is not None:
-                    key = (normalized.get("itemid") or normalized.get("product_link") or "").strip()
-                    deferred.pop(key, None)
-                    veto = common if self.routes else not reason.startswith(("fora", "categoria", "palavra"))
-                    if veto or key in products:
-                        _reject(self, key)
-                    drops[reason] += 1
-                    _bump(stats, reason)
-                    if reason == "palavra de SHOPEE_EXCLUDE" and self.exclude:
-                        word = excluded_word(normalized.get("title", "").strip(), self.exclude)
-                        if word is not None:
-                            _bump(stats, f"excluido:{word}")
+
+        def rows():
+            with io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig", newline="") as stream:
+                reader = csv.DictReader(stream, strict=True)
+                header = [_norm_key(k) for k in reader.fieldnames or []]
+                if (not {"title", "price", "product_link"} <= set(header)
+                        or len(header) != len(set(header)) or len(header) > 256):
+                    raise _ShopeeFormat("header")
+                for number, row in enumerate(reader, 1):
+                    if number > limit:
+                        raise CollectorError("Limite CSV", reason="scan_limit")
+                    self.budget.check()
+                    data = {_norm_key(k): v or "" for k, v in row.items() if k}
+                    key = data.get("itemid", "").strip() or data.get("product_link", "").strip()
+                    yield number, data, key
+
+        # Última linha por anúncio, sem reter o CSV inteiro como objetos Python.
+        last = {}
+        self.rows_read = 0
+        for number, _, key in rows():
+            self.rows_read = number
+            if key:
+                last[sha256(key.encode()).digest()] = number
+        if not self.rows_read:
+            raise _ShopeeFormat("rows")
+        stats["lidas"] = self.rows_read
+
+        def candidates():
+            for number, data, key in rows():
+                if key and last[sha256(key.encode()).digest()] != number:
+                    drops["duplicado anterior"] += 1
                     continue
-                product = _shopee_product(normalized, [], self.min_rating)
-                if product:
+                with _normalize_item(self.source, number):
+                    reason = _shopee_rejection(data, [] if self.routes else self.queries, self.min_rating,
+                                               None if self.routes else self.categories,
+                                               None if self.routes else self.exclude)
+                    if not _brl(data):
+                        reason = "moeda diferente de BRL"
+                    common = reason
+                    if self.routes:
+                        routes, reason = self.routes.classify(data, common, self.queries)
+                    if reason is not None:
+                        veto = common if self.routes else not reason.startswith(("fora", "categoria", "palavra"))
+                        if key and veto:
+                            if len(self.rejections) >= 10000 or len(key) > 8192:
+                                raise CollectorError("Limite de vetos", reason="scan_limit")
+                            self.rejections[key] = Product(self.source, key, "", "", 0)
+                        drops[reason] += 1
+                        _bump(stats, reason)
+                        if reason == "palavra de SHOPEE_EXCLUDE" and self.exclude:
+                            word = excluded_word(data.get("title", "").strip(), self.exclude)
+                            if word:
+                                _bump(stats, f"excluido:{word}")
+                        continue
+                    product = _shopee_product(data, [], self.min_rating)
+                    if not product:
+                        continue
+                    rank = (number,)
                     if self.routes:
                         product.enrichment["routes"] = routes
-                        deferred.pop(product.external_id, None)
-                        if self.routes.shadow and routes == ["achadinhos"]:
-                            products.pop(product.external_id, None)
-                            if len(deferred) < self.budget.policy.products:
-                                deferred[product.external_id] = product
-                            continue
-                    if not self.budget.accept(product.external_id):
-                        break
-                    products[product.external_id] = product
-                    _bump(stats, "aceitos")
-        for key, product in deferred.items():
-            if len(self.budget.keys) >= self.budget.policy.products:
-                break
-            if self.budget.accept(key):
-                products[key] = product
-                _bump(stats, "aceitos")
+                        quality = evaluate(product, self.routes.settings)
+                        rank = (self.routes.shadow and routes == ["achadinhos"],
+                                not product.is_valid() or bool(quality.conflicts),
+                                -quality.score, -quality.relevance, product.dedupe_key)
+                    _bump(stats, "candidatos")
+                    yield rank, product
+
+        capacity = max(0, self.budget.policy.products - len(self.budget.keys))
+        selected = nsmallest(max(1, capacity), candidates(), key=lambda entry: entry[0])[:capacity]
+        self.budget.check()
+        products = [p for _, p in selected if self.budget.accept(p.external_id)]
+        if products and self.routes:
+            stamp = min(p.fetched_at for p in products)
+            products = [replace(p, fetched_at=stamp) for p in products]
+        stats["aceitos"] = len(products)
+        stats["fora_do_corte"] = stats.get("candidatos", 0) - len(products)
+        self.budget.truncated |= bool(stats["fora_do_corte"])
         self.drops = drops
-        if not total:
-            raise _ShopeeFormat("rows")
-        self.rows_read = total
-        return list(products.values())
+        return products
 
     @bounded
     def collect(self) -> list[Product]:

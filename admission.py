@@ -45,6 +45,10 @@ def decide(p, grade, trust, history, settings, *, match=None):
         reasons.append(analysis.status)
     if "cupom" in trust.negative or "cupom" in trust.unknown:
         reasons.append("cupom_condicional")
+    essential = product_quality.SPEC.get(quality.context[-2], ())
+    if quality.context[-2] not in product_quality.SIMPLE and any(
+            k in quality.unknown and "inferred_" + k not in quality.positive for k in essential):
+        reasons.append("especificação_essencial_ausente")
     if "rating" in quality.negative:
         reasons.append("nota_baixa")
     if match and not (match.terms and "title" in quality.positive and

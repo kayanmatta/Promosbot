@@ -188,6 +188,8 @@ Confiança revisada para repetição válida e diagnósticos históricos na pré
 ### K.10.6
 Política de admissão experimental e comparação sem publicação implementadas. Calibração, validação humana e interpretação dos atributos opacos permanecem pendentes. Nenhuma ativação automática.
 ### K.10.7
-Descoberta Shopee em dois funis implementada. Medir a cobertura por perfil no feed real e acompanhar o efeito da ordem do CSV sob o orçamento compartilhado.
+Descoberta Shopee em dois funis implementada. Medir a cobertura por perfil no feed real após o ajuste de leitura.
 ### K.10.8
 Diversidade comercial em lote e diagnóstico da prévia implementados. Validar manualmente as preferências de repetição, a cobertura dos temas e a precisão das pistas de modelo antes de alterar padrões operacionais.
+### K.10.8.1
+Separados leitura, corte documental e publicação. Corrigidos diagnósticos temáticos, reconhecimento de hífens e apresentação de avaliações. Confirmar a cobertura após novo teste do proprietário.

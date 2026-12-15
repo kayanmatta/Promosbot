@@ -126,6 +126,7 @@ class Settings:
     awin_feeds: dict[str, str] = field(default_factory=dict)  # fonte -> URL do feed da Awin
     awin_refresh_minutes: int = 60
     kabum_unofficial: bool = False  # API interna da KaBuM: não oficial, desligada por padrão
+    shopee_scan_rows: int = 50000
     shopee_subcategories: list[str] = field(default_factory=list)
     shopee_promo_exclude: list[str] = field(default_factory=list)
     shopee_find_categories: list[str] = field(default_factory=list)
@@ -231,6 +232,7 @@ class Settings:
             awin_feeds=awin,
             awin_refresh_minutes=max(_int(env, "AWIN_REFRESH_MINUTES", 60), 1),
             kabum_unofficial=_bool(env, "KABUM_UNOFFICIAL_API", False),
+            shopee_scan_rows=_delivery_limit(env, "SHOPEE_SCAN_ROWS", 50000),
             shopee_subcategories=_list(env, "SHOPEE_SUBCATEGORIES", []),
             shopee_promo_exclude=_list(env, "SHOPEE_PROMO_EXCLUDE", []),
             shopee_find_categories=_list(env, "SHOPEE_FIND_CATEGORIES", []),
@@ -412,6 +414,8 @@ class Settings:
         for key in ('shopee_subcategories', 'shopee_promo_exclude', 'shopee_find_categories', 'shopee_find_subcategories', 'shopee_find_queries', 'shopee_find_exclude'):
             if len(getattr(self, key)) > 100 or any(len(term) > 100 for term in getattr(self, key)):
                 errors.append(key.upper() + ' excede limites')
+        if not 1 <= self.shopee_scan_rows <= 100000:
+            errors.append("SHOPEE_SCAN_ROWS fora do intervalo 1 a 100000")
         if not 0 <= self.shopee_min_rating <= 5:
             errors.append("SHOPEE_MIN_RATING deve estar entre 0 e 5")
         if not 1 <= self.delivery_max_attempts <= 100:

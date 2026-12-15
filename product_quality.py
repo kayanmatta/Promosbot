@@ -1,19 +1,21 @@
 """Qualidade documental local. Nenhuma inferência de autenticidade ou economia."""
 from dataclasses import dataclass
 import re
+import unicodedata
 
 import identity
 import matching
 from content_readiness import Metadata, assess_content
-from ranking import weights
+from ranking import rating_volume, weights
 from shopee_evidence import enrich
 
 
+SIMPLE = {"organizer", "shelf", "curtain", "rug", "cookware", "pet_bed", "scratcher"}
 SPEC = {
+    **{family: ("material", "size") for family in SIMPLE},
     "ssd": ("capacity", "interface"),
     "smartwatch": ("size", "interface"),
     "earphones": ("interface",), "headphones": ("interface",), "headset": ("interface",),
-    "organizer": ("size", "material"), "pet_bed": ("size", "material"),
     "drill": ("power", "voltage"), "blender": ("power", "voltage"),
     "fridge": ("capacity", "voltage"), "air_fryer": ("capacity", "voltage"),
 }
@@ -31,7 +33,8 @@ def identification(p):
         return "modelo expl\u00edcito da fonte", ()
     codes = []
     inferred = False
-    title = p.title[:512]
+    title = unicodedata.normalize("NFKC", p.title[:1024])
+    title = re.sub(r"(?<=[A-Za-z])\s*[-\u2010\u2011\u2012\u2013\u2014\u2212]\s*(?=\d)", "-", title)
     for hit in CODE.finditer(title):
         code = hit.group().upper()
         if code not in codes:
@@ -39,16 +42,15 @@ def identification(p):
         inferred |= bool(MODEL.search(title[:hit.start()]))
     if len(codes) == 1 and inferred:
         return "modelo inferido", tuple(codes)
+    codes.sort(key=lambda code: "-" not in code)
     return ("identificador textual" if codes else "modelo desconhecido"), tuple(codes[:3])
 
 
 def reviews(p):
     if p.rating is None:
         return "sem nota"
-    count = p.rating_count
-    if count is None:
-        count = p.enrichment.get("explicit", {}).get("rating_count", {}).get("value")
-    if type(count) is int and count > 0 and "rating_count" not in p.enrichment.get("ambiguous", ()):
+    count = rating_volume(p)
+    if count:
         return f"nota {p.rating:g} com {count} avalia\u00e7\u00f5es"
     return f"nota {p.rating:g} sem volume confirmado"
 
@@ -64,6 +66,8 @@ class Quality:
     unknown: tuple
     conflicts: tuple
     context: tuple
+    apparent: str
+    proven: bool | None = None
 
 
 def evaluate(p, settings):
@@ -99,6 +103,13 @@ def evaluate(p, settings):
                "image": content.url_valid, "brand": bool(profile.get("brand")) or None,
                "model": bool(profile.get("model") or profile.get("mpn")) or None,
                "family": family.family != "unknown" or None, "authenticity": None}
+    simple = family.family in SIMPLE
+    if simple:
+        # O tipo e a finalidade vêm do contexto fornecido pelo vendedor.
+        signals.pop("brand")
+        signals.pop("model")
+        signals["category"] = bool(p.category) or None
+        signals["subcategory"] = bool(sub) or None
     for key in required:
         signals[key] = bool(profile.get(key)) or None
     known = sum(bool(profile.get(k)) for k in required)
@@ -106,11 +117,10 @@ def evaluate(p, settings):
     variant = any(profile.get(k) for k in ("capacity", "size", "color", "voltage", "pack", "gtin"))
     signals["variant"] = variant or None
 
-    count = p.rating_count
-    if count is None:
-        count = facts.get("rating_count", {}).get("value")
+    count = rating_volume(p)
     valid = type(p.rating) in (int, float) and 0 <= p.rating <= 5
     sampled = type(count) is int and count > 0
+    signals["rating_average"] = valid or None
     signals["rating_count"] = sampled or None
     signals["rating"] = (p.rating >= 4 if sampled and valid else None)
     if p.rating is not None and not valid:
@@ -118,7 +128,8 @@ def evaluate(p, settings):
     if "rating_count" in conflicts:
         sampled = False
     dimensions = dict(
-        identification=50 * (bool(signals["brand"]) + bool(signals["model"])),
+        identification=50 * sum(bool(signals[k]) for k in (
+            ("category", "subcategory") if simple else ("brand", "model"))),
         specifications=(100 * known + 40 * len(hints)) / len(required),
         variant=100 if variant and "price_variant" not in conflicts else 0,
         content=40 * content.title + 35 * content.description + 25 * bool(content.url_valid),
@@ -134,4 +145,6 @@ def evaluate(p, settings):
     negative = [k for k, v in signals.items() if v is False]
     return Quality(round(total, 2), round(100 * (1 - len(unknown) / len(signals)), 2),
                    relevance, dimensions, tuple(positive), tuple(negative), tuple(unknown),
-                   tuple(sorted(conflicts)), context)
+                   tuple(sorted(conflicts)), context,
+                   "conflitante" if conflicts else "insuficiente" if not valid or not sampled
+                   else "indícios favoráveis" if p.rating >= 4 else "indícios negativos")

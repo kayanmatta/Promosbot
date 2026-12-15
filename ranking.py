@@ -25,6 +25,15 @@ class Score:
     reasons: tuple
 
 
+def rating_volume(p):
+    if "rating_count" in p.enrichment.get("ambiguous", ()):
+        return None
+    count = p.rating_count
+    if count is None:
+        count = p.enrichment.get("explicit", {}).get("rating_count", {}).get("value")
+    return count if type(count) is int and count > 0 else None
+
+
 def score(p, history, cost, stock, settings, now, *, comparison=None, popularity=None):
     quality = assess(p, history)
     reasons = [quality.status, stock, cost.status]
@@ -45,8 +54,9 @@ def score(p, history, cost, stock, settings, now, *, comparison=None, popularity
     if cost.conditional or p.promotion and cost.status != "confirmed":
         commercial = min(commercial, 35)
     signals = []
-    if p.rating is not None and 0 <= p.rating <= 5:
-        count = p.rating_count
+    count = rating_volume(p) if settings.admission_mode == "active" else p.rating_count
+    if (p.rating is not None and 0 <= p.rating <= 5
+            and (settings.admission_mode != "active" or count)):
         strength = min(1, math.log10(1 + count) / 2) if type(count) is int and count >= 0 else 0.25
         signals.append(20 + (20 * p.rating - 20) * strength)
     if popularity is not None:

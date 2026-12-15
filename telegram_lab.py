@@ -15,7 +15,7 @@ import find_collections
 import selection
 import admission
 import commercial_diversity
-from shopee_profile import label
+from shopee_profile import preview_title
 from shopee_discovery import Routes
 import product_quality
 from ranking import observation_kind
@@ -62,6 +62,7 @@ FEED_GUIDANCE = {
     "content": "Feed vazio ou resposta incompleta. Confira a geração e a integridade do arquivo no painel.",
     "budget": "Orçamento de coleta esgotado. Confira os limites de requisições e tempo por fonte.",
     "timeout": "Tempo esgotado no download. Verifique a conexão e DOWNLOAD_TIMEOUT_SECONDS antes de repetir.",
+    "scan_limit": "Limite de leitura ou de vetos atingido. Confira SHOPEE_SCAN_ROWS e divida o arquivo.",
     "csv_timeout": "Tempo esgotado ao processar o CSV. Confira o tamanho do feed e COLLECT_SECONDS.",
     "dns": "Falha de DNS. Confira o link oficial e a resolução de nomes da rede.",
     "tls": "Falha TLS. Confira o relógio do sistema e os certificados. Não desative a validação.",
@@ -107,9 +108,11 @@ def collect(settings, store, mode="promocoes"):
     source.routes = Routes(settings, mode)
     products = source.collect()
     print(f"Shopee • {source.rows_read} linhas lidas, {len(products)} produtos coletados")
+    print("Orçamentos • linhas", settings.shopee_scan_rows, "• candidatos", settings.collection.products,
+          "• fora do corte", source.last_stats.get("fora_do_corte", 0), "• lote", settings.max_posts_per_cycle)
     print(f"Leitura local {now().isoformat(timespec='seconds')} • atualização na origem desconhecida")
     if source.partial:
-        print("Leitura parcial pelos limites de coleta.")
+        print("Conjunto de candidatos limitado pelo orçamento de coleta.")
     for strategy, counters in source.routes.funnel.items():
         unique = sum(strategy in p.enrichment["routes"] for p in products)
         print(f"Funil CSV {strategy} • únicas {unique}", dict(counters))
@@ -160,6 +163,7 @@ def explain(store, offers, settings, checked, find_scores):
               f"• relevância {quality.relevance} • família {quality.context[-2]}")
         kind, codes = product_quality.identification(replace(p, title=redact(p.title, settings.secrets())))
         print(kind, *codes, "•", product_quality.reviews(p))
+        print("Qualidade aparente", quality.apparent, "• qualidade física não verificada")
         print("Sinais do anúncio", quality.positive, "• ausentes", quality.unknown,
               "• negativos", quality.negative, "• conflitos", quality.conflicts)
         print("Observação", observation_kind(p, settings, checked), "• fontes históricas", history.sources,
@@ -248,7 +252,7 @@ def select_batch(store, settings, checked, mode, rule, thematic, candidates, rea
             reasons.update((strategy, decision.status, reason) for reason in decision.reasons)
         if decision.status == "REVIEW" and examples[strategy] < 3:
             examples[strategy] += 1
-            title = label(redact(p.title, settings.secrets()), 64)
+            title = preview_title(redact(p.title, settings.secrets()), 64)
             kind, codes = product_quality.identification(replace(p, title=redact(p.title, settings.secrets())))
             print("REVIEW", strategy, title, "•", kind, *codes, "•", product_quality.reviews(p),
                   "• motivos", decision.reasons)
@@ -264,18 +268,18 @@ def select_batch(store, settings, checked, mode, rule, thematic, candidates, rea
         if "admission" in collection.metrics:
             print("Admissão temática", dict(collection.metrics["admission"]))
         print("Avaliação temática:", dict(collection.metrics["rejected"]))
-        promotion_keys = {p.dedupe_key for p, _, _ in ready}
+        promotion_keys = {p.dedupe_key for p, _, _ in ready} if mode != "achadinhos" else set()
         for product, _, _ in thematic:
             key = product.dedupe_key
             if key not in find_scores and key not in promotion_keys:
                 entry = entries.get(key)
                 if entry and settings.require_affiliate and not entry[2].tracked:
                     rejected[key] = "sem rastreamento obrigatório"
-                elif key not in rejected or rejected[key] == "abaixo do desconto mínimo":
-                    rejected[key] = "coleção, condições ou limite temático"
+                else:
+                    rejected[key] = "admissão, condições ou limite temático"
         if mode == "achadinhos":
             for product, _, _ in ready:
-                rejected[product.dedupe_key] = "fora da coleção temática"
+                rejected.setdefault(product.dedupe_key, "fora da coleção temática")
     keys = {p.dedupe_key for p, _, _ in featured}
     promotions = [] if mode == "achadinhos" else [
         entry for entry in ready if entry[0].dedupe_key not in keys]
@@ -289,7 +293,7 @@ def select_batch(store, settings, checked, mode, rule, thematic, candidates, rea
         print("Motivos por decisão", dict(reasons))
         retained = {p.dedupe_key for p, _, _ in promotions}
         for p, _, _ in ready:
-            if p.dedupe_key not in retained and p.dedupe_key not in keys:
+            if mode != "achadinhos" and p.dedupe_key not in retained and p.dedupe_key not in keys:
                 rejected[p.dedupe_key] = "fora da admissão"
     eligible = keys.union(p.dedupe_key for p, _, _ in promotions)
     excluded = Counter(rejected.get(k, "cooldown ou destino") for k in latest if k not in eligible)

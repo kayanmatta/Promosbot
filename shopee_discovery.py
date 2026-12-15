@@ -16,6 +16,7 @@ def matches_category(row, level, allowed):
 
 class Routes:
     def __init__(self, settings, mode, *, shadow=False):
+        self.settings = settings
         self.theme = policy(settings.finds_collection).theme
         self.shadow = shadow
         self.queries = settings.shopee_find_queries

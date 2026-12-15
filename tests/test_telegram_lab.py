@@ -406,6 +406,12 @@ class LabCommand(TelegramMocks):
                       "Antes da diversidade", "Depois da diversidade"):
             self.assertIn(label, self.output.getvalue())
 
+    def test_thematic_reasons(self):
+        self.fetch.return_value = self.csv.replace(b"SSD modular", b"Organizador modular")
+        self.assertEqual(self.execute(args=("--admission-preview", "--strategy", "achadinhos")), (0, 0))
+        self.assertIn("REVIEW achadinhos", self.output.getvalue())
+        self.assertNotIn("fora da descoberta de promo", self.output.getvalue())
+
     def test_bounded_review_examples(self):
         self.fetch.return_value = self.csv.replace(b"SSD modular", b"SSD T90 480GB")
         self.assertEqual(self.execute(args=("--admission-preview",)), (0, 0))

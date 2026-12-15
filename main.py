@@ -410,8 +410,6 @@ def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=No
             finds.append((replace(product, price_context=None), needed, matches.pop(product.dedupe_key)))
         routes = product.enrichment.get("routes")
         if routes is not None and "promocoes" not in routes:
-            if rejected is not None:
-                rejected[product.dedupe_key] = "fora da descoberta de promoções"
             continue
         ctx: str | None = None
         if settings.price_history_filter:

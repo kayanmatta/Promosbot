@@ -32,6 +32,15 @@ def safe_key(key):
     return key if set(parts) <= KEY_WORDS or field_name(key) else "?"
 
 
+def preview_title(text, limit=72):
+    # Aceitar decimais sem liberar URLs ou contatos.
+    text = " ".join(text.split())
+    check = re.sub(r"(?<=\d)\.(?=\d)", ",", text)
+    if PRIVATE.search(check) or re.search(r"\d(?:[,. -]*\d){6}", text):
+        return "(oculto)"
+    return " ".join(re.findall(r"[A-Za-z\u00c0-\u00ff0-9]+(?:[.\u2010\u2011\u2013-][A-Za-z\u00c0-\u00ff0-9]+)*", text))[:limit] or "(oculto)"
+
+
 def label(text, limit=60):
     if not text or PRIVATE.search(text) or not text.isprintable():
         return "(oculto)" if text else "(ausente)"

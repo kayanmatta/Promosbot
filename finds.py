@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from availability import availability, expires_at, lifetime, publishable
-from ranking import Score, bound, weights
+from ranking import Score, bound, rating_volume, weights
 from categories import LABELS
 from utils import normalize
 
@@ -95,8 +95,9 @@ def score_find(p, match, settings, now, *, content=None):
     if availability(p, settings, now) in ("available", "limited"):
         evidence += 30
         reasons.append("estoque_informado")
-    if type(p.rating) in (int, float) and 0 <= p.rating <= 5:
-        count = p.rating_count
+    count = rating_volume(p) if settings.admission_mode == "active" else p.rating_count
+    if (type(p.rating) in (int, float) and 0 <= p.rating <= 5
+            and (settings.admission_mode != "active" or count)):
         strength = min(1, math.log10(1 + count) / 2) if type(count) is int and count >= 0 else .25
         evidence += 10 * p.rating * strength
         reasons.append("nota_informada")
