@@ -98,7 +98,7 @@ def observation_kind(p, settings, now):
         return "falha_atualizacao"
     if now > expires_at(p, settings):
         return "desatualizada"
-    if p.source == "shopee" and settings.shopee_feed_url or p.source in settings.awin_feeds:
+    if p.source == "shopee" and settings.shopee_enabled or p.source in settings.awin_feeds:
         return "feed_repetido_valido" if p.cached else "feed_novo"
     return "cache" if p.cached else "direta"
 

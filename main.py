@@ -147,7 +147,12 @@ def build_collectors(settings: Settings, token_store=None, *, diagnostic: bool =
         collectors.append(
             AwinFeedCollector(source, url, settings.search_queries, refresh_minutes=settings.awin_refresh_minutes)
         )
-    if settings.shopee_feed_url:
+    if settings.shopee_sources.configured:
+        if settings.shopee_enabled:
+            from shopee_multi import MultiFeed
+            mode = "hibrido" if settings.finds_mode != "disabled" else "promocoes"
+            collectors.append(MultiFeed(settings, mode, shadow=settings.finds_mode == "shadow"))
+    elif settings.shopee_feed_url:
         collectors.append(
             ShopeeFeedCollector(
                 settings.shopee_feed_url,
@@ -889,6 +894,7 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _raise_interrupt)
     token_context = oauth_tokens.set(())
     policy = limits.set(settings.downloads)
+    collectors = []
 
     try:
         if not dry_run and settings.ml_client_id:
@@ -970,6 +976,9 @@ def main(argv: list[str] | None = None) -> int:
         oauth_tokens.reset(token_context)
         limits.reset(policy)
         with ExitStack() as cleanup:
+            for source in collectors:
+                if isinstance(source, ShopeeFeedCollector) and hasattr(source, "close"):
+                    cleanup.callback(source.close)
             if lock is not None:
                 cleanup.callback(lock.release)
             if worker is not None:

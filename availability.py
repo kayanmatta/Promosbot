@@ -18,7 +18,7 @@ def freshness(value):
 
 
 def lifetime(product, settings):
-    feed = product.source in settings.awin_feeds or (product.source == "shopee" and settings.shopee_feed_url)
+    feed = product.source in settings.awin_feeds or (product.source == "shopee" and settings.shopee_enabled)
     minutes = settings.feed_max_age_minutes if feed else settings.backlog_max_age_minutes
     return timedelta(minutes=min(minutes, freshness(settings.freshness_minutes).get(product.source, minutes)))
 

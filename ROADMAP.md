@@ -213,3 +213,5 @@ Os quatro casos são pendências semânticas. A validação de leitura de arquiv
 O coletor anterior lê uma URL inteira em memória e compartilha um único marcador de versão. A lista opcional SHOPEE_FEEDS define catálogos, partes, prioridade e frequência. As URLs dependem de autorização e renovação pelo operador.
 ### K.10.11.2.2 — Atualização
 Transporte HTTPS protegido por parte, arquivos temporários, validadores condicionais e idade conservadora. Falhas mantêm o último snapshot válido em quarentena.
+### K.10.11.2.3 — Consolidação
+Operação e laboratório compartilham a seleção multifeed. Divergências suspendem o anúncio antes do corte. A origem de cada parte acompanha o candidato, sempre sob o marketplace Shopee.

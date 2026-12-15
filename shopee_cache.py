@@ -18,6 +18,11 @@ from outbound import open_request
 from utils import retry_after
 
 
+def identity(data):
+    raw = data.get("itemid", "").strip() or data.get("product_link", "").strip()
+    return raw, sha256(raw.encode()).digest()
+
+
 def rows(file, budget):
     file.seek(0)
     text = io.TextIOWrapper(file, encoding="utf-8-sig", newline="")
@@ -68,6 +73,8 @@ class Snapshot:
     origin: datetime | None
     count: int
     size: int
+    index: dict = field(repr=False)
+    identified: int
     validators: dict = field(repr=False)
 
 
@@ -149,10 +156,20 @@ class Cache:
                     if old and old.origin and origin and origin < old.origin:
                         raise _ShopeeFormat("older_version")
                     valid = False
+                    index = {}
+                    identified = 0
                     for data in rows(file, budget):
                         info["rows"] += 1
                         if info["rows"] > caps[2]:
                             raise _ShopeeFormat("scan_limit")
+                        raw_key, hashed = identity(data)
+                        if raw_key:
+                            identified += 1
+                            # Formato canônico independe da ordem das colunas.
+                            fields = sorted((k, v.strip()) for k, v in data.items() if v.strip())
+                            signature = sha256(repr(fields).encode()).digest()
+                            if index.setdefault(hashed, signature) != signature:
+                                index[hashed] = None
                         valid |= bool(data["title"].strip() and data["product_link"].strip() and data["price"].strip())
                     if not valid:
                         raise _ShopeeFormat("rows")
@@ -166,13 +183,15 @@ class Cache:
                             previous = first
                         if previous:
                             stamp = min(stamp, datetime.fromisoformat(previous))
-                            repeated = True
+                            repeated = digest not in self.new_versions
+                        else:
+                            self.new_versions.add(digest)
                         latest = "shopee:part:" + part.key
                         if repeated and checkpoint.get_kv(latest) not in (None, "", digest):
                             raise _ShopeeFormat("older_version")
                         checkpoint.set_kv(key, stamp.isoformat())
                         checkpoint.set_kv(latest, digest)
-                    snap = Snapshot(file, digest, stamp, origin, info["rows"], info["expanded"], validators)
+                    snap = Snapshot(file, digest, stamp, origin, info["rows"], info["expanded"], index, identified, validators)
                     self.files[part.key] = snap
                     if old:
                         old.file.close()
@@ -193,6 +212,7 @@ class Cache:
         total = cfg.total_mib << 20
         wire = expanded = count = 0
         self.report = {}
+        self.new_versions = set()
         available = {}
         for part in cfg.parts:
             start = budget.clock()

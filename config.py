@@ -417,7 +417,7 @@ class Settings:
             errors.append("ML_CLIENT_ID e ML_CLIENT_SECRET precisam ser preenchidos juntos")
         if self.ml_client_id and not self.ml_refresh_token:
             errors.append("ML_CLIENT_ID exige ML_REFRESH_TOKEN (gere pelo painel de aplicativos)")
-        if self.shopee_feed_url and not self.shopee_feed_url.startswith("https://"):
+        if not self.shopee_sources.configured and self.shopee_feed_url and not self.shopee_feed_url.startswith("https://"):
             errors.append("SHOPEE_FEED_URL deve começar com https://")
         for key in ('shopee_subcategories', 'shopee_promo_exclude', 'shopee_find_categories', 'shopee_find_subcategories', 'shopee_find_queries', 'shopee_find_exclude'):
             if len(getattr(self, key)) > 100 or any(len(term) > 100 for term in getattr(self, key)):

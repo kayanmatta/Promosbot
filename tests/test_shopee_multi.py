@@ -101,3 +101,52 @@ class Downloads(Fixture):
                                  response(self.item, **{"Content-Length": "1100000"})]
         self.assertFalse(cache.cycle(Budget(Policy(interval=0))))
         self.assertEqual([p["reason"] for p in cache.report.values()], ["size", "size"])
+class Consolidation(Fixture):
+    def source(self):
+        from shopee_multi import MultiFeed
+        source = MultiFeed(self.cfg, "hibrido")
+        self.addCleanup(source.close)
+        return source
+
+    def test_same_listing(self):
+        source = self.source()
+        self.http.side_effect = [response(self.item), response(self.item)]
+        product, = source.collect()
+        self.assertEqual(product.source, "shopee")
+        self.assertEqual(len(product.enrichment["catalogs"]), 2)
+        self.assertFalse(product.cached)
+        repeat, = source.collect()
+        self.assertTrue(repeat.cached)
+        self.assertEqual(repeat.fetched_at, product.fetched_at)
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_conflicts(self):
+        source = self.source()
+        self.http.side_effect = [response(self.item), response(self.item.replace("50,", "40,").replace("cozinha", "cozinha 220V"))]
+        self.assertEqual(source.collect(), [])
+        self.assertEqual(source.fields, {"title":1, "price":1})
+        self.assertIn("1", source.rejections)
+
+    def test_order(self):
+        from dataclasses import replace
+        self.cfg = replace(self.cfg, collection=replace(self.cfg.collection, products=1))
+        other = row(2, "Organizador de cozinha")
+        self.http.side_effect = [response(self.item), response(other), response(other), response(self.item)]
+        self.assertEqual(self.source().collect()[0].external_id, self.source().collect()[0].external_id)
+
+    def test_restart(self):
+        from storage import SeenStore
+        db = SeenStore(":memory:")
+        self.addCleanup(db.close)
+        self.http.side_effect = [response(self.item) for _ in range(4)]
+        for expected in (False, True):
+            source = self.source()
+            source.checkpoint = db
+            product, = source.collect()
+            self.assertEqual(product.cached, expected)
+
+    def test_partial(self):
+        self.http.side_effect = [response(self.item), TimeoutError()]
+        source = self.source()
+        self.assertEqual(len(source.collect()), 1)
+        self.assertTrue(source.partial)

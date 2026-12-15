@@ -100,6 +100,18 @@ class LabFeed(ShopeeFeedCollector):
 
 
 def collect(settings, store, mode="promocoes"):
+    if settings.shopee_sources.configured:
+        from shopee_multi import MultiFeed
+        source = MultiFeed(settings, mode)
+        source.checkpoint = store
+        try:
+            products = source.collect()
+            print("Catálogos Shopee", dict(source.last_stats), "campos divergentes", dict(source.fields))
+            for name, info in source.cache.report.items():
+                print(name, info["state"], info["rows"], "linhas")
+            return [p for p in products if not p.refresh_failed]
+        finally:
+            source.close()
     source = LabFeed(
         settings.shopee_feed_url, settings.search_queries,
         min_rating=settings.shopee_min_rating, refresh_minutes=settings.shopee_refresh_minutes,
@@ -560,14 +572,15 @@ def run(core, args):
     except (OSError, ValueError):
         print("Erro de configuração. Confira permissões, codificação UTF-8 e valores locais.")
         return 2
-    if not settings.shopee_feed_url:
+    if not settings.shopee_enabled:
         print("Configuração ausente. Defina SHOPEE_FEED_URL com o link do painel de afiliados.")
         return 2
-    if not settings.shopee_feed_url.startswith("https://"):
+    if not settings.shopee_sources.configured and not settings.shopee_feed_url.startswith("https://"):
         print("SHOPEE_FEED_URL inválida. Use o link HTTPS do feed de produtos da Shopee.")
         return 2
     try:
-        parse_url(settings.shopee_feed_url)
+        if not settings.shopee_sources.configured:
+            parse_url(settings.shopee_feed_url)
     except BlockedURL:
         print("SHOPEE_FEED_URL inválida ou bloqueada por segurança. "
               "Use o link HTTPS público sem credenciais embutidas.")
