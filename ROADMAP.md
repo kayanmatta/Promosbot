@@ -130,3 +130,4 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] J.1 Classificação local por tema, categoria e faixa de preço.
 - [x] J.2 Ranking independente de achadinhos, com pesos validados.
 - [x] J.3 Indicadores locais de conteúdo e metadados opcionais para curadoria.
+- [x] J.4 Coleções temáticas ordenadas com limites, diversidade e procedência.
