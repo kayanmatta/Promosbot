@@ -13,6 +13,8 @@ import zlib
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
+from functools import wraps
+from collection_budget import Budget, Policy, active, Exhausted
 from typing import Any, Callable
 
 from mercadolivre_auth import MlAuthError
@@ -39,10 +41,54 @@ def _normalize_item(source: str, index: int):
         logger.warning("Normalização fonte=%s item=%d erro=%s", source, index, type(exc).__name__)
 
 
+def bounded(method):
+    @wraps(method)
+    def collect(self, *, budget=None):
+        policy = getattr(self, "policy", Policy())
+        budget = budget or Budget(policy, getattr(self, "timer", time.monotonic),
+                                  getattr(self, "_sleep", time.sleep))
+        budget.policy = replace(budget.policy, interval=max(budget.policy.interval, getattr(self, "pause", 0)))
+        self.budget = budget
+        self.partial = False
+        budget.resume = max(budget.resume, getattr(self, "resume", 0))
+        token = active.set(budget)
+        try:
+            result = method(self)
+            self.partial |= getattr(self, "_cache_partial", False)
+            unique = {}
+            for product in result:
+                if product.external_id not in budget.keys and not budget.accept(product.external_id):
+                    break
+                old = unique.get(product.dedupe_key)
+                if old is None or product.fetched_at >= old.fetched_at:
+                    unique[product.dedupe_key] = product
+            self.partial |= budget.truncated
+            return list(unique.values())
+        finally:
+            self.resume = budget.resume
+            active.reset(token)
+    return collect
+
+
+def _request(collector, *args):
+    budget = collector.budget
+    try:
+        if collector._fetch not in (fetch_json, fetch_bytes):
+            budget.request()
+        result = collector._fetch(*args)
+        budget.check()
+        return result
+    except HttpError as exc:
+        budget.resume = max(budget.resume, budget.clock() + exc.retry_after)
+        raise
+
+
 def _reject(collector, identity, *, unavailable=False):
     # Só identidade e instante. Nunca transportar o preço ou link rejeitado.
     if type(identity) in (str, int) and str(identity).strip():
         key = str(identity)
+        if not collector.budget.accept(key):
+            return
         collector.rejections[key] = Product(collector.source, key, "", "", 0, unavailable=unavailable)
 
 
@@ -213,13 +259,14 @@ class AwinFeedCollector:
         self.last_stats: dict[str, int] = {}
         self.drops: Counter = Counter()
 
+    @bounded
     def collect(self) -> list[Product]:
         self.rejections = {}
         self.stale_seconds = 0
         now = self._clock()
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
             try:
-                raw = self._fetch(self.feed_url)
+                raw = _request(self, self.feed_url)
                 rows = parse_feed(raw)
                 if not rows:
                     raise InvalidContent("Feed sem linhas")
@@ -233,6 +280,8 @@ class AwinFeedCollector:
             drops: Counter = Counter()
             products = []
             for number, row in enumerate(rows, 1):
+                if self.budget.clock() >= self.budget.end:
+                    raise CollectorError("Prazo do feed")
                 with _normalize_item(self.source, number):
                     reason = _awin_rejection(row, self.queries)
                     if reason is not None:
@@ -245,10 +294,13 @@ class AwinFeedCollector:
                         continue
                     product = _awin_product(self.source, row, None, self.queries)
                     if product:
+                        if not self.budget.accept(product.external_id):
+                            break
                         products.append(product)
                         _bump(stats, "aceitos")
             self.last_stats = stats
             self.drops = drops
+            self._cache_partial = self.budget.truncated
             self._cache = products
             self._cached_at = now
             logger.info(
@@ -293,59 +345,99 @@ class MercadoLivreCollector:
     def _get(self, url: str) -> Any:
         headers = self.auth.header() if self.auth is not None else None
         try:
-            return self._fetch(url, headers)
+            return _request(self, url, headers)
         except HttpError as exc:
             if exc.status in (401, 403) and not self.allow_refresh:
                 logger.warning("Mercado Livre: acesso recusado no diagnóstico. Renovação OAuth desativada.")
             if exc.status == 401 and self.auth is not None and self.allow_refresh:
                 self.auth.invalidate()  # token venceu: renova e tenta uma vez
-                return self._fetch(url, self.auth.header())
+                return _request(self, url, self.auth.header())
             raise
 
+    @bounded
     def collect(self) -> list[Product]:
-        self.rejections = {}
-        self.last_stats = {}
-        products: list[Product] = []
-        failures: list[str] = []
-        for index, query in enumerate(self.queries):
-            if index:
-                self._sleep(self.pause)
-            params = urllib.parse.urlencode({"q": query, "limit": self.limit, "condition": "new"})
+        # A busca MLB existente só confirma q, limit e condition.
+        return _pages(self, self.queries, [1], "results")
+
+    def page(self, query, number):
+        params = urllib.parse.urlencode({"q": query, "limit": self.limit, "condition": "new"})
+        return self._get(f"{self.search_url}?{params}")
+
+    def parse(self, item):
+        product = _product_from_item(self.source, item, "id", "title", "permalink",
+                                     "price", "original_price", "thumbnail")
+        if not product:
+            _reject(self, item.get("id") or item.get("permalink"),
+                    unavailable=item.get("available_quantity") == 0)
+        return product
+
+
+def _pages(collector, queries, pages, field):
+    collector.rejections = {}
+    collector.last_stats = {}
+    budget = collector.budget
+    products = {}
+    successes = 0
+    seen = {}
+    stopped = set()
+    error = None
+    for page in pages:
+        for query in queries:
+            if query in stopped:
+                continue
+            if len(budget.keys) >= budget.policy.products or budget.requests >= budget.policy.requests:
+                budget.truncated = True
+                break
             try:
-                data = self._get(f"{self.search_url}?{params}")
-            except MlAuthError as exc:
-                raise CollectorError(str(exc)) from None
-            except HttpError as exc:
-                if exc.status in (401, 403):
-                    raise CollectorError(
-                        f"respondeu {exc.status}: a busca pública está bloqueada para este IP "
-                        "ou exige token. Veja o README (seção Mercado Livre)."
-                    ) from None
-                failures.append(f"consulta {index + 1}: HTTP {exc.status}")
+                data = collector.page(query, page)
+                rows = data.get(field) if isinstance(data, dict) else None
+                if not isinstance(rows, list):
+                    raise InvalidContent("Página inválida")
+            except (*FETCH_ERRORS, MlAuthError) as exc:
+                if isinstance(exc, MlAuthError) and not successes:
+                    raise CollectorError(str(exc)) from None
+                error = str(exc.status) if isinstance(exc, HttpError) else type(exc).__name__
+                collector.partial = True
+                stopped.add(query)
+                if isinstance(exc, (Exhausted, MlAuthError)) or (
+                        isinstance(exc, HttpError) and exc.status in (401, 403, 429)):
+                    break
                 continue
-            except FETCH_ERRORS as exc:
-                failures.append(f"consulta {index + 1}: {type(exc).__name__}")
+            successes += 1
+            if not rows:
+                stopped.add(query)
                 continue
-            self.last_stats["resultados"] = self.last_stats.get("resultados", 0) + len(data.get("results", []))
-            for number, item in enumerate(data.get("results", []), 1):
-                with _normalize_item(self.source, number):
-                    product = _product_from_item(
-                        self.source, item, "id", "title", "permalink", "price",
-                        "original_price", "thumbnail",
-                    )
+            fingerprint = set()
+            for number, item in enumerate(rows, 1):
+                if budget.clock() >= budget.end:
+                    budget.truncated = True
+                    break
+                _bump(collector.last_stats, "resultados")
+                with _normalize_item(collector.source, number):
+                    product = collector.parse(item)
                     if product:
-                        products.append(product)
-                        _bump(self.last_stats, "aceitos")
+                        if not budget.accept(product.external_id):
+                            break
+                        fingerprint.add(product.external_id)
+                        products[product.dedupe_key] = product
                     else:
-                        _reject(self, item.get("id") or item.get("permalink"),
-                                unavailable=item.get("available_quantity") == 0)
-                        _bump(self.last_stats, "incompletos")
-        if self.queries and len(failures) == len(self.queries):
-            raise CollectorError("todas as buscas falharam: " + "; ".join(failures))
-        self.partial = bool(failures)
-        for failure in failures:
-            logger.warning("Mercado Livre: busca falhou %s", failure)
-        return products
+                        _bump(collector.last_stats, "incompletos")
+            if not fingerprint and not any(isinstance(row, dict) for row in rows):
+                collector.partial = True
+            signature = frozenset(fingerprint)
+            previous = seen.setdefault(query, set())
+            if not signature or signature in previous:
+                stopped.add(query)
+            previous.add(signature)
+            if budget.truncated:
+                break
+        else:
+            continue
+        break
+    if error and not successes:
+        raise CollectorError(f"Falha na busca ({error})")
+    collector.last_stats["aceitos"] = len(products)
+    return list(products.values())
 
 
 def parse_sold(value: Any) -> int | None:
@@ -521,6 +613,8 @@ class ShopeeFeedCollector:
         drops: Counter = Counter()
         total = 0
         for number, row in enumerate(reader, 1):
+            if self.budget.clock() >= self.budget.end:
+                raise CollectorError("Prazo do feed")
             with _normalize_item(self.source, number):
                 total += 1
                 _bump(stats, "lidas")
@@ -542,6 +636,8 @@ class ShopeeFeedCollector:
                 product = _shopee_product(normalized, self.queries, self.min_rating,
                                           self.categories, self.exclude)
                 if product:
+                    if not self.budget.accept(product.external_id):
+                        break
                     products.append(product)
                     _bump(stats, "aceitos")
         self.drops = drops
@@ -550,6 +646,7 @@ class ShopeeFeedCollector:
         self.rows_read = total
         return products
 
+    @bounded
     def collect(self) -> list[Product]:
         self.rejections = {}
         self.stale_seconds = 0
@@ -557,7 +654,7 @@ class ShopeeFeedCollector:
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
             try:
                 stats: dict[str, int] = {}
-                products = self._read(self._fetch(self.feed_url), stats)
+                products = self._read(_request(self, self.feed_url), stats)
             except FETCH_ERRORS as exc:
                 self.stale_seconds = max(1, int(now - self._cached_at))
                 if self._cache is None:
@@ -565,6 +662,7 @@ class ShopeeFeedCollector:
                 logger.warning("Shopee: feed falhou, usando cache anterior (%s)", type(exc).__name__)
                 return AwinFeedCollector._as_fresh(self._cache)
             self.last_stats = stats
+            self._cache_partial = self.budget.truncated
             self._cache = products
             self._cached_at = now
             logger.info(
@@ -584,7 +682,6 @@ class KabumCollector:
 
     source = "kabum"
     base_url = "https://servicespub.prod.api.aws.grupokabum.com.br/catalog/v2/products-by-category"
-    pages_per_cycle = 2
     max_page = 20
 
     def __init__(
@@ -602,43 +699,24 @@ class KabumCollector:
         self._next_page = 1
         self.last_stats: dict[str, int] = {}
 
+    @bounded
     def collect(self) -> list[Product]:
-        self.rejections = {}
-        products: list[Product] = []
-        failures: list[str] = []
-        self.last_stats = {}
-        pages = list(range(self._next_page, self._next_page + self.pages_per_cycle))
-        self._next_page += self.pages_per_cycle
-        if self._next_page > self.max_page:
-            self._next_page = 1
-        first = True
-        for category in self.categories:
-            for page in pages:
-                if not first:
-                    self._sleep(self.pause)
-                first = False
-                params = urllib.parse.urlencode(
-                    {"page_number": page, "page_size": 20, "sort": "most_searched", "is_prime": "false"}
-                )
-                try:
-                    data = self._fetch(f"{self.base_url}/{urllib.parse.quote(category)}?{params}")
-                except FETCH_ERRORS as exc:
-                    failures.append(f"página {page}: {type(exc).__name__}")
-                    continue
-                for number, item in enumerate(data.get("data", []) if isinstance(data, dict) else [], 1):
-                    with _normalize_item(self.source, number):
-                        product = self._to_product(item)
-                        if not product:
-                            _reject(self, item.get("id"), unavailable=(item.get("attributes") or {}).get("available") is False)
-                        if product:
-                            products.append(product)
-        if self.categories and len(failures) == len(self.categories) * len(pages):
-            raise CollectorError("todas as categorias falharam: " + "; ".join(failures[:3]))
-        self.partial = bool(failures)
-        for failure in failures:
-            logger.warning("KaBuM: %s", failure)
-        self.last_stats["aceitos"] = len(products)
-        return products
+        start = self._next_page
+        end = min(start + self.budget.policy.pages, self.max_page + 1)
+        self._next_page = end if end <= self.max_page else 1
+        return _pages(self, self.categories, range(start, end), "data")
+
+    def page(self, category, number):
+        params = urllib.parse.urlencode(
+            {"page_number": number, "page_size": 20, "sort": "most_searched", "is_prime": "false"}
+        )
+        return _request(self, f"{self.base_url}/{urllib.parse.quote(category)}?{params}")
+
+    def parse(self, item):
+        product = self._to_product(item)
+        if not product:
+            _reject(self, item.get("id"), unavailable=(item.get("attributes") or {}).get("available") is False)
+        return product
 
     def _to_product(self, item: dict[str, Any]) -> Product | None:
         attrs = item.get("attributes") or {}
@@ -698,15 +776,19 @@ class GenericJsonCollector:
         self._fetch = fetch
         self.last_stats: dict[str, int] = {}
 
+    @bounded
     def collect(self) -> list[Product]:
         self.rejections = {}
         try:
-            data = self._fetch(self.api_url)
+            data = _request(self, self.api_url)
         except FETCH_ERRORS as exc:
             raise CollectorError(f"endpoint falhou: {type(exc).__name__}") from None
         items = data if isinstance(data, list) else (data.get("results") or data.get("items") or [])
         products: list[Product] = []
         for number, item in enumerate(items, 1):
+            if self.budget.clock() >= self.budget.end:
+                self.partial = True
+                break
             with _normalize_item(self.source, number):
                 if not isinstance(item, dict):
                     continue
@@ -717,6 +799,8 @@ class GenericJsonCollector:
                 if not product:
                     _reject(self, item.get("id") or item.get("url"))
                 if product and matches_queries(product.title, self.queries):
+                    if not self.budget.accept(product.external_id):
+                        break
                     products.append(product)
         self.last_stats = {"lidas": len(items), "aceitos": len(products)}
         return products

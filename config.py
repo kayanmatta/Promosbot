@@ -8,6 +8,7 @@ from typing import Mapping
 
 from affiliate import validate_templates
 from limits import Limits
+from collection_budget import Policy
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_QUERIES = ["iphone", "notebook", "tv 4k", "air fryer", "fone bluetooth", "ps5"]
@@ -157,6 +158,7 @@ class Settings:
     db_path: str = "promos.db"
     log_level: str = "INFO"
     log_file: str = ""
+    collection: Policy = field(default_factory=Policy)
     downloads: Limits = field(default_factory=Limits)
 
     @classmethod
@@ -240,6 +242,13 @@ class Settings:
             log_level=_str(env, "LOG_LEVEL", "INFO").upper(),
             log_file=_str(env, "LOG_FILE"),
             downloads=Limits.from_env(env),
+            collection=Policy(
+                pages=_delivery_limit(env, "COLLECT_PAGES", 2),
+                products=_delivery_limit(env, "COLLECT_PRODUCTS", 500),
+                requests=_delivery_limit(env, "COLLECT_REQUESTS", 20),
+                interval=_float(env, "COLLECT_INTERVAL", -1) if "COLLECT_INTERVAL" in env else 0.5,
+                seconds=_delivery_limit(env, "COLLECT_SECONDS", 90),
+            ),
         )
 
     @property
@@ -286,7 +295,7 @@ class Settings:
         return notes
 
     def validate(self, dry_run: bool = False) -> list[str]:
-        errors = self.downloads.errors()
+        errors = self.downloads.errors() + self.collection.errors()
         if not self.search_queries:
             errors.append("SEARCH_QUERIES está vazio")
         if not 0 <= self.min_discount_pct < self.max_discount_pct <= 100:

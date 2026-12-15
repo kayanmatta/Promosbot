@@ -31,6 +31,7 @@ from collectors import (
     ShopeeFeedCollector,
     excluded_word,
 )
+from collection_budget import Budget
 from config import Settings, _restrict_permissions
 from utils import oauth_tokens, redact
 from fixtures import demo_products
@@ -143,6 +144,8 @@ def build_collectors(settings: Settings, token_store=None, *, diagnostic: bool =
         collectors.append(KabumCollector(settings.kabum_categories, pause=settings.kabum_pause_seconds))
     for source, url in settings.generic_api_urls.items():
         collectors.append(GenericJsonCollector(source, url, settings.search_queries))
+    for collector in collectors:
+        collector.policy = settings.collection
     return collectors
 
 
@@ -229,12 +232,21 @@ def _item_error(stage: str, product: Product, exc: Exception, destination: str =
 def collect_products(collectors: list, stats=None) -> tuple[list[Product], list[str]]:
     products: list[Product] = []
     errors: list[str] = []
+    budgets = {}
     for position, collector in enumerate(collectors):
         info = {"status": "failed", "count": 0}
         if stats is not None:
             stats[label(f"{position}:{collector.source}")] = info
         try:
-            got = collector.collect()
+            if "policy" in vars(collector):
+                budget = budgets.setdefault(collector.source, Budget(collector.policy))
+                start_count = budget.requests
+                try:
+                    got = collector.collect(budget=budget)
+                finally:
+                    info["requests"] = budget.requests - start_count
+            else:
+                got = collector.collect()
             if not isinstance(got, list):
                 raise TypeError("lista de produtos esperada")
         except (*FETCH_ERRORS, *ITEM_ERRORS) as exc:

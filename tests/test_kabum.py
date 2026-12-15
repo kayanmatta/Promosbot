@@ -35,7 +35,7 @@ class KabumPacingTests(unittest.TestCase):
     def test_pause_between_requests(self):
         sleeps = []
         def fetch(url, **kw):
-            return {"data": []}
+            return {"data": [item()]}
         collector = KabumCollector(["hardware", "perifericos"], pause=3.0, fetch=fetch, sleep=sleeps.append)
         collector.collect()
         # 2 categorias x 2 páginas = 4 requisições, 3 pausas

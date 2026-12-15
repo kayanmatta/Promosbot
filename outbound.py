@@ -147,6 +147,10 @@ def open_request(request, timeout, *, evolution=None):
             method != "GET" or any(k.lower() in ("authorization", "apikey", "cookie") for k in headers)
         ):
             raise BlockedURL()
+        if hop:
+            from collection_budget import active
+            if active.get():
+                active.get().request()
         addresses = _addresses(host, port, private)
         with _exchange(parts, host, port, addresses, method, headers, request.data, deadline) as response:
             if response.status in (301, 302, 303, 307, 308):

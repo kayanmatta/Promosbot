@@ -1,7 +1,8 @@
 """Utilitários compartilhados: preço em reais, HTTP com retry e redação de segredos."""
 from __future__ import annotations
 
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
+from collection_budget import active, Exhausted
 from urllib.parse import quote, quote_plus
 import json
 import math
@@ -122,7 +123,7 @@ def _download(request, deadline: float, cap: int, evolution: str | None) -> byte
 
     if not _slots.acquire(blocking=False):
         raise TimeoutError("Limite de conexões pendentes")
-    threading.Thread(target=transfer, daemon=True).start()
+    threading.Thread(target=copy_context().run, args=(transfer,), daemon=True).start()
     try:
         return result.result(timeout=remaining(deadline))
     except FutureTimeout:
@@ -144,16 +145,31 @@ def open_url(
     policy = limits.get()
     deadline = time.monotonic() + min(timeout, policy.timeout_seconds)
     cap = policy.json_bytes if max_bytes is None else max_bytes
+    budget = active.get()
+    if budget:
+        deadline = min(deadline, time.monotonic() + budget.end - budget.clock())
     for attempt in range(1, retries + 1):
+        if budget:
+            budget.request()
         remaining(deadline)
         try:
             return _download(request, deadline, cap, evolution)
         except HttpError as exc:
+            if budget and exc.retry_after:
+                budget.resume = max(budget.resume, budget.clock() + exc.retry_after)
+                if exc.retry_after >= remaining(deadline):
+                    raise
             retryable = exc.status == 429 or (retry_ambiguous and exc.status >= 500)
+            if budget and budget.requests >= budget.policy.requests:
+                raise
             if not retryable or attempt == retries:
                 raise
             wait = min(exc.retry_after or backoff * attempt, MAX_RETRY_WAIT)
+        except Exhausted:
+            raise
         except (urllib.error.URLError, TimeoutError, OSError):
+            if budget and budget.requests >= budget.policy.requests:
+                raise
             if not retry_ambiguous or attempt == retries:
                 raise
             wait = backoff * attempt
