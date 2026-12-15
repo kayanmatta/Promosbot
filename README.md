@@ -477,3 +477,22 @@ Um código como T90, A6s ou ULT-667 é um identificador textual. Um único códi
 SHOPEE_SCAN_ROWS limita a leitura a 50.000 linhas por padrão (1 a 100.000). Acima do teto, o lote falha em vez de publicar a partir de um recorte arbitrário. Permanecem os limites de download, expansão e tempo. COLLECT_PRODUCTS limita candidatos retidos (500 por padrão). MAX_POSTS_PER_CYCLE ou --limit limita o lote final. Nenhum limite é meta.
 
 Na proposta ativa, nota média isolada não pontua. Qualidade documental mede clareza das informações aplicáveis à família. A qualidade aparente resume apenas sinais de avaliações com contagem. Qualidade física comprovada continua desconhecida. Relevância e tema são aproximações de desejabilidade a revisar pelos sócios. A confiança descreve a evidência disponível e a oportunidade financeira depende da estratégia e do histórico. Ausência de evidência não comprova defeito.
+## K.10.11 — Cobertura de arquivos locais da Shopee
+
+Use arquivos autorizados UTF-8, separados por vírgula, com cabeçalhos title, price e product_link. Informe até oito caminhos locais .csv ou .csv.gz, em ordem. Os identificadores F1, F2 etc. seguem essa ordem. Troque os caminhos pelos arquivos fornecidos pelos sócios. A pasta dos feeds e os relatórios devem ficar fora do Git e da publicação estática.
+
+```powershell
+python main.py --shopee-coverage "C:\Feeds\casa.csv" "C:\Feeds\tecnologia.csv.gz" --examples 12
+```
+
+Para guardar um novo relatório JSON no PowerShell sem substituir um arquivo existente, use
+
+```powershell
+python -X utf8 main.py --shopee-coverage "C:\Feeds\casa.csv" "C:\Feeds\tecnologia.csv.gz" --examples 20 | Out-File -Encoding utf8 -NoClobber -FilePath "C:\Feeds\revisao.json"
+```
+
+O comando não carrega .env, não usa rede, banco, APIs de mensagens ou imagens. Os arquivos configuram apenas esta execução. SHOPEE_FEED_URL continua sendo a única URL de coleta normal. --examples aceita 0 a 40 (padrão 8). Código de saída 1 indica pelo menos um arquivo com erro. Os resultados válidos continuam disponíveis.
+
+Para Kayan e Wallace, revisem separadamente cada amostra, anotando utilidade para o nicho, clareza da variante, evidência que falta, atratividade e se recomendariam a compra. Comparem divergências antes de ajustar critérios. A amostragem busca variedade entre famílias, temas e faixas, sem estimar a proporção de produtos desejáveis. Confiram os títulos sanitizados antes de compartilhar. Referência de imagem não indica qualidade visual.
+
+A simulação usa padrões locais e temas de exemplo, sem restringir a pesquisa a tecnologia. Considera o primeiro tema aplicável, ou promoção quando nenhum se aplica. Não confere validade atual, estoque remoto, histórico, cooldown ou comissão. O relatório não autoriza envio. Uma eventual aprovação sem atualidade verificada fica em REVIEW.

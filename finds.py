@@ -81,7 +81,7 @@ def identify(p, theme, settings, now):
     return Match(theme, tuple(sorted(set(matches))), tuple(reasons))
 
 
-def score_find(p, match, settings, now, *, content=None):
+def score_find(p, match, settings, now, *, content=None, local_file=False):
     theme = match.theme
     relative = (p.price - theme.minimum) / (theme.maximum - theme.minimum)
     price = bound(100 - 80 * max(0, relative - .4))
@@ -105,7 +105,7 @@ def score_find(p, match, settings, now, *, content=None):
     if type(rep) in (int, float) and 0 <= rep <= 100:
         evidence += rep / 5
         reasons.append("reputacao_informada")
-    fresh = bound(100 * ((expires_at(p, settings) - now) / lifetime(p, settings)))
+    fresh = None if local_file else bound(100 * ((expires_at(p, settings) - now) / lifetime(p, settings)))
     dims = dict(price=price, relevance=relevance, distinction=min(100, 60 * len(markers)),
                 evidence=evidence, content=content, freshness=fresh)
     reasons.extend("indicio_" + x for x in markers)

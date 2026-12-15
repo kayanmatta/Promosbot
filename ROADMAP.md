@@ -193,3 +193,5 @@ Descoberta Shopee em dois funis implementada. Medir a cobertura por perfil no fe
 Diversidade comercial em lote e diagnóstico da prévia implementados. Validar manualmente as preferências de repetição, a cobertura dos temas e a precisão das pistas de modelo antes de alterar padrões operacionais.
 ### K.10.8.1
 Separados leitura, corte documental e publicação. Corrigidos diagnósticos temáticos, reconhecimento de hífens e apresentação de avaliações. Confirmar a cobertura após novo teste do proprietário.
+### K.10.11
+Cobertura diagnóstica de múltiplos arquivos locais Shopee e amostragem para revisão humana implementadas. Permanecem pendentes validação com arquivos autorizados reais, calibração por nicho e eventual integração operacional de múltiplos feeds. A coleta normal mantém uma URL Shopee.

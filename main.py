@@ -794,10 +794,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--telegram-test", action="store_true", help="laboratório Shopee e Telegram com destino confirmado")
     parser.add_argument("--strategy", choices=("promocoes", "achadinhos", "hibrido"))
     parser.add_argument("--categories", help="IDs de categorias separados por vírgula")
+    parser.add_argument("--shopee-coverage", nargs="+", metavar="CSV", help="cobertura local de até oito feeds")
     parser.add_argument("--shopee-diagnose", action="store_true", help="perfil sanitizado do CSV Shopee")
     parser.add_argument("--sample-size", type=int, help="amostra distribuída do diagnóstico Shopee (1 a 10000)")
-    parser.add_argument("--examples", type=int, help="exemplos sanitizados por tipo no diagnóstico (0 a 5)")
+    parser.add_argument("--examples", type=int, help="exemplos sanitizados (0 a 5 no feed, 0 a 40 na cobertura local)")
     args = parser.parse_args(argv)
+    if args.shopee_coverage is not None:
+        if any(v is not False and v is not None for k, v in vars(args).items()
+               if k not in ("shopee_coverage", "examples")):
+            parser.error("--shopee-coverage exige execução isolada")
+        examples = 8 if args.examples is None else args.examples
+        if len(args.shopee_coverage) > 8 or not 0 <= examples <= 40:
+            parser.error("Máximo de 8 arquivos e de 40 exemplos")
+        from shopee_coverage import run
+        return run(args.shopee_coverage, examples)
     if args.admission_preview and not args.telegram_test:
         parser.error("--admission-preview exige --telegram-test")
     if not args.shopee_diagnose and (args.sample_size is not None or args.examples is not None):

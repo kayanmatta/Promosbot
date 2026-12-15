@@ -34,7 +34,7 @@ def rating_volume(p):
     return count if type(count) is int and count > 0 else None
 
 
-def score(p, history, cost, stock, settings, now, *, comparison=None, popularity=None):
+def score(p, history, cost, stock, settings, now, *, comparison=None, popularity=None, local_file=False):
     quality = assess(p, history)
     reasons = [quality.status, stock, cost.status]
     historical = saving = None
@@ -64,7 +64,7 @@ def score(p, history, cost, stock, settings, now, *, comparison=None, popularity
     if type(p.seller_reputation_pct) in (float, int) and 0 <= p.seller_reputation_pct <= 100:
         signals.append(p.seller_reputation_pct)
     reputation = sum(signals) / len(signals) if signals else None
-    fresh = bound(100 * ((expires_at(p, settings) - now) / lifetime(p, settings)))
+    fresh = None if local_file else bound(100 * ((expires_at(p, settings) - now) / lifetime(p, settings)))
     dims = dict(history=historical, saving=saving, commercial=commercial,
                 comparison=comparison, reputation=reputation, freshness=fresh)
     total = 0
@@ -103,7 +103,7 @@ def observation_kind(p, settings, now):
     return "cache" if p.cached else "direta"
 
 
-def confidence(p, history, cost, stock, identity_level, settings, now):
+def confidence(p, history, cost, stock, identity_level, settings, now, *, local_file=False):
     kind = observation_kind(p, settings, now)
     facts = {
         "origem": bool(p.source and p.external_id) or None,
@@ -116,7 +116,9 @@ def confidence(p, history, cost, stock, identity_level, settings, now):
         "estoque": None if stock == "unknown" else stock in ("available", "limited"),
         "total": cost.confirmed_total is not None or None,
     }
-    if kind == "feed_novo":
+    if local_file:
+        facts["direta"] = facts["recente"] = None
+    elif kind == "feed_novo":
         facts["arquivo_novo"] = facts.pop("direta")
     if p.promotion or p.coupon:
         facts["cupom"] = (None if cost.status in ("reported", "unknown")
