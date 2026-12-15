@@ -7,6 +7,7 @@ import unittest
 import urllib.error
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from unittest.mock import patch
+from urllib.parse import parse_qs
 
 import main
 import telegram_lab as lab
@@ -244,6 +245,83 @@ class LabCommand(TelegramMocks):
         for replies in [("GRUPO 987654",), ("GRUPO -654",), ("PRIVADO 123456",),
                         ("GRUPO -987654","ENVIAR 2")]:
             self.assertEqual(self.execute(*replies), (0,len(replies)))
+        self.send.assert_not_called()
+
+    def test_channel_form_transport_for_authorized_admin_with_photo(self):
+        from tests.test_outbound import Reply
+        from utils import open_url
+
+        self.group("channel", -100111222333)
+        self.chat["permissions"] = {"can_send_messages": False, "can_send_photos": False}
+        self.member["can_post_messages"] = True
+        self.lookup.side_effect = open_url
+        responses = [Reply(content=json.dumps({"ok": True, "result": result}).encode())
+                     for result in (self.chat, self.bot, self.member)]
+        with patch("outbound._addresses", return_value=[]), patch("outbound._exchange", side_effect=responses) as wire:
+            status = self.execute("CANAL -100111222333", "ENVIAR 1")
+        self.assertEqual(status, (0, 2))
+        self.assertEqual(len(wire.call_args_list), 3)
+        expected = [("getChat", {"chat_id": ["-100111222333"]}), ("getMe", {}),
+                    ("getChatMember", {"chat_id": ["-100111222333"], "user_id": ["7654321"]})]
+        for call, (method, fields) in zip(wire.call_args_list, expected):
+            self.assertTrue(call.args[0].path.endswith("/" + method))
+            self.assertEqual(call.args[4], "POST")
+            headers = {k.lower(): v for k, v in call.args[5].items()}
+            self.assertEqual(headers.get("content-type"), "application/x-www-form-urlencoded")
+            self.assertEqual(parse_qs(call.args[6].decode()), fields)
+        self.assertEqual(self.send.call_args.args[1], "https://img.susercontent.com/1")
+
+    def test_channel_text_needs_only_post_right(self):
+        self.group("channel", -100111222333)
+        self.member.update(can_post_messages=True, can_send_messages=False, can_send_photos=False)
+        self.fetch.return_value = self.csv.replace(b"https://img.susercontent.com/1", b"")
+        self.assertEqual(self.execute("CANAL -100111222333", "ENVIAR 1"), (0, 2))
+        self.assertIsNone(self.send.call_args.args[1])
+        self.assertIn("TELEGRAM_TEST_CHAT_ID", self.output.getvalue())
+
+    def test_group_text_does_not_require_photo_permission(self):
+        self.group()
+        self.member["status"] = "member"
+        self.chat["permissions"] = {"can_send_messages": True, "can_send_photos": False}
+        self.assertEqual(self.execute(), (1, 0))
+        self.assertIn("getChat • can_send_photos negado", self.output.getvalue())
+        self.fetch.return_value = self.csv.replace(b"https://img.susercontent.com/1", b"")
+        self.assertEqual(self.execute("GRUPO -987654", "ENVIAR 1"), (0, 2))
+        self.send.assert_called_once()
+
+    def test_channel_suspension_details_without_raw_data(self):
+        self.group("channel", -100111222333)
+        self.member["status"] = "member"
+        self.assert_safe_failure("getChatMember • Canal exige bot administrador")
+        self.member["status"] = "administrator"
+        self.assert_safe_failure("getChatMember • can_post_messages ausente")
+        self.member["can_post_messages"] = False
+        self.assert_safe_failure("getChatMember • can_post_messages negado")
+        self.member["user"] = {"id": 42, "is_bot": True}
+        self.assert_safe_failure("getChatMember • Identidade do membro")
+        self.bot["is_bot"] = False
+        self.assert_safe_failure("getMe • Identidade do bot")
+        self.chat["type"] = "leak-canary"
+        self.assert_safe_failure("getChat • Tipo de conversa")
+        self.chat["id"] = 42
+        self.assert_safe_failure("getChat • ID divergente")
+
+    def test_lookup_failures_identify_method_without_response_details(self):
+        self.group("channel", -100111222333)
+        chat = json.dumps({"ok": True, "result": self.chat}).encode()
+        bot = json.dumps({"ok": True, "result": self.bot}).encode()
+        self.lookup.side_effect = [
+            TimeoutError("leak-canary"), b"leak-canary", chat, HttpError(401, "leak-canary"),
+            chat, bot, b'{"ok":false,"error_code":403,"description":"leak-canary"}',
+            chat, bot, b'{"ok":true,"result":"leak-canary"}',
+            chat, bot, b'{"ok":false,"error_code":429,"parameters":{"retry_after":90}}',
+        ]
+        for detail in ("getChat • Tempo esgotado", "getChat • Resposta JSON",
+                       "getMe • código 401", "getChatMember • código 403",
+                       "getChatMember • Resultado ausente", "getChatMember • código 429"):
+            self.assert_safe_failure(detail)
+        self.assertEqual(self.execute(), (0, 0))
+        self.assertIn("Telegram em pausa", self.output.getvalue())
         self.send.assert_not_called()
 
     def test_channel_requires_explicit_post_right(self):

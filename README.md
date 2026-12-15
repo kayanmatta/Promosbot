@@ -153,6 +153,20 @@ O filtro opcional --categories restringe as categorias normalizadas, após os fi
 4. Digite ENVIAR seguido de espaço e da quantidade exibida. Para uma oferta, digite `ENVIAR 1`. O canal pode usar a imagem HTTPS do feed em domínio permitido e recorrer ao texto conforme disponibilidade. A revalidação é local. O comando não consulta a Open API, não inicia WhatsApp nem renova OAuth.
 5. Preserve .telegram-lab/shopee.db e proteja a pasta. A prévia guarda observações locais mesmo se cancelada. Uma confirmação incerta bloqueia nova entrega do item para aquele destino. Confira a conversa e o ID local da entrega antes de qualquer reconciliação manual. Não apague o banco para repetir um teste. A fila principal é independente.
 
+### Diagnóstico de suspensão no Telegram
+
+Para testar o canal KW PROMOS, confira localmente se `TELEGRAM_TEST_CHAT_ID` contém o ID numérico negativo completo do canal. A sessão do terminal tem precedência sobre o arquivo local. O laboratório indica qual variável escolheu. Com o destino confirmado na configuração, execute `python main.py --telegram-test --strategy hibrido --limit 1`. Após a prévia e a validação, digite `CANAL`, espaço e o ID completo com sinal, depois `ENVIAR 1` quando solicitado. Enter vazio cancela.
+
+| Etapa indicada | O que conferir |
+|---|---|
+| getChat | ID, tipo e acesso do bot ao destino. Confira se a sessão atual sobrescreve a variável de teste. |
+| getMe | Credencial do bot usado pelo laboratório. Confira se é o mesmo bot administrador. |
+| getChatMember | A identidade precisa corresponder à de getMe. Em canal, exija status administrator e can_post_messages igual a true para texto e foto. Uma permissão ausente não confirma acesso. |
+| can_send_messages ou can_send_photos | Somente grupos e supergrupos com bot membro comum. O texto exige a primeira, inclusive para envio alternativo se a foto falhar. A segunda só é exigida quando o lote prevê envio de foto. Nenhuma das duas é exigida para canais. |
+| Código 429, timeout ou resposta inválida | Respeite a pausa ou verifique a conexão antes de repetir. Não desative as verificações. |
+
+Uma falha de verificação suspende todo o lote antes de reservar entregas. Cinco suspensões podem vir de uma única consulta. Uma mensagem direta bem-sucedida não verifica essas consultas. Para diagnóstico, compartilhe apenas a etapa, o código e a orientação local. Não compartilhe token, ID, URL ou resposta bruta.
+
 ### Diagnóstico de falhas na coleta Shopee
 
 O laboratório encerra uma falha de configuração com código 2 e uma falha de coleta com 1, sem solicitar envio. A mensagem usa categorias locais e, quando disponível, o código HTTP. Não compartilhe URLs, parâmetros, tokens, corpo da resposta ou o arquivo de configuração ao pedir suporte.

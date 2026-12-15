@@ -21,6 +21,7 @@ class TelegramWireTests(unittest.TestCase):
     def test_parse_mode_html_is_sent(self):
         seen = []
         def fake(req, timeout=None):
+            self.assertEqual(req.get_header("Content-type"), "application/x-www-form-urlencoded")
             seen.append(req.data.decode())
             return _Resp(b'{"ok": true}')
         ch = TelegramChannel("123:SECRET", "-100")

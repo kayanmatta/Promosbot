@@ -3,13 +3,13 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
+import http.client
 import json
 from pathlib import Path
 import re
 import stat
 import time
-from urllib.parse import urlencode, urlsplit
-from urllib.request import Request
+from urllib.parse import urlsplit
 
 import find_collections
 import selection
@@ -20,7 +20,7 @@ from collectors import CollectorError, ShopeeFeedCollector
 from outbound import BlockedURL, parse_url
 from config import Settings
 from availability import expires_at
-from notifiers import TelegramChannel, SendResult
+from notifiers import TelegramChannel, SendResult, telegram_form
 from formatter import TELEGRAM_CAPTION_MAX, MessageTooLong, format_html, telegram_size
 from limits import limits
 from models import Product
@@ -257,13 +257,62 @@ def prepare(core, store, products, settings, mode, categories):
 CHAT_TYPES = {"private": "PRIVADO", "group": "GRUPO", "supergroup": "SUPERGRUPO", "channel": "CANAL"}
 
 
+class TelegramSuspension(Exception):
+    """Somente mensagens locais, sem dados de resposta do Telegram."""
+
+    def __init__(self, method, reason, wait=0):
+        super().__init__(f"{method} • {reason}")
+        self.wait = wait
+
+
+def api_failure(method, code, wait=0):
+    hints = {
+        400: "Confira o ID atual do chat e o acesso do bot.",
+        401: "Confira a credencial do bot configurado.",
+        403: "Acesso negado. Verifique se o bot participa do destino.",
+        404: "Confira a configuração do bot e o acesso à API.",
+        429: "Limite de requisições. Aguarde antes de repetir.",
+    }
+    if type(code) is not int or not 400 <= code <= 599:
+        return TelegramSuspension(method, "Consulta recusada sem código válido.")
+    hint = hints.get(code, "Verifique a disponibilidade da API e tente mais tarde.")
+    return TelegramSuspension(method, f"código {code}. {hint}", wait)
+
+
 def telegram_info(token, method, **fields):
-    request = Request(f"https://api.telegram.org/bot{token}/{method}",
-                      data=urlencode(fields).encode(), method="POST")
-    payload = json.loads(open_url(request, timeout=15, retries=1, retry_ambiguous=False))
+    request = telegram_form(f"https://api.telegram.org/bot{token}/{method}", fields)
+    try:
+        raw = open_url(request, timeout=15, retries=1, retry_ambiguous=False)
+    except HttpError as exc:
+        raise api_failure(method, exc.status, exc.retry_after) from None
+    except BlockedURL:
+        raise TelegramSuspension(method, "Destino ou redirecionamento bloqueado por segurança.") from None
+    except TimeoutError:
+        raise TelegramSuspension(method, "Tempo esgotado ao consultar o Telegram.") from None
+    except (OSError, http.client.HTTPException):
+        raise TelegramSuspension(method, "Falha de conexão com o Telegram.") from None
+    except ValueError:
+        raise TelegramSuspension(method, "Resposta de transporte inválida ou acima do limite.") from None
+    try:
+        payload = json.loads(raw)
+    except (ValueError, TypeError, RecursionError):
+        raise TelegramSuspension(method, "Resposta JSON inválida.") from None
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        params = payload.get("parameters")
+        wait = params.get("retry_after") if isinstance(params, dict) else None
+        raise api_failure(method, payload.get("error_code"), wait if type(wait) is int and wait > 0 else 0)
     if not isinstance(payload, dict) or payload.get("ok") is not True or not isinstance(payload.get("result"), dict):
-        raise ValueError("Consulta Telegram inconclusiva")
+        raise TelegramSuspension(method, "Resultado ausente ou inválido.")
     return payload["result"]
+
+
+def require_right(data, field):
+    method = "getChatMember" if field == "can_post_messages" else "getChat"
+    value = data.get(field)
+    if value is False:
+        raise TelegramSuspension(method, f"{field} negado. Revise as permissões do bot.")
+    if value is not True:
+        raise TelegramSuspension(method, f"{field} ausente ou inválido. Permissão não comprovada.")
 
 
 def verified_type(settings, offers):
@@ -271,32 +320,44 @@ def verified_type(settings, offers):
     target = settings.telegram_chat_id
     chat = telegram_info(token, "getChat", chat_id=target)
     kind = chat.get("type")
-    if type(chat.get("id")) is not int or str(chat["id"]) != target or kind not in CHAT_TYPES:
-        return None
+    if type(chat.get("id")) is not int or str(chat["id"]) != target:
+        raise TelegramSuspension("getChat", "ID divergente ou inválido. Confira TELEGRAM_TEST_CHAT_ID.")
+    if not isinstance(kind, str) or kind not in CHAT_TYPES:
+        raise TelegramSuspension("getChat", "Tipo de conversa ausente ou não suportado.")
+    if (kind == "private") != (chat["id"] > 0):
+        raise TelegramSuspension("getChat", "Tipo incompatível com o sinal do ID.")
     if kind == "private":
-        # O Telegram não expõe permissões de grupo nem garante que o usuário não bloqueou o bot.
-        return kind if chat["id"] > 0 else None
-    if chat["id"] >= 0 or target != settings.telegram_test_chat_id:
-        return None
+        return kind
+    if target != settings.telegram_test_chat_id:
+        raise TelegramSuspension("getChat", "Destino coletivo exige TELEGRAM_TEST_CHAT_ID explícito.")
     bot = telegram_info(token, "getMe")
     if type(bot.get("id")) is not int or bot["id"] <= 0 or bot.get("is_bot") is not True:
-        return None
+        raise TelegramSuspension("getMe", "Identidade do bot não comprovada.")
     member = telegram_info(token, "getChatMember", chat_id=target, user_id=bot["id"])
     user = member.get("user")
     if (not isinstance(user, dict) or type(user.get("id")) is not int
             or user["id"] != bot["id"] or user.get("is_bot") is not True):
-        return None
+        raise TelegramSuspension("getChatMember", "Identidade do membro não confere com getMe.")
     status = member.get("status")
+    if status not in ("administrator", "member"):
+        reason = {"left": "Bot fora do destino.", "kicked": "Bot removido do destino.",
+                  "restricted": "Bot restrito. Revise as permissões."}
+        detail = reason.get(status) if isinstance(status, str) else None
+        raise TelegramSuspension("getChatMember", detail or "Status ausente ou não autorizado.")
     if kind == "channel":
-        return kind if status == "administrator" and member.get("can_post_messages") is True else None
+        if status != "administrator":
+            raise TelegramSuspension("getChatMember", "Canal exige bot administrador.")
+        # Para canais, can_post_messages rege tanto o texto quanto a foto.
+        require_right(member, "can_post_messages")
+        return kind
     if status == "administrator":
         return kind
     permissions = chat.get("permissions")
-    if status != "member" or not isinstance(permissions, dict) or permissions.get("can_send_messages") is not True:
-        return None
-    needs_photo = any(image_for(o.product) and telegram_size(o.text) <= TELEGRAM_CAPTION_MAX for o in offers)
-    if needs_photo and permissions.get("can_send_photos") is not True:
-        return None
+    if not isinstance(permissions, dict):
+        raise TelegramSuspension("getChat", "Permissões padrão do grupo indisponíveis.")
+    require_right(permissions, "can_send_messages")
+    if any(image_for(o.product) and telegram_size(o.text) <= TELEGRAM_CAPTION_MAX for o in offers):
+        require_right(permissions, "can_send_photos")
     return kind
 
 
@@ -330,14 +391,10 @@ def deliver(core, store, offers, settings):
     name = destination(settings)
     try:
         kind = verified_type(settings, offers)
-    except HttpError as exc:
-        if exc.retry_after > 0:
-            store.pause_destination(name, now(), exc.retry_after)
-        kind = None
-    except (OSError, ValueError, TypeError):
-        kind = None
-    if not kind:
-        print("Envio suspenso. Confira o ID, acesso ao Telegram e permissões do bot para texto, foto ou canal.")
+    except TelegramSuspension as exc:
+        if exc.wait > 0:
+            store.pause_destination(name, now(), exc.wait)
+        print("Envio suspenso •", exc)
         return Counter(suspensas=len(offers))
     if not authorized(offers, settings, kind):
         print("Nenhum envio autorizado.")
@@ -350,11 +407,13 @@ def deliver(core, store, offers, settings):
         p = offer.product
         stamp = now()
         if not review(p, settings, offer.link, stamp).allowed:
+            print(f"Oferta {i+1} suspensa • revalidação local da oferta ou do link recusada.")
             results["suspensas"] += 1
             continue
         store.stage([(p, [name], expires_at(p, settings))], stamp)
         job = store.claim(p, name, now())
         if job is None:
+            print(f"Oferta {i+1} suspensa • fila não liberou a reserva. Confira validade e pausa do destino.")
             results["suspensas"] += 1
             continue
         try:
@@ -419,6 +478,8 @@ def run(core, args):
             or (target.startswith("-") and not settings.telegram_test_chat_id)):
         print("Configure TELEGRAM_TEST_CHAT_ID com o ID numérico completo do destino autorizado.")
         return 2
+    origin = "TELEGRAM_TEST_CHAT_ID" if settings.telegram_test_chat_id else "TELEGRAM_CHAT_ID (privado)"
+    print("Destino do laboratório definido por", origin)
     settings = replace(settings, telegram_chat_id=target)
     categories = ({key.strip() for key in args.categories.split(",")}
                   if args.categories is not None else set())

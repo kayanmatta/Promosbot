@@ -70,6 +70,14 @@ class Channel(Protocol):
 
 # ---------------------------------------------------------------- Telegram
 
+def telegram_form(url: str, fields: dict) -> urllib.request.Request:
+    # O transporte usa http.client direto, sem o handler de formulários de urllib.
+    return urllib.request.Request(
+        url, data=urllib.parse.urlencode(fields).encode(), method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+
+
 class TelegramChannel:
     name = "telegram"
     kind = "html"
@@ -121,7 +129,7 @@ class TelegramChannel:
     def _call(self, method: str, data: dict[str, str], *, image: bytes | None = None) -> SendResult:
         url = f"https://api.telegram.org/bot{self.bot_token}/{method}"
         if image is None:
-            request = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode(), method="POST")
+            request = telegram_form(url, data)
         else:
             boundary = secrets.token_hex(24)
             parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
