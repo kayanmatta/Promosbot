@@ -58,6 +58,8 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 
 ## Fase 2 — Inteligência de promoções e achadinhos
 
+- [x] F.0 — Suspender preços inconclusivos até revalidação. 241 testes aprovados.
+
 - [ ] Mapear categorias do Mercado Livre e medir cobertura por página.
 - [ ] Corrigir viés do ranking por volume de vendas e dados ausentes. Avaliar achadinhos em ranking separado.
 - [ ] Evoluir o histórico por anúncio, definir retenção histórica e distinguir observações de cache de novas medições.

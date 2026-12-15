@@ -43,6 +43,7 @@ def _serialize_product(product: Product) -> str:
             "coupon_note": product.coupon_note,
             "price_context": product.price_context,
             "fetched_at": product.fetched_at.isoformat(),
+            "recheck_after": product.recheck_after.isoformat() if product.recheck_after else None,
             "sold_count": product.sold_count,
             "retry_channels": product.retry_channels,
         }
@@ -73,6 +74,7 @@ def _deserialize_product(raw: str) -> Product | None:
             coupon_note=data.get("coupon_note"),
             price_context=data.get("price_context"),
             fetched_at=fetched_at,
+            recheck_after=datetime.fromisoformat(data["recheck_after"]) if data.get("recheck_after") else None,
             retry_channels=tuple(data.get("retry_channels", ())),
             sold_count=int(data["sold_count"]) if data.get("sold_count") is not None else None,
         )
@@ -195,10 +197,15 @@ class SeenStore:
         return dict(self.conn.execute("""SELECT channel,MAX(updated_at) FROM delivery_queue
             WHERE attempts>0 GROUP BY channel"""))
 
-    def stage(self, entries, now: datetime, *, superseded=()) -> None:
+    def stage(self, entries, now: datetime, *, superseded=(), held=()) -> None:
         """Persiste o lote inteiro antes do primeiro envio, inclusive itens adiados por limites."""
         stamp = now.isoformat()
         with self.conn:
+            for item in held:
+                payload = _serialize_product(item)
+                self.conn.execute("""UPDATE delivery_queue SET payload=? WHERE dedupe_key=?
+                    AND state IN ('PENDING','RETRY')""", (payload, item.dedupe_key))
+                self.conn.execute("UPDATE backlog SET payload=? WHERE dedupe_key=?", (payload, item.dedupe_key))
             for key in superseded:
                 self.conn.execute("""UPDATE delivery_queue SET state='EXPIRED', updated_at=?,
                     last_error='superseded' WHERE dedupe_key=? AND state IN ('PENDING','RETRY')""",

@@ -32,6 +32,9 @@ class Product:
     sold_count: int | None = None  # unidades vendidas, quando a fonte informa de forma exata
     retry_channels: tuple[str, ...] = ()  # backlog: somente falhas confirmadas
 
+    recheck_after: datetime | None = None
+    unavailable: bool = False
+
     @property
     def discount_pct(self) -> float:
         if not self.original_price or self.original_price <= self.price:
@@ -59,6 +62,6 @@ class Product:
         return value
 
     def is_valid(self) -> bool:
-        return bool(self.title and self.price > 0 and self.currency == "BRL"
+        return bool(not self.unavailable and self.title and self.price > 0 and self.currency == "BRL"
                     and allowed_url(self.source, self.url)
                     and (not self.affiliate_url or allowed_url(self.source, self.affiliate_url, affiliate=True)))

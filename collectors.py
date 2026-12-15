@@ -39,6 +39,13 @@ def _normalize_item(source: str, index: int):
         logger.warning("Normalização fonte=%s item=%d erro=%s", source, index, type(exc).__name__)
 
 
+def _reject(collector, identity, *, unavailable=False):
+    # Só identidade e instante. Nunca transportar o preço ou link rejeitado.
+    if type(identity) in (str, int) and str(identity).strip():
+        key = str(identity)
+        collector.rejections[key] = Product(collector.source, key, "", "", 0, unavailable=unavailable)
+
+
 def _bump(stats: dict[str, int] | None, key: str) -> None:
     if stats is not None:
         stats[key] = stats.get(key, 0) + 1
@@ -205,6 +212,7 @@ class AwinFeedCollector:
         self.drops: Counter = Counter()
 
     def collect(self) -> list[Product]:
+        self.rejections = {}
         self.stale_seconds = 0
         now = self._clock()
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
@@ -226,6 +234,10 @@ class AwinFeedCollector:
                 with _normalize_item(self.source, number):
                     reason = _awin_rejection(row, self.queries)
                     if reason is not None:
+                        if not reason.startswith("fora"):
+                            _reject(self, row.get("aw_product_id") or row.get("merchant_product_id")
+                                    or row.get("merchant_deep_link") or row.get("aw_deep_link"),
+                                    unavailable=reason == "sem estoque")
                         drops[reason] += 1
                         _bump(stats, reason)
                         continue
@@ -289,6 +301,7 @@ class MercadoLivreCollector:
             raise
 
     def collect(self) -> list[Product]:
+        self.rejections = {}
         self.last_stats = {}
         products: list[Product] = []
         failures: list[str] = []
@@ -322,6 +335,8 @@ class MercadoLivreCollector:
                         products.append(product)
                         _bump(self.last_stats, "aceitos")
                     else:
+                        _reject(self, item.get("id") or item.get("permalink"),
+                                unavailable=item.get("available_quantity") == 0)
                         _bump(self.last_stats, "incompletos")
         if self.queries and len(failures) == len(self.queries):
             raise CollectorError("todas as buscas falharam: " + "; ".join(failures))
@@ -349,7 +364,7 @@ def _brl(*records):
 
 def _product_from_item(source: str, item: dict[str, Any], id_key: str, title_key: str,
                        url_key: str, price_key: str, original_key: str, image_key: str) -> Product | None:
-    if not _brl(item):
+    if not _brl(item) or item.get("available_quantity") == 0:
         return None
     price = parse_brl(item.get(price_key))
     title = str(item.get(title_key) or "").strip()
@@ -503,7 +518,11 @@ class ShopeeFeedCollector:
                 normalized = {_norm_key(k): (v or "") for k, v in row.items() if k}
                 reason = _shopee_rejection(normalized, self.queries, self.min_rating,
                                            self.categories, self.exclude)
+                if not _brl(normalized):
+                    reason = "moeda diferente de BRL"
                 if reason is not None:
+                    if not reason.startswith(("fora", "categoria", "palavra")):
+                        _reject(self, normalized.get("itemid") or normalized.get("product_link"))
                     drops[reason] += 1
                     _bump(stats, reason)
                     if reason == "palavra de SHOPEE_EXCLUDE" and self.exclude:
@@ -523,6 +542,7 @@ class ShopeeFeedCollector:
         return products
 
     def collect(self) -> list[Product]:
+        self.rejections = {}
         self.stale_seconds = 0
         now = self._clock()
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
@@ -574,6 +594,7 @@ class KabumCollector:
         self.last_stats: dict[str, int] = {}
 
     def collect(self) -> list[Product]:
+        self.rejections = {}
         products: list[Product] = []
         failures: list[str] = []
         self.last_stats = {}
@@ -598,6 +619,8 @@ class KabumCollector:
                 for number, item in enumerate(data.get("data", []) if isinstance(data, dict) else [], 1):
                     with _normalize_item(self.source, number):
                         product = self._to_product(item)
+                        if not product:
+                            _reject(self, item.get("id"), unavailable=(item.get("attributes") or {}).get("available") is False)
                         if product:
                             products.append(product)
         if self.categories and len(failures) == len(self.categories) * len(pages):
@@ -665,6 +688,7 @@ class GenericJsonCollector:
         self.last_stats: dict[str, int] = {}
 
     def collect(self) -> list[Product]:
+        self.rejections = {}
         try:
             data = self._fetch(self.api_url)
         except FETCH_ERRORS as exc:
@@ -679,6 +703,8 @@ class GenericJsonCollector:
                     self.source, item, "id", "title", "url", "price",
                     "original_price", "image_url",
                 )
+                if not product:
+                    _reject(self, item.get("id") or item.get("url"))
                 if product and matches_queries(product.title, self.queries):
                     products.append(product)
         self.last_stats = {"lidas": len(items), "aceitos": len(products)}

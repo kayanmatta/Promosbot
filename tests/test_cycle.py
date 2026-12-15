@@ -54,6 +54,44 @@ class CycleTests(unittest.TestCase):
     def tearDown(self):
         self.store.close()
 
+    def test_foreign_price_blocks_old_retry_until_revalidated(self):
+        tg = FakeChannel("telegram", fail=True)
+        run(settings(), [tg], self.store, [offer(1)])
+        later = NOW + timedelta(minutes=5)
+        foreign = offer(1, 95, at=later)
+        foreign.currency = "USD"
+        tg.fail = False
+        run(settings(), [tg], self.store, [foreign], now=later)
+        run(settings(), [tg], self.store, [offer(1)], now=later)
+        run(settings(), [tg], self.store, [], now=later)
+        self.assertEqual(len(tg.sent), 1)
+        run(settings(), [tg], self.store, [offer(1, 65, at=later + timedelta(seconds=1))],
+            now=later + timedelta(seconds=1))
+        self.assertIn("65,00", tg.sent[-1])
+
+    def test_malformed_price_keeps_attempt_and_expiry(self):
+        tg = FakeChannel("telegram", fail=True)
+        run(settings(), [tg], self.store, [offer(1)])
+        query = "SELECT state, attempts, expires_at, next_attempt FROM delivery_queue"
+        before = self.store.conn.execute(query).fetchone()
+        later = NOW + timedelta(minutes=5)
+        run(settings(), [tg], self.store, [offer(1, float("nan"), at=later)], now=later)
+        self.assertEqual(before, self.store.conn.execute(query).fetchone())
+        self.assertEqual(self.store.load_backlog()[0].recheck_after, later)
+
+    def test_marketplace_rejections_reach_queue(self):
+        from main import collect_products
+        from collectors import MercadoLivreCollector
+        tg = FakeChannel("telegram", fail=True)
+        run(settings(), [tg], self.store, [offer(1), offer(2)])
+        data = {"results": [{"id": "1", "currency_id": "USD"}, {"id": "2", "available_quantity": 0}]}
+        items, _ = collect_products([MercadoLivreCollector(["q"], fetch=lambda *_: data)])
+        for item in items:
+            item.fetched_at = NOW + timedelta(minutes=1)
+        run(settings(), [tg], self.store, items, now=NOW + timedelta(minutes=5))
+        self.assertEqual(len(tg.sent), 2)
+        self.assertEqual([p.external_id for p in self.store.load_backlog()], ["1"])
+
     def test_price_increase_and_missing_discount_retire_retry(self):
         tg = FakeChannel("telegram", fail=True)
         wa = FakeChannel("whatsapp:x")

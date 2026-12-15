@@ -247,10 +247,11 @@ def collect_products(collectors: list, stats=None) -> tuple[list[Product], list[
         info.update(status="stale" if stale else "partial" if getattr(collector, "partial", False)
                     else "ok", count=len(got), stale_seconds=stale)
         for index, item in enumerate(got, 1):
-            if valid_product(item):
+            if valid_product(item) or identifiable(item):
                 products.append(item)
             else:
                 logger.warning("Dados inválidos fonte=%s item=%d", collector.source, index)
+        products.extend(vars(collector).get("rejections", {}).values())
     return products, errors
 
 
@@ -277,15 +278,30 @@ def expires_at(product: Product, settings: Settings) -> datetime:
     return product.fetched_at + timedelta(minutes=minutes)
 
 
-def latest_observations(products, backlog) -> dict[str, Product]:
+def identifiable(item):
+    if not isinstance(item, Product):
+        return False
+    identity = item.external_id or item.url
+    try:
+        return all(isinstance(v, str) and v.strip() and v.encode("utf8")
+                   for v in (item.source, identity))
+    except UnicodeError:
+        return False
+
+
+def latest_observations(products, backlog, now=None) -> dict[str, Product]:
     best = {}
-    for index, product in enumerate([*backlog, *products], 1):
-        if not valid_product(product):
+    for index, item in enumerate([*backlog, *products], 1):
+        if not valid_product(item):
             logger.warning("Produto inválido na seleção item=%d", index)
-        else:
-            current = best.get(product.dedupe_key)
-            if current is None or product.fetched_at >= current.fetched_at:
-                best[product.dedupe_key] = product
+            if not identifiable(item):
+                continue
+            if not isinstance(item.fetched_at, datetime) or item.fetched_at.utcoffset() is None:
+                item = replace(item, price=0, fetched_at=now or datetime.now(timezone.utc))
+        current = best.get(item.dedupe_key)
+        if current is None or item.fetched_at > (current.recheck_after or current.fetched_at) or (
+                not current.recheck_after and item.fetched_at == current.fetched_at):
+            best[item.dedupe_key] = item
     return best
 
 
@@ -298,12 +314,14 @@ def pending_candidates(
     now: datetime,
 ) -> list[tuple[Product, list[str]]]:
     """Junta fila e produtos novos, remove duplicatas e devolve (produto, canais que ainda precisam)."""
-    return _eligible(latest_observations(products, backlog), store, channel_names, settings, now)
+    return _eligible(latest_observations(products, backlog, now), store, channel_names, settings, now)
 
 
 def _eligible(best, store, channel_names, settings, now):
     candidates = []
     for product in best.values():
+        if not valid_product(product) or product.recheck_after:
+            continue
         try:
             if now > expires_at(product, settings):
                 continue
@@ -401,7 +419,12 @@ def run_cycle(
     saved = store.load_backlog()
     known = {item.dedupe_key for item in saved}
     saved.extend(item for item in backlog if valid_product(item) and item.dedupe_key not in known)
-    latest = latest_observations(products, saved)
+    latest = latest_observations(products, saved, now)
+    held = []
+    for prior in saved:
+        observation = latest[prior.dedupe_key]
+        if not valid_product(observation) and not observation.unavailable:
+            held.append(replace(prior, recheck_after=observation.fetched_at))
     candidates = _eligible(latest, store, list(by_name), settings, now)
     report.candidates = len(candidates)
 
@@ -432,7 +455,8 @@ def run_cycle(
     refreshed = {p.dedupe_key for p in products if valid_product(p)
                  and p.dedupe_key in known and latest[p.dedupe_key] is p}
     store.stage(((p, names, expires_at(p, settings)) for p, names, _ in ready), now,
-                superseded=refreshed - selected_keys)
+                superseded=(refreshed - selected_keys) | {k for k in known if latest[k].unavailable},
+                held=held)
     remaining = settings.delivery_attempts_per_cycle
     last_attempt = store.destination_order()
     per_category: Counter = Counter()
@@ -650,7 +674,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 collectors = build_collectors(settings, diagnostic=True)
                 products, errors = collect_products(collectors)
-            for product in sorted(products, key=lambda p: p.discount_pct, reverse=True):
+            for product in sorted(filter(valid_product, products), key=lambda p: p.discount_pct, reverse=True):
                 tag = "afiliado" if product.affiliate_url else "sem afiliado"
                 print(f"{product.discount_pct:5.1f}%  {product.price:>10.2f}  {product.source:<12} {tag:<12} {redact(product.title, secrets)[:60]}")
             print("\nMotivos de descarte na coleta:")
