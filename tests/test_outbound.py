@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from tests import helpers  # noqa: F401
 from image_download import download
-from outbound import BlockedURL, open_request, parse_url
+from outbound import BlockedRedirect, BlockedURL, open_request, parse_url
 from utils import fetch_bytes, fetch_json
 
 
@@ -94,7 +94,7 @@ class OutboundTests(unittest.TestCase):
     def test_redirect_rechecks_dns_even_same_host(self):
         self.dns.side_effect = [[answer("93.184.216.34")], [answer("10.0.0.1")]]
         self.conn.getresponse.return_value = Reply("/image")
-        with self.assertRaises(BlockedURL):
+        with self.assertRaises(BlockedRedirect):
             download("https://images.example.org/start", 100, 5)
         self.assertEqual(self.socket.connect.call_count, 1)
 

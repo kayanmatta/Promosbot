@@ -43,6 +43,10 @@ class InvalidContent(ValueError):
     pass
 
 
+class ContentTooLarge(InvalidContent):
+    """Tamanho acima do orçamento de download ou expansão."""
+
+
 def remaining(deadline: float) -> float:
     seconds = deadline - time.monotonic()
     if seconds <= 0:
@@ -60,7 +64,7 @@ def bounded_read(stream, limit: int, deadline: float) -> bytes:
                 raise InvalidContent("Content-Length inválido")
             declared = int(length)
             if declared > limit:
-                raise InvalidContent("Resposta grande demais")
+                raise ContentTooLarge("Resposta grande demais")
     data = bytearray()
     read = getattr(stream, "read1", None) or stream.read
     while True:
@@ -70,7 +74,7 @@ def bounded_read(stream, limit: int, deadline: float) -> bytes:
         if not chunk:
             break
         if len(data) + len(chunk) > limit:
-            raise InvalidContent("Resposta grande demais")
+            raise ContentTooLarge("Resposta grande demais")
         data.extend(chunk)
     if declared is not None and declared != len(data):
         raise InvalidContent("Tamanho divergente")
@@ -80,10 +84,12 @@ def bounded_read(stream, limit: int, deadline: float) -> bytes:
 def feed_content(raw: bytes) -> bytes:
     policy = limits.get()
     if len(raw) > policy.feed_bytes:
-        raise InvalidContent("Feed grande demais")
+        raise ContentTooLarge("Feed grande demais")
     if raw.startswith(b"\x1f\x8b"):
         with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
             raw = bounded_read(stream, policy.expanded_bytes, time.monotonic() + policy.timeout_seconds)
-    if not raw.strip() or len(raw) > policy.expanded_bytes:
-        raise InvalidContent("Feed vazio ou grande demais")
+    if len(raw) > policy.expanded_bytes:
+        raise ContentTooLarge("Feed grande demais")
+    if not raw.strip():
+        raise InvalidContent("Feed vazio")
     return raw

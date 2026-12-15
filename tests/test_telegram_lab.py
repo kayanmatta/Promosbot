@@ -1,13 +1,22 @@
+import csv
 import io
+import socket
+import ssl
 import unittest
-from contextlib import ExitStack, redirect_stdout
+import urllib.error
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 import main
 import telegram_lab as lab
+from collection_budget import Exhausted
+from collectors import CollectorError
 from config import Settings
+from limits import Limits
 from models import Product
+from outbound import BlockedURL
 from storage import SeenStore
+from utils import HttpError
 
 
 def item(i=1, title="SSD 500 GB", original=100, **kwargs):
@@ -153,7 +162,8 @@ class LabCommand(unittest.TestCase):
         self.channels.assert_not_called()
         self.sources.assert_not_called()
         self.assertNotIn("test-secret", self.output.getvalue())
-        self.assertNotIn(self.settings.shopee_feed_url, self.output.getvalue())
+        if self.settings.shopee_feed_url:
+            self.assertNotIn(self.settings.shopee_feed_url, self.output.getvalue())
         return status, prompt.call_count
 
     def test_csv_to_telegram_and_repeat(self):
@@ -211,6 +221,87 @@ class LabCommand(unittest.TestCase):
         self.fetch.side_effect = TimeoutError("test-secret")
         self.assertEqual(self.execute(), (1,0))
         self.send.assert_not_called()
+
+    def assert_safe_failure(self, expected, status=1):
+        with redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(self.execute(args=("--strategy", "hibrido", "--limit", "1")), (status, 0))
+        output = self.output.getvalue() + errors.getvalue()
+        self.assertIn(expected, output)
+        for secret in ("test-secret", "private.invalid", "leak-canary", "signature=", "https://", "123456"):
+            self.assertNotIn(secret, output)
+        self.send.assert_not_called()
+        self.output.seek(0)
+        self.output.truncate()
+
+    def test_http_diagnostics(self):
+        for code, hint in [(401, "autenticação"), (403, "acesso negado"), (404, "endereço não encontrado"),
+                           (429, "limite"), (503, "indisponível"), (400, "requisição")]:
+            with self.subTest(code=code):
+                self.fetch.side_effect = HttpError(code, "leak-canary")
+                self.assert_safe_failure(f"HTTP {code} • {hint}")
+
+    def test_network_diagnostics(self):
+        private = "https://private.invalid/?signature=leak-canary"
+        for failure, hint in [(TimeoutError(private), "Tempo esgotado"),
+                              (urllib.error.URLError(TimeoutError(private)), "Tempo esgotado"),
+                              (socket.gaierror(private), "DNS"),
+                              (ssl.SSLError(private), "TLS"),
+                              (ConnectionResetError(private), "conexão"),
+                              (BlockedURL(), "segurança"),
+                              (Exhausted(private), "Orçamento"),
+                              (CollectorError(private, reason="csv_timeout"), "COLLECT_SECONDS"),
+                              (csv.Error(private), "processamento do CSV"),
+                              (CollectorError(private), "não classificada")]:
+            with self.subTest(kind=type(failure).__name__):
+                self.fetch.side_effect = failure
+                self.assert_safe_failure(hint)
+
+    def test_invalid_content_diagnostics(self):
+        for raw, hint in [(b"<html>leak-canary</html>", "Cabeçalho"),
+                          (b"title,price,product_link\n", "sem linhas"),
+                          (b"", "vazio"),
+                          (b"\xffleak-canary", "UTF-8"),
+                          (b"\x1f\x8b", "compactado"),
+                          (b'title,price,product_link\n"leak-canary', "processamento do CSV")]:
+            with self.subTest(hint=hint):
+                self.fetch.return_value = raw
+                self.assert_safe_failure(hint)
+
+    def test_missing_config_fails_before_fetch(self):
+        self.settings.shopee_feed_url = ""
+        self.assert_safe_failure("Configuração ausente", 2)
+        self.settings.shopee_feed_url = "http://private.invalid/?signature=leak-canary"
+        self.assert_safe_failure("SHOPEE_FEED_URL", 2)
+        self.fetch.assert_not_called()
+
+    def test_size_limit_is_not_a_csv_error(self):
+        self.settings.downloads = Limits(feed_bytes=32)
+        self.assert_safe_failure("DOWNLOAD_FEED_BYTES")
+
+    def test_transport_does_not_echo_http_body_or_redirect(self):
+        from tests.test_outbound import Reply
+
+        self.settings.shopee_feed_url = "https://private.invalid/?signature=leak-canary"
+        self.fetch.side_effect = lambda source, url: source._fetch(url)
+        for code, hint in [(401, "HTTP 401"), (302, "Redirecionamento bloqueado")]:
+            with self.subTest(code=code), patch("outbound._addresses", return_value=[]), \
+                    patch("outbound._exchange") as exchange:
+                response = Reply("http://private.invalid/?signature=leak-canary", b"test-secret leak-canary")
+                response.status = code
+                exchange.return_value.__enter__.return_value = response
+                self.assert_safe_failure(hint)
+                exchange.assert_called_once()
+
+    def test_invalid_settings_are_not_echoed(self):
+        self.settings.shopee_feed_url = "https://private.invalid/?signature=leak-canary"
+        self.settings.sort_by = "leak-canary"
+        self.assert_safe_failure("SORT_BY", 2)
+        self.settings.sort_by = "score"
+        self.settings.shopee_feed_url = "https://user:leak-canary@private.invalid"
+        self.assert_safe_failure("SHOPEE_FEED_URL", 2)
+        self.config.side_effect = PermissionError("leak-canary")
+        self.assert_safe_failure("configuração", 2)
+        self.fetch.assert_not_called()
 
     def test_bad_arguments_before_network(self):
         for args in (("--categories","typo"),("--categories",""),("--limit","11"),("--limit","0")):

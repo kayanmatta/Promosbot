@@ -27,6 +27,10 @@ class BlockedURL(ValueError):
         super().__init__("Destino HTTP não autorizado")
 
 
+class BlockedRedirect(BlockedURL):
+    """Recusa de um salto, sem guardar Location."""
+
+
 def parse_url(url: str):
     if (not url or len(url) > 8192 or "\\" in url
             or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url)):
@@ -151,16 +155,24 @@ def open_request(request, timeout, *, evolution=None):
             from collection_budget import active
             if active.get():
                 active.get().request()
-        addresses = _addresses(host, port, private)
+        try:
+            addresses = _addresses(host, port, private)
+        except BlockedURL:
+            if hop:
+                raise BlockedRedirect() from None
+            raise
         with _exchange(parts, host, port, addresses, method, headers, request.data, deadline) as response:
             if response.status in (301, 302, 303, 307, 308):
                 location = response.headers.get("Location")
                 if method != "GET" or request.data is not None or not location or hop == 5:
-                    raise BlockedURL()
-                target = urllib.parse.urljoin(url, location)
-                new, new_host, new_port = parse_url(target)
+                    raise BlockedRedirect()
+                try:
+                    target = urllib.parse.urljoin(url, location)
+                    new, new_host, new_port = parse_url(target)
+                except ValueError:
+                    raise BlockedRedirect() from None
                 if parts.scheme == "https" and new.scheme != "https":
-                    raise BlockedURL()
+                    raise BlockedRedirect()
                 if (parts.scheme, host, port) != (new.scheme, new_host, new_port):
                     headers = {k: v for k, v in headers.items() if k.lower() in ("accept", "user-agent")}
                 url = target

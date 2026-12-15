@@ -134,6 +134,23 @@ O filtro opcional --categories restringe as categorias normalizadas, após os fi
 3. Digite ENVIAR seguido de espaço e da quantidade exibida. O canal pode usar a imagem HTTPS do feed em domínio permitido e recorrer ao texto conforme disponibilidade. A revalidação é local. O comando não consulta a Open API, não inicia WhatsApp nem renova OAuth.
 4. Preserve .telegram-lab/shopee.db e proteja a pasta. A prévia guarda observações locais mesmo se cancelada. Uma confirmação incerta bloqueia nova entrega do item para aquele destino. Confira a conversa e o ID local da entrega antes de qualquer reconciliação manual. Não apague o banco para repetir um teste. A fila principal é independente.
 
+### Diagnóstico de falhas na coleta Shopee
+
+O laboratório encerra uma falha de configuração com código 2 e uma falha de coleta com 1, sem solicitar envio. A mensagem usa categorias locais e, quando disponível, o código HTTP. Não compartilhe URLs, parâmetros, tokens, corpo da resposta ou o arquivo de configuração ao pedir suporte.
+
+| Sinal | O que verificar |
+|---|---|
+| Configuração ausente ou inválida | Confira no ambiente local o campo indicado, permissões de leitura e UTF-8. Use a URL HTTPS completa do feed autorizado. |
+| HTTP 401 ou 403 | Confira validade do link e permissões no painel. Se persistir, consulte o suporte. A resposta não comprova expiração. |
+| HTTP 404 ou 410 | Verifique se o feed ainda existe e obtenha o link atual pelo painel. |
+| HTTP 429 ou 5xx | Respeite o intervalo do provedor. Em indisponibilidade do servidor, tente mais tarde. |
+| DNS, conexão, TLS ou tempo esgotado | Confira rede, relógio, certificados e prazo de download. O prazo de processamento CSV é separado do download. |
+| Redirecionamento ou destino bloqueado | Solicite um link HTTPS direto e autorizado. Mantenha a validação de rede e certificados. |
+| Tamanho ou conteúdo inválido | Confira os limites de bytes da transferência e da expansão, além da integridade do gzip. |
+| Cabeçalho, UTF-8 ou CSV | Confira se recebeu CSV separado por vírgulas, com title, price e product_link, em vez de HTML de login. Verifique aspas, campos muito longos e existência de linhas de produtos. |
+
+Uma coleta concluída com zero ofertas elegíveis tem diagnóstico próprio de filtros. A mensagem antiga CollectorError sozinha não identifica o motivo da falha de coleta.
+
 ## Fontes
 
 ### Shopee (feed de produto do painel de afiliados)

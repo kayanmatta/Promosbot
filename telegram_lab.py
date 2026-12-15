@@ -14,7 +14,8 @@ import selection
 from affiliate import AffiliateLinkBuilder, Link
 from categories import LABELS
 from discount_quality import assess
-from collectors import ShopeeFeedCollector
+from collectors import CollectorError, ShopeeFeedCollector
+from outbound import BlockedURL, parse_url
 from config import Settings
 from availability import expires_at
 from notifiers import TelegramChannel, SendResult
@@ -44,6 +45,43 @@ def destination(settings):
 
 
 LAB = Path(__file__).resolve().parent / ".telegram-lab"
+
+
+FEED_GUIDANCE = {
+    "redirect": "Redirecionamento bloqueado. Confira o link HTTPS direto do feed no painel da Shopee.",
+    "security": "Bloqueio de segurança. Verifique o destino público oficial e o DNS. Mantenha as proteções.",
+    "size": "Tamanho excedido. Confira DOWNLOAD_FEED_BYTES e DOWNLOAD_EXPANDED_BYTES e o tamanho do CSV.",
+    "content": "Feed vazio ou resposta incompleta. Confira a geração e a integridade do arquivo no painel.",
+    "budget": "Orçamento de coleta esgotado. Confira os limites de requisições e tempo por fonte.",
+    "timeout": "Tempo esgotado no download. Verifique a conexão e DOWNLOAD_TIMEOUT_SECONDS antes de repetir.",
+    "csv_timeout": "Tempo esgotado ao processar o CSV. Confira o tamanho do feed e COLLECT_SECONDS.",
+    "dns": "Falha de DNS. Confira o link oficial e a resolução de nomes da rede.",
+    "tls": "Falha TLS. Confira o relógio do sistema e os certificados. Não desative a validação.",
+    "connection": "Falha de conexão. Confira a rede e a disponibilidade da Shopee antes de repetir.",
+    "gzip": "Arquivo compactado inválido ou truncado. Solicite um novo feed CSV ou gzip.",
+    "encoding": "Formato inválido. Confira se o arquivo é CSV em UTF-8, simples ou gzip.",
+    "header": "Cabeçalho inválido. Confira se o CSV usa vírgulas e contém title, price e product_link.",
+    "rows": "CSV sem linhas de produtos. Confira a geração do catálogo no painel.",
+    "csv": "Erro no processamento do CSV. Confira aspas, campos muito longos e integridade da exportação.",
+}
+
+
+def feed_diagnostic(error):
+    # Nunca interpolar o texto da exceção, URLs, cabeçalhos ou dados do feed.
+    status = error.status
+    if error.reason == "http" and type(status) is int and 100 <= status <= 599:
+        hints = {
+            401: "autenticação exigida ou recusada. Confira a validade do link no painel de afiliados.",
+            403: "acesso negado. Confirme as permissões do feed com a Shopee.",
+            404: "endereço não encontrado. Copie novamente o link do feed de produtos.",
+            410: "recurso removido. Verifique se o painel oferece um novo link.",
+            408: "tempo esgotado no servidor. Tente novamente mais tarde.",
+            429: "limite de requisições. Aguarde a janela indicada pelo provedor antes de repetir.",
+        }
+        fallback = ("indisponível no servidor. Tente novamente mais tarde." if status >= 500
+                    else "requisição recusada. Confira o link e o acesso no painel.")
+        return f"HTTP {status} • {hints.get(status, fallback)}"
+    return FEED_GUIDANCE.get(error.reason, "Falha não classificada. Confira o feed e a configuração local.")
 
 
 class LabFeed(ShopeeFeedCollector):
@@ -296,9 +334,25 @@ def lab_path(settings):
 
 def run(core, args):
     started = time.monotonic()
-    settings = Settings.from_env(read_only=True)
-    if not settings.shopee_feed_url or not settings.telegram_configured:
-        print("Configure SHOPEE_FEED_URL, TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID.")
+    try:
+        settings = Settings.from_env(read_only=True)
+    except (OSError, ValueError):
+        print("Erro de configuração. Confira permissões, codificação UTF-8 e valores locais.")
+        return 2
+    if not settings.shopee_feed_url:
+        print("Configuração ausente. Defina SHOPEE_FEED_URL com o link do painel de afiliados.")
+        return 2
+    if not settings.shopee_feed_url.startswith("https://"):
+        print("SHOPEE_FEED_URL inválida. Use o link HTTPS do feed de produtos da Shopee.")
+        return 2
+    try:
+        parse_url(settings.shopee_feed_url)
+    except BlockedURL:
+        print("SHOPEE_FEED_URL inválida ou bloqueada por segurança. "
+              "Use o link HTTPS público sem credenciais embutidas.")
+        return 2
+    if not settings.telegram_configured:
+        print("Configuração incompleta. Confira TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID.")
         return 2
     if not re.fullmatch(r"[1-9][0-9]{0,18}", settings.telegram_chat_id):
         print("Use somente o identificador numérico positivo de uma conversa privada.")
@@ -315,7 +369,12 @@ def run(core, args):
     errors = settings.validate(dry_run=True)
     if errors:
         for error in errors:
-            print("Configuração inválida:", redact(error, settings.secrets()))
+            # Alguns validadores incluem o valor recebido depois do nome do campo.
+            field = re.match(r"[A-Z][A-Z0-9_]+\b", error)
+            if field:
+                print("Configuração inválida. Confira", field.group())
+            else:
+                print("Configuração inválida. Confira os filtros de desconto e os limites locais.")
         return 2
     database = lab_path(settings)
     lock = core.InstanceLock(str(database) + ".lock")
@@ -325,7 +384,11 @@ def run(core, args):
     token = limits.set(settings.downloads)
     try:
         with SeenStore(str(database)) as store:
-            products = collect(settings, store)
+            try:
+                products = collect(settings, store)
+            except CollectorError as exc:
+                print("Falha na coleta Shopee •", feed_diagnostic(exc))
+                return 1
             offers = prepare(core, store, products, settings, args.strategy or "promocoes", categories)
             print(f"Processamento até a prévia: {time.monotonic()-started:.2f} s")
             results = deliver(core, store, offers, settings)

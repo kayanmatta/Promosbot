@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import http.client
 import io
 import logging
 import re
+import socket
+import ssl
 import time
+import urllib.error
 import urllib.parse
 import xml.etree.ElementTree as ET
 import zlib
@@ -17,11 +21,12 @@ from functools import wraps
 from commercial import Availability, attach
 from discovery import Planner
 from identity import attributes
-from collection_budget import Budget, Policy, active, Exhausted
+from collection_budget import Budget, Exhausted, Policy, active
 from typing import Any, Callable
 
 from mercadolivre_auth import MlAuthError
-from limits import InvalidContent, feed_content
+from limits import ContentTooLarge, InvalidContent, feed_content
+from outbound import BlockedRedirect, BlockedURL
 from models import Product
 from utils import HttpError, fetch_bytes, fetch_json, normalize, parse_brl
 
@@ -29,7 +34,10 @@ logger = logging.getLogger(__name__)
 
 
 class CollectorError(RuntimeError):
-    pass
+    def __init__(self, *args, reason=None, status=None):
+        super().__init__(*args)
+        self.reason = reason
+        self.status = status
 
 
 FETCH_ERRORS = (HttpError, OSError, EOFError, ValueError, csv.Error, ET.ParseError, http.client.HTTPException, zlib.error)
@@ -596,6 +604,34 @@ def _shopee_product(
     )
 
 
+class _ShopeeFormat(InvalidContent):
+    """Marcador interno do parser, sem dados da linha."""
+
+
+def _shopee_failure(exc):
+    # Somente categorias locais e código numérico atravessam a fronteira do coletor.
+    if isinstance(exc, (HttpError, urllib.error.HTTPError)):
+        status = exc.status
+        if type(status) is int and 100 <= status <= 599:
+            return CollectorError("HTTP Shopee", reason="http", status=status)
+    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, OSError):
+        exc = exc.reason
+    if isinstance(exc, _ShopeeFormat):
+        return CollectorError("Formato Shopee", reason=exc.args[0])
+    for error_type, reason in (
+        (BlockedRedirect, "redirect"), (BlockedURL, "security"),
+        (ContentTooLarge, "size"), (InvalidContent, "content"),
+        (Exhausted, "budget"), (TimeoutError, "timeout"),
+        (socket.gaierror, "dns"), (ssl.SSLError, "tls"),
+        ((gzip.BadGzipFile, EOFError, zlib.error), "gzip"),
+        ((OSError, http.client.HTTPException), "connection"),
+        (UnicodeDecodeError, "encoding"), (csv.Error, "csv"),
+    ):
+        if isinstance(exc, error_type):
+            return CollectorError("Falha no feed Shopee", reason=reason)
+    return CollectorError("Falha no feed Shopee")
+
+
 class ShopeeFeedCollector:
     """Lê o feed de produto da Shopee (CSV). Cada linha já traz o link de afiliado (product_short_link).
     O painel atualiza o feed uma vez por dia, então a leitura é espaçada."""
@@ -632,13 +668,13 @@ class ShopeeFeedCollector:
         text = feed_content(raw).decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(text), strict=True)
         if not {"title", "price", "product_link"} <= {_norm_key(k) for k in reader.fieldnames or []}:
-            raise InvalidContent("Cabeçalho Shopee inválido")
+            raise _ShopeeFormat("header")
         products = []
         drops: Counter = Counter()
         total = 0
         for number, row in enumerate(reader, 1):
             if self.budget.clock() >= self.budget.end:
-                raise CollectorError("Prazo do feed")
+                raise CollectorError("Prazo do feed", reason="csv_timeout")
             with _normalize_item(self.source, number):
                 total += 1
                 _bump(stats, "lidas")
@@ -666,7 +702,7 @@ class ShopeeFeedCollector:
                     _bump(stats, "aceitos")
         self.drops = drops
         if not total:
-            raise InvalidContent("Feed sem linhas")
+            raise _ShopeeFormat("rows")
         self.rows_read = total
         return products
 
@@ -684,7 +720,7 @@ class ShopeeFeedCollector:
             except FETCH_ERRORS as exc:
                 self.stale_seconds = max(1, int(now - self._cached_at))
                 if self._cache is None:
-                    raise CollectorError(f"feed da Shopee falhou: {type(exc).__name__}") from None
+                    raise _shopee_failure(exc) from None
                 logger.warning("Shopee: feed falhou, usando cache anterior (%s)", type(exc).__name__)
                 return AwinFeedCollector._as_fresh(self._cache, True, True)
             self.last_stats = stats
