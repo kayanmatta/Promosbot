@@ -165,3 +165,4 @@ A partir de M, entregar cada funcionalidade com banco, API, interface, seguranç
 ## K.9 — Laboratório comercial Shopee e Telegram
 
 - K.9.1 • Diagnóstico local. Coleta e dry-run percorrem fontes configuradas. O ciclo normal também abre a fila principal e pode iniciar WhatsApp. Nenhum dos três oferece prévia vinculada à confirmação de um destino privado. Reutilizar o coletor CSV, filtros, rankings, formatador HTML, fila e canal Telegram em comando isolado. O coletor registra a leitura local e não atesta atualização na origem nem comissão.
+- K.9.2 • Prévia isolada de até dez itens do CSV, com estratégias, filtros de categoria, ranking local e HTML do Telegram.

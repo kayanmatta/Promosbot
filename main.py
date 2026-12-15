@@ -748,7 +748,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--collect-only", action="store_true", help="só coleta e lista os produtos")
     parser.add_argument("--limit", type=int, help="sobrescreve MAX_POSTS_PER_CYCLE")
     parser.add_argument("--verbose", action="store_true", help="log em DEBUG")
+    parser.add_argument("--telegram-test", action="store_true", help="laboratório Shopee e Telegram privado")
+    parser.add_argument("--strategy", choices=("promocoes", "achadinhos", "hibrido"))
+    parser.add_argument("--categories", help="IDs de categorias separados por vírgula")
     args = parser.parse_args(argv)
+    if args.telegram_test:
+        if args.demo or args.once or args.dry_run or args.collect_only or args.verbose:
+            parser.error("--telegram-test exige execução isolada")
+        import telegram_lab
+        try:
+            return telegram_lab.run(sys.modules[__name__], args)
+        except (KeyboardInterrupt, EOFError):
+            print("Laboratório interrompido.")
+            return 1
+        except Exception as exc:
+            print(f"Laboratório interrompido ({type(exc).__name__}).")
+            return 1
+    if args.strategy or args.categories is not None:
+        parser.error("--strategy e --categories exigem --telegram-test")
 
     dry_run = args.dry_run or args.demo or args.collect_only
     if args.demo:
