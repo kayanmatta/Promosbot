@@ -34,9 +34,27 @@ class Backup(unittest.TestCase):
         unrelated = self.folder / "other.sqlite"
         unrelated.touch()
         latest = backup(self.db, self.folder, 1)
-        self.assertEqual(set(self.folder.iterdir()), {latest, unrelated})
+        self.assertEqual(set(self.folder.glob('*.sqlite')), {latest, unrelated})
         with self.assertRaises(ValueError):
             backup(self.db, self.folder, 0)
+
+    def test_clock_ties_and_rollback(self):
+        stamp = int(self.archive.name.split("-")[2])
+        with patch("backup_admin.time.time_ns", side_effect=[stamp, stamp-1]), patch("backup_admin.uuid4") as uid:
+            uid.return_value.hex = "f"*32
+            first = backup(self.db, self.folder, 2)
+            uid.return_value.hex = "0"*32
+            second = backup(self.db, self.folder, 1)
+        self.assertGreater(second.name, first.name)
+        self.assertEqual(list(self.folder.glob("*.sqlite")), [second])
+
+    def test_concurrent_writer(self):
+        lock = InstanceLock(next(self.folder.glob("*.lock")))
+        self.assertTrue(lock.acquire())
+        self.addCleanup(lock.release)
+        with self.assertRaises(RuntimeError):
+            backup(self.db, self.folder, 1)
+        self.assertTrue(self.archive.exists())
 
     def test_active(self):
         lock = InstanceLock(str(self.db) + ".lock")

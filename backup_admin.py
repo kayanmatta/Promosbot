@@ -47,12 +47,17 @@ def copy_database(source, target):
     source.backup(target, pages=256, progress=progress)
 
 
-def snapshot(source, folder, prefix):
+def private_folder(folder):
     if not folder.is_absolute() or folder.is_symlink():
         raise ValueError("diretório absoluto necessário")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     if os.name == "posix" and folder.stat().st_mode & 0o077:
         raise ValueError("use diretório privado")
+
+
+
+def snapshot(source, folder, prefix, sequence=None):
+    private_folder(folder)
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         stage = Path(tmp) / "snapshot"
         stage.touch(mode=0o600, exist_ok=False)
@@ -60,7 +65,8 @@ def snapshot(source, folder, prefix):
             copy_database(source, target)
             target.execute("PRAGMA journal_mode=DELETE")
             validate(target)
-        final = folder / f"{prefix}-{time.time_ns():020d}-{uuid4().hex}.sqlite"
+        stamp = time.time_ns() if sequence is None else sequence
+        final = folder / f"{prefix}-{stamp:020d}-{uuid4().hex}.sqlite"
         os.link(stage, final)
         return final
 
@@ -70,15 +76,26 @@ def backup(db, folder, keep=7):
     if not 1 <= keep <= 365:
         raise ValueError("retenção inválida")
     prefix = "promos-" + hashlib.sha256(str(db).encode()).hexdigest()[:16]
-    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as source:
-        result = snapshot(source, folder, prefix)
-    pattern = re.compile(prefix + r"-[0-9]{20}-[0-9a-f]{32}\.sqlite")
-    older = sorted(p for p in folder.iterdir() if pattern.fullmatch(p.name)
-                   and p.name < result.name and not p.is_symlink() and p.is_file()
-                   and not p.samefile(db) and p.stat().st_nlink == 1)
-    for path in older[:max(0, len(older) + 1 - keep)]:
-        path.unlink()
-    return result
+    private_folder(folder)
+    lock = InstanceLock(folder / f".{prefix}.lock")
+    if not lock.acquire():
+        raise RuntimeError("backup em andamento")
+    try:
+        pattern = re.compile(prefix + r"-[0-9]{20}-[0-9a-f]{32}\.sqlite")
+        older = sorted(p for p in folder.iterdir() if pattern.fullmatch(p.name)
+                       and not p.is_symlink() and p.is_file()
+                       and not p.samefile(db) and p.stat().st_nlink == 1)
+        last = int(older[-1].name.split("-")[2]) if older else -1
+        sequence = max(time.time_ns(), last + 1)
+        if sequence >= 10**20:
+            raise ValueError("sequência de backup inválida")
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as source:
+            result = snapshot(source, folder, prefix, sequence)
+        for path in older[:max(0, len(older) + 1 - keep)]:
+            path.unlink()
+        return result
+    finally:
+        lock.release()
 
 
 def restore(db, archive, folder, confirm):
