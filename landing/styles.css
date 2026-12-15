@@ -28,3 +28,25 @@ main { overflow: clip; background: radial-gradient(ellipse 55% 530px at 82% 210p
   .intro { margin-inline: 0 }
   .art { width: 100% }
 }
+nav { display: none; gap: 32px; color: var(--muted); font-weight: 550 }
+.cta,button,article a,dialog a { display: inline-flex; align-items: center; justify-content: center; gap: 18px; border: 0; border-radius: 12px; padding: 14px 24px; font: inherit; font-weight: 700; cursor: pointer; color: white; background: linear-gradient(108deg,var(--purple),#7125d4); box-shadow: 0 6px 30px #7628ff30 }
+.cta b { font-size: 1.36rem; line-height: 1 }
+header .cta { padding: 10px 14px; font-size: .88rem; display: none }
+.benefits { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 16px; font-size: .85rem; color: var(--muted); margin-top: 20px }
+.benefits span::before { content: "✓ "; color: #be99ff }
+.block { padding-block: 58px; border-top: 1px solid var(--line) }
+h2 { font-size: clamp(1.9rem,3.4vw,2.8rem); margin-bottom: 14px }
+.block p:not(.label),dialog p { color: var(--muted) }
+#cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(100%,245px),1fr)); margin-top: 35px }
+article,dialog { background: linear-gradient(130deg,#1d172e,#13111e); padding: 24px; border-radius: 20px; border: 1px solid var(--line); position: relative }
+article { display: flex; flex-direction: column; align-items: flex-start; gap: 12px }
+article img { width: 50px; padding: 12px; background: #30204e; border-radius: 15px; margin-bottom: 10px }
+article h3 { font-size: 1.24rem }
+article p { font-size: .94rem; flex: 1 }
+small { position: absolute; right: 20px; top: 30px; padding: 3px 11px; color: #d4c6ee; background: #ffffff08; border: 1px solid #ffffff17; border-radius: 30px }
+dialog { width: min(90%,420px); color: white }
+dialog::backdrop { background: #050411dd }
+dialog div { display: grid; gap: 10px; margin-top: 18px }
+dialog button { background: transparent; box-shadow: none }
+@media(min-width: 520px) { header .cta { display: flex } }
+@media(min-width: 850px) { nav { display: flex } .benefits { justify-content: start } }

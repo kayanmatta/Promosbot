@@ -1,0 +1,90 @@
+[
+  {
+    "id": "gerais",
+    "name": "Ofertas gerais",
+    "description": "Uma seleção variada para o dia a dia.",
+    "icon": "gerais",
+    "order": 1,
+    "visible": true,
+    "launched": false,
+    "whatsapp": null,
+    "telegram": null
+  },
+  {
+    "id": "tecnologia",
+    "name": "Tecnologia",
+    "description": "Celulares, computadores e acessórios.",
+    "icon": "tecnologia",
+    "order": 2,
+    "visible": true,
+    "launched": false,
+    "whatsapp": null,
+    "telegram": null
+  },
+  {
+    "id": "games",
+    "name": "Games",
+    "description": "Consoles, jogos e itens para seu setup.",
+    "icon": "games",
+    "order": 3,
+    "visible": true,
+    "launched": false,
+    "whatsapp": null,
+    "telegram": null
+  },
+  {
+    "id": "casa",
+    "name": "Casa e decoração",
+    "description": "Móveis, iluminação e organização.",
+    "icon": "casa",
+    "order": 4,
+    "visible": true,
+    "launched": false,
+    "whatsapp": null,
+    "telegram": null
+  },
+  {
+    "id": "pets",
+    "name": "Pets",
+    "description": "Alimentação, brinquedos e cuidados.",
+    "icon": "pets",
+    "order": 5,
+    "visible": true,
+    "launched": false,
+    "whatsapp": null,
+    "telegram": null
+  },
+  {
+    "id": "achadinhos",
+    "name": "Achadinhos",
+    "description": "Ideias criativas e pequenas utilidades.",
+    "icon": "achadinhos",
+    "order": 6,
+    "visible": true,
+    "launched": false,
+    "whatsapp": null,
+    "telegram": null
+  },
+  {
+    "id": "moda",
+    "name": "Moda e acessórios",
+    "description": "Roupas, calçados e acessórios.",
+    "icon": "moda",
+    "order": 7,
+    "visible": true,
+    "launched": false,
+    "whatsapp": null,
+    "telegram": null
+  },
+  {
+    "id": "eletros",
+    "name": "Eletrodomésticos",
+    "description": "Da cozinha à lavanderia.",
+    "icon": "eletros",
+    "order": 8,
+    "visible": true,
+    "launched": false,
+    "whatsapp": null,
+    "telegram": null
+  }
+]

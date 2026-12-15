@@ -6,21 +6,37 @@
   <link rel="icon" href="/assets/brand/favicon.png">
   <link rel="stylesheet" href="/styles.css">
   <title>KW Promos | Promoções, ofertas e achadinhos</title>
+  <script defer src="/app.js"></script>
 </head>
 <body>
-<header class="wrap"><a class="brand" href="/" aria-label="KW Promos, início"><img src="/assets/brand/small.webp" width="60" height="47" alt="">KW<span>Promos</span></a></header>
+<header class="wrap"><a class="brand" href="/" aria-label="KW Promos, início"><img src="/assets/brand/small.webp" width="60" height="47" alt="">KW<span>Promos</span></a><nav><a href="#comunidades">Comunidades</a><a href="#como">Como funciona</a><a href="#sobre">Sobre nós</a></nav>
+  <a class="cta" href="#comunidades">Ver comunidades ↗</a></header>
 <main>
   <section class="hero wrap">
     <div>
       <p class="label">Promoções • Ofertas • Achadinhos</p>
       <h1>Compre melhor.<br><span>Economize mais.</span></h1>
       <p class="intro">Descubra oportunidades, encontre produtos incríveis e receba ofertas selecionadas diretamente no seu celular.</p>
+      <a class="cta" href="#comunidades">Conhecer comunidades <b aria-hidden="true">→</b></a>
+      <div class="benefits" aria-label="Benefícios no lançamento"><span>Acesso gratuito</span><span>Ofertas selecionadas</span><span>Sem compromisso</span></div>
     </div>
     <div class="art" aria-hidden="true">
       <img src="/assets/brand/kw.webp" width="880" height="690" alt="">
       <i>✦</i><i>✦</i><i>✦</i>
     </div>
   </section>
+  <section class="block wrap" id="comunidades">
+    <p class="label">Comunidades</p>
+    <h2>Qual é a sua praia?</h2>
+    <p>Escolha seus temas favoritos. Quando os convites abrirem, você poderá entrar de graça.</p>
+    <div id="cards" aria-live="polite"><noscript>Ative o JavaScript para consultar as comunidades.</noscript></div>
+  </section>
+  <dialog aria-labelledby="choice">
+    <h2 id="choice">Comunidade</h2>
+    <p>Onde quer receber as ofertas?</p>
+    <div></div>
+    <form method="dialog"><button autofocus>Fechar</button></form>
+  </dialog>
 </main>
 </body>
 </html>
