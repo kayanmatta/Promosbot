@@ -74,7 +74,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] G.2 — Associar anúncios por evidências estruturadas compatíveis. Ampliar cobertura depende de dados das fontes.
 - [x] G.3 — Histórico analítico por anúncio e produto com retenção e controle de cache.
 - [ ] Calcular os menores preços históricos.
-- [ ] Ampliar a detecção de descontos enganosos.
+- [x] G.4 — Sinais explicáveis de desconto para revisão. Calibração comercial pendente.
 - [ ] Avaliar ofertas sem preço original.
 - [ ] Equilibrar o ranking considerando a confiança nos dados.
 - [ ] Calcular o preço efetivo com cupons aplicáveis.

@@ -76,6 +76,8 @@ A equivalência exige evidência estruturada compatível. Confira o motivo no ca
 
 Para analisar preços, use `store.history(before=instante, canonical_id=produto, days=30, current=preco)` ou passe `listing_id` no lugar de `canonical_id`. Use um instante com fuso. A consulta exclui esse instante. Janelas de 1 a 180 dias incluem 7, 30, 90 e 180. Confira `sufficient` antes de interpretar a referência.
 
+Para revisar descontos, chame `discount_quality.assess(oferta, historico)` com a série da variante correta e corte em `oferta.fetched_at`. O resultado contém sinais explicados e confiança heurística. Não altera a fila nem atribui fraude a uma loja.
+
 ## Descoberta por ciclo
 
 O Mercado Livre alterna `SEARCH_QUERIES` com grupos de termos definidos em `CATEGORY_QUERIES`. Os nomes internos estão em [categories.py](categories.py). Cada termo usa a busca existente. A categoria do anúncio vem dos dados recebidos ou de palavras do título. Uma classificação ambígua fica em Outros.

@@ -31,6 +31,7 @@ class History:
     latest_at: datetime | None
     currency: str
     window: int
+    spreads: tuple
 
 
 def history(conn, *, before, listing_id=None, canonical_id=None, currency="BRL",
@@ -71,4 +72,5 @@ def history(conn, *, before, listing_id=None, canonical_id=None, currency="BRL",
     return History(low, high, center, fmean(centers) if count else None, latest,
                    count, len(daily), len(per_source), change, age, min(1, len(daily) / days),
                    len(daily) >= min_days, daily, {s: median(v) for s, v in per_source.items()},
-                   datetime.fromisoformat(last) if last else None, currency, days)
+                   datetime.fromisoformat(last) if last else None, currency, days,
+                   tuple(100 * (max(v) / min(v) - 1) for v in per_day.values() if len(v) > 1))

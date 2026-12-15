@@ -115,6 +115,10 @@ O schema 8 cria `observations` por versão de anúncio, moeda e instante UTC de 
 
 A janela móvel inclui o início e exclui o instante avaliado. Agrupa preços pela mediana de cada fonte em cada data UTC, toma a mediana das fontes do dia e calcula média e mediana desses valores diários. Mínimo, máximo, último e contagem usam as leituras individuais. Idade mede dias desde a primeira leitura da janela. Cobertura divide datas observadas pela duração, limitada a 100%. A variação é 100 × (preço atual / mediana − 1). A suficiência exige cinco datas distintas por padrão, ajustável com `min_days`.
 
+### Qualidade histórica para revisão
+
+Passe `Thresholds` a `assess` para ajustar as hipóteses iniciais. São sinais de possível desconto artificial uma referência da loja 40% acima da mediana, anúncio de 30% ou mais com preço a até 5% da mediana, preço final acima da mediana mesmo com desconto anunciado ou alta de 25% na última leitura em três dias frente à mediana de dias anteriores seguida de redução. Dados inválidos e divergência mediana de pelo menos 35% entre extremos de fontes no mesmo dia pedem revisão. Sem amostra suficiente, a qualidade fica indeterminada. Na ausência de sinais, queda histórica de 10% é favorável e as demais são comuns. A confiança só chega a alta com sete dias e cobertura de 50%. Os limites não foram validados comercialmente.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.
