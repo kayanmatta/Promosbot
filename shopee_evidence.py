@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 
 import identity
+from shopee_description import description_text
 from utils import normalize
 
 
@@ -41,7 +42,7 @@ def unique_object(pairs):
     return result
 
 
-def parse_attributes(text):
+def parse_attributes(text, observe=None):
     """Reconhece representações genéricas. Nunca interpreta texto livre como código."""
     if not text:
         return "ausente", []
@@ -55,6 +56,8 @@ def parse_attributes(text):
         return "json_invalido", []
     if len(obj) > 64:
         return "excessivo", []
+    if observe is not None:
+        observe(obj)
     if isinstance(obj, dict):
         shape = "objeto_aninhado" if any(isinstance(v, (dict, list)) for v in obj.values()) else "objeto"
         return shape, list(obj.items())
@@ -97,7 +100,7 @@ def measures(text):
                     yield field, number.replace(",", ".") + suffix
 
 
-def enrich(row):
+def enrich(row, observe=None):
     facts = defaultdict(dict)
     ambiguous = set()
     inferred = defaultdict(dict)
@@ -129,13 +132,13 @@ def enrich(row):
         field = field_name(key)
         if field:
             add(field, row[key], key)
-    shape, entries = parse_attributes((row.get(ATTRIBUTE) or "").strip())
+    shape, entries = parse_attributes((row.get(ATTRIBUTE) or "").strip(), observe)
     for key, raw in entries:
         field = field_name(key)
         if field:
             add(field, raw, ATTRIBUTE + "." + key.strip())
 
-    description = (row.get("description") or "").strip()[:2048]
+    description, status = description_text((row.get("description") or "").strip())
     for origin, text in (("title", (row.get("title") or "")[:1024]), ("description", description)):
         if OPTIONS.search(normalize(text)):
             ambiguous.add("price_variant")
@@ -156,7 +159,7 @@ def enrich(row):
     if ambiguous.intersection({"capacity", "pack", "voltage", "size", "color", "model"}):
         ambiguous.add("price_variant")
     return {
-        "description": description or None, "attributes_format": shape,
+        "description": description or None, "description_status": status, "attributes_format": shape,
         "explicit": explicit, "normalized": profile,
         "inferred": {k: v for k, v in inferred.items() if v},
         "conflicts": {k: list(v.values()) for k, v in facts.items() if k in ambiguous and v},

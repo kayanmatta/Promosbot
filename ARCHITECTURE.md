@@ -297,3 +297,10 @@ O leitor experimental aceita rótulos explícitos em colunas, objeto JSON plano 
 ## Taxonomia comercial independente
 
 families.classify_family aplica termos delimitados em português e inglês sobre os primeiros 1024 caracteres do título normalizado. Reutiliza categories.classify e marcadores de compatibilidade de matching. A categoria ampla é contexto. A família descreve o tipo de item e o grupo reúne famílias próximas. Marcadores de reposição e acessórios têm precedência sobre menções ao produto. Conflitos sem regra de especificidade, conjuntos detectados e referências insuficientes retornam unknown. As regras podem perder sinônimos ou interpretar mal títulos compostos. A leitura é sob demanda, sem persistência, alteração de identidade ou cota de publicação.
+## K.10.3.1 — Amostragem e limites de evidência
+
+A leitura padrão mantém o prefixo configurado. Uma amostra explícita percorre o mesmo conteúdo descompactado duas vezes, conta registros CSV não vazios e visita os centros dos intervalos uniformes. Não guarda a coleção de linhas. O teto analítico de 10.000 substitui COLLECT_PRODUCTS somente nessa operação. Permanecem os limites de bytes, prazo, rede e descompressão. A ordem do feed pode criar viés periódico.
+
+O perfil visita no máximo 256 nós JSON por linha até profundidade 6. Conta cada caminho e tipo uma vez por linha. Chaves fora do vocabulário recebem apelidos locais (até 64) ou ?. Agregados de caminhos e categorias mantêm até 128 chaves e agrupam o excedente. As tabelas mostram apenas os itens mais frequentes dentro desse conjunto. Rótulos reconhecidos em estruturas desconhecidas são pistas. Somente o leitor já suportado de atributos explícitos fornece evidência estruturada para enriquecimento.
+
+A descrição usa até 16.384 caracteres de entrada. HTMLParser extrai texto sem renderizar nem resolver recursos. A normalização remove controles e compacta espaços, com limite de 2.048 caracteres de saída. O estado acompanha o enriquecimento opcional. Preservar escape na apresentação futura. A subcategoria sugere famílias para revisão, sem reclassificar o produto ou alterar a seleção.

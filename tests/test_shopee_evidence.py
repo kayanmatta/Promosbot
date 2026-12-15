@@ -60,12 +60,12 @@ class EvidenceTests(unittest.TestCase):
 
 
 class DiagnosticTests(unittest.TestCase):
-    def execute(self, raw):
+    def execute(self, raw, *args):
         cfg = Settings(shopee_feed_url="https://feed.invalid/SECRET", collection=Policy(products=2))
         with patch.object(Settings, "from_env", return_value=cfg) as settings, \
                 patch("collectors._request", return_value=raw), patch("main.SeenStore") as store, \
                 patch("main.build_channels") as channels, redirect_stdout(io.StringIO()) as out:
-            code = main(["--shopee-diagnose"])
+            code = main(["--shopee-diagnose", *args])
         settings.assert_called_once_with(read_only=True)
         store.assert_not_called()
         channels.assert_not_called()
@@ -92,3 +92,71 @@ class DiagnosticTests(unittest.TestCase):
         code, report = self.execute(b"title,price\nFone SECRET,10\nFone XYZ,20\n")
         self.assertEqual(code, 0)
         self.assertIn("'earphones': 2", report)
+
+    def test_nested_paths_and_opt_in(self):
+        obj = [{"attribute_name": "Marca", "attribute_value_list": [
+            {"value_id": 123456789, "display_value": "SECRET"}, {"SECRET": "abc"}]}]
+        raw = self.csv([["Produto especial", json.dumps(obj)], ["Outro", json.dumps(obj)]],
+                       ["title", "global_item_attributes"])
+        code, report = self.execute(raw, "--examples", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("$[].attribute_value_list[].display_value (texto)': 2", report)
+        self.assertIn("'brand': 2", report)
+        self.assertIn("sem interpretação 2", report)
+        self.assertIn("Atributos estruturados reconhecidos {}", report)
+        self.assertNotIn("123456789", report)
+        self.assertEqual(report.count("Exemplo estrutural"), 1)
+        self.assertNotIn("Exemplo estrutural", self.execute(raw)[1])
+
+    @staticmethod
+    def csv(rows, fields):
+        import csv
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(fields)
+        writer.writerows(rows)
+        return output.getvalue().encode()
+
+    def test_description(self):
+        text = "<p>Produto&nbsp;útil\n\t 220 V</p><script>SECRET 127 V</script>"
+        data = enrich({"description": text})
+        self.assertEqual(data["description"], "Produto útil 220 V")
+        self.assertNotIn("voltage", data["ambiguous"])
+        raw = self.csv([[text], ["x"*2049], ["<style>SECRET</style>"], [""]], ["description"])
+        code, report = self.execute(raw, "--sample-size", "4")
+        self.assertEqual(code, 0)
+        for term in ("válidos 2", "'truncada': 1", "'rejeitada_sem_texto': 1", "'vazia': 1",
+                     "'quebra de linha': 1", "'tabulação': 1", "'total': 1"):
+            self.assertIn(term, report)
+
+    def test_categories_and_sanitized_titles(self):
+        raw = self.csv([["Produto especial", "Casa", 17, "Cortina", 21],
+                        ["https://example.invalid/SECRET", "Casa", 17, "Cortina", 21],
+                        ["cliente@example.invalid", "Casa", 17, "Cortina", 21]],
+                       ["title", "global_category1", "global_catid1", "global_category2", "global_catid2"])
+        _, report = self.execute(raw, "--sample-size", "3", "--examples", "5")
+        for term in ("17 Casa", "21 Cortina", "'unknown': 3", "'curtain': 3",
+                     "sem evidência específica", "Produto especial"):
+            self.assertIn(term, report)
+        self.assertNotIn("example", report)
+        self.assertNotIn("Produto especial", self.execute(raw)[1])
+
+    def test_sample_spread_and_states(self):
+        raw = b"title,item_rating,global_item_attributes\nA,1,{}\nMouse,,[\nB,2,{}\nC,3,{}\nSSD,9,[]\nD,4,{}\n"
+        _, report = self.execute(raw, "--sample-size", "2")
+        self.assertIn("'mouse': 1", report)
+        self.assertIn("'ssd': 1", report)
+        self.assertIn("vazios 1 • inválidos 1", report)
+        self.assertIn("inválidos 1 • sem interpretação 1", report)
+        self.assertIn("sold_count", report)
+
+    def test_sample_ceiling(self):
+        _, report = self.execute(b"title\n" + b"Fone\n"*10001, "--sample-size", "10000")
+        self.assertIn("'earphones': 10000", report)
+        self.assertIn("10000 entre 10001", report)
+
+    def test_invalid_options(self):
+        for args in (["--sample-size", "10"], ["--shopee-diagnose", "--sample-size", "10001"],
+                     ["--shopee-diagnose", "--examples", "6"]):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                main(args)

@@ -772,12 +772,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strategy", choices=("promocoes", "achadinhos", "hibrido"))
     parser.add_argument("--categories", help="IDs de categorias separados por vírgula")
     parser.add_argument("--shopee-diagnose", action="store_true", help="perfil sanitizado do CSV Shopee")
+    parser.add_argument("--sample-size", type=int, help="amostra distribuída do diagnóstico Shopee (1 a 10000)")
+    parser.add_argument("--examples", type=int, help="exemplos sanitizados por tipo no diagnóstico (0 a 5)")
     args = parser.parse_args(argv)
+    if not args.shopee_diagnose and (args.sample_size is not None or args.examples is not None):
+        parser.error("--sample-size e --examples exigem --shopee-diagnose")
     if args.shopee_diagnose:
-        if any(v is not False and v is not None for k, v in vars(args).items() if k != "shopee_diagnose"):
+        if args.sample_size is not None and not 1 <= args.sample_size <= 10000:
+            parser.error("--sample-size deve ficar entre 1 e 10000")
+        if args.examples is not None and not 0 <= args.examples <= 5:
+            parser.error("--examples deve ficar entre 0 e 5")
+        options = {"shopee_diagnose", "sample_size", "examples"}
+        if any(v is not False and v is not None for k, v in vars(args).items() if k not in options):
             parser.error("--shopee-diagnose exige execução isolada")
         from shopee_diagnostic import run
-        return run()
+        return run(args.sample_size, args.examples or 0)
     if args.telegram_test:
         if args.demo or args.once or args.dry_run or args.collect_only or args.verbose:
             parser.error("--telegram-test exige execução isolada")

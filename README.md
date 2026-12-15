@@ -412,4 +412,16 @@ Execute `python main.py --shopee-diagnose` isoladamente com SHOPEE_FEED_URL conf
 O relatório mostra cabeçalhos normalizados reconhecidos, posição, tipos observados, preenchimento, validade sintática e ambiguidades. Colunas desconhecidas recebem campo_N. Texto genérico precisa ser imprimível, preços positivos e finitos, notas de 0 a 5, contagens inteiras não negativas, links conforme política local. Em global_item_attributes, JSON válido em objeto ou lista pode ter estrutura sem mapeamento. O relatório só mostra formas e nomes canônicos reconhecidos. Compartilhe apenas os agregados, sem o CSV ou URL. Nenhuma contagem confirma autenticidade ou atribuição.
 ## Famílias comerciais (K.10.3)
 
+### Diagnóstico ampliado K.10.3.1
+
+Para comparar as primeiras linhas com o relatório anterior, execute `python main.py --shopee-diagnose --examples 3`. Para distribuir a análise por todo o CSV já baixado, use:
+
+```powershell
+python main.py --shopee-diagnose --sample-size 10000 --examples 3
+```
+
+Escolha de 1 a 10.000 registros com --sample-size. O teto vale para linhas analisadas, incluindo duplicatas, sujeito ao prazo e aos limites de download e expansão. --examples aceita de 0 (padrão) a 5 exemplos por tipo. Estruturas mostram caminhos e tipos sem valores. Títulos desconhecidos são abreviados e filtrados. Revise os exemplos e nomes de categorias antes de compartilhar. Nunca envie o CSV, URLs privadas ou segredos.
+
+Compare preenchimento com validade sintática. Uma lista JSON válida pode também constar como sem interpretação. Sem coluna direta significa apenas ausência daquele cabeçalho. A descrição truncada aproveitável conta como válida. O relatório separa rejeições atuais dos motivos do antigo isprintable. A distribuição das categorias dos desconhecidos ajuda a localizar lacunas de vocabulário. Sugestões não atestam qualidade ou autenticidade. Descontos do feed são anunciados, sem verificação histórica neste comando.
+
 O diagnóstico também conta famílias por linha alinhada, antes de qualquer seleção. Product.commercial_family fornece família, grupo de diversidade, papel, categoria ampla, termos e motivo. Por exemplo, fones e headphones compartilham personal_audio. Um SSD com várias capacidades continua SSD, com ambiguidade de preço indicada em enrichment. Nenhum rótulo garante autenticidade, confiabilidade ou economia.

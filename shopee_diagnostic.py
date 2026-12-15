@@ -9,7 +9,7 @@ from collectors import CollectorError, ShopeeFeedCollector, _norm_key, _ShopeeFo
 from config import Settings
 from content_readiness import image_reference
 from destinations import allowed_url
-from families import classify_family
+from shopee_profile import Profile
 from limits import feed_content, limits
 from outbound import parse_url
 from shopee_evidence import ATTRIBUTE, CATEGORY_IDS, enrich, field_name, scalar
@@ -62,9 +62,48 @@ def inspect_cell(key, text, shape):
     return kind, scalar(field, text) is not None if field else text.isprintable()
 
 
+def csv_rows(data, budget):
+    with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig", newline="") as stream:
+        for row in csv.reader(stream, strict=True):
+            budget.check()
+            if row:
+                yield row
+
+
 class Diagnostic(ShopeeFeedCollector):
+    sample_size = None
+    examples = 0
+
+    def sample(self, reader, data):
+        if self.sample_size is None:
+            for index, row in enumerate(reader):
+                if index >= self.budget.policy.products:
+                    self.budget.truncated = True
+                    break
+                yield row
+            return
+        total = sum(1 for _ in reader)
+        size = min(total, self.sample_size)
+        self.budget.truncated = size < total
+        print(f"Amostra sistemática de {size} entre {total} registros")
+        if size:
+            rows = csv_rows(data, self.budget)
+            next(rows)
+            # Centro de cada intervalo, sem guardar linhas ou índices em memória.
+            target = 0
+            for index, row in enumerate(rows):
+                if index == (2 * target + 1) * total // (2 * size):
+                    yield row
+                    target += 1
+                    if target == size:
+                        break
+
     def _read(self, raw, stats):
-        reader = csv.reader(io.StringIO(feed_content(raw).decode("utf-8-sig")), strict=True)
+        data = feed_content(raw)
+        reader = csv_rows(data, self.budget)
+        profile = Profile(self.examples)
+        pending = Counter()
+        invalid = Counter()
         keys = [_norm_key(k) for k in next(reader, [])]
         if (not keys or len(keys) > 256 or len(set(keys)) != len(keys)
                 or not set(keys).intersection(PUBLIC)):
@@ -75,28 +114,34 @@ class Diagnostic(ShopeeFeedCollector):
         conflicts = Counter()
         attributes = Counter()
         malformed = 0
-        for values in reader:
-            self.budget.check()
-            if not values:
-                continue
-            if self.rows_read >= self.budget.policy.products:
-                self.budget.truncated = True
-                break
+        for values in self.sample(reader, data):
             self.rows_read += 1
             if len(values) != len(keys):
                 malformed += 1
                 continue
             row = dict(zip(keys, (v.strip() for v in values)))
-            families[classify_family(row.get('title')).family] += 1
-            evidence = enrich(row)
+            evidence = enrich(row, profile.observe)
+            families[profile.record(row, evidence)] += 1
             conflicts.update(evidence["ambiguous"])
-            attributes.update(k for k, v in evidence["explicit"].items()
-                              if v["origin"].startswith(ATTRIBUTE + "."))
+            recognized = [k for k, v in evidence["explicit"].items()
+                          if v["origin"].startswith(ATTRIBUTE + ".")]
+            attributes.update(recognized)
             for key, value in row.items():
                 if value:
-                    kind, ok = inspect_cell(key, value, evidence["attributes_format"])
+                    if key == "description":
+                        kind, ok = evidence["description_status"], bool(evidence["description"])
+                    else:
+                        kind, ok = inspect_cell(key, value, evidence["attributes_format"])
+                    if key == ATTRIBUTE and (kind in ("texto", "excessivo") or
+                                             (ok and not recognized)):
+                        pending[key] += 1
+                    elif not ok:
+                        invalid[key] += 1
+                    elif header(key, 0) == "campo_0":
+                        pending[key] += 1
                     types[key][kind] += 1
                     valid[key] += int(ok)
+        self.budget.check()
         if not self.rows_read:
             raise _ShopeeFormat("rows")
         print(f"Linhas analisadas {self.rows_read} • desalinhadas {malformed} • "
@@ -104,14 +149,21 @@ class Diagnostic(ShopeeFeedCollector):
         for index, key in enumerate(keys, 1):
             filled = sum(types[key].values())
             print(f"{index} {header(key, index)} • preenchimento {100*filled/self.rows_read:.1f}% "
-                  f"• válidos {valid[key]} • tipos {dict(types[key])}")
+                  f"• válidos {valid[key]} • tipos {dict(types[key])} "
+                  f"• vazios {self.rows_read-malformed-filled} • inválidos {invalid[key]} "
+                  f"• sem interpretação {pending[key]}")
+        missing = {"item_rating", "brand", "model", "sold_count", "rating_count",
+                   "seller_reputation_pct", "description", ATTRIBUTE} - set(keys)
+        print("Sem coluna direta", sorted(missing))
+        print("Descontos informados pela fonte. Economia histórica não avaliada.")
+        profile.report()
         print("Atributos estruturados reconhecidos", dict(attributes))
         print("Ambiguidades", dict(conflicts))
         print("Famílias comerciais", dict(families))
         return []
 
 
-def run():
+def run(sample_size=None, examples=0):
     try:
         settings = Settings.from_env(read_only=True)
         url = settings.shopee_feed_url
@@ -123,6 +175,8 @@ def run():
         return 2
     source = Diagnostic(url, [])
     source.policy = settings.collection
+    source.sample_size = sample_size
+    source.examples = examples
     token = limits.set(settings.downloads)
     try:
         source.collect()
