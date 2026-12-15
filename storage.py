@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import statistics
+import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -20,7 +21,9 @@ import identity
 
 import matching
 
-SCHEMA_VERSION = 7
+import price_analysis
+
+SCHEMA_VERSION = 8
 PRICE_HEARTBEAT_HOURS = 24
 
 
@@ -189,6 +192,7 @@ class SeenStore:
 
         identity.schema(self.conn)
         matching.schema(self.conn, version)
+        price_analysis.schema(self.conn)
 
     def resolve_listing(self, product):
         with self.conn:
@@ -385,8 +389,27 @@ class SeenStore:
 
     def record_price(self, product: Product, now: datetime | None = None) -> bool:
         """Grava no histórico quando o preço muda ou após 24h desde o último registro."""
-        self.resolve_listing(product)
-        when = now or _now()
+        with self.conn:
+            return self._record(product, now or product.fetched_at)
+
+    def history(self, **options):
+        return price_analysis.history(self.conn, **options)
+
+    def _record(self, product, when):
+        if (when.utcoffset() is None or product.currency != "BRL" or product.unavailable
+                or product.recheck_after or type(product.price) not in (int, float)
+                or not math.isfinite(product.price) or product.price <= 0):
+            return False
+        when = when.astimezone(timezone.utc)
+        listing = identity.resolve(self.conn, product)
+        reference = product.original_price
+        if type(reference) not in (int, float) or not math.isfinite(reference) or reference <= 0:
+            reference = None
+        inserted = self.conn.execute("""INSERT INTO observations VALUES (?,?,?,?,?)
+            ON CONFLICT(listing_id,currency,observed_at) DO NOTHING""",
+            (listing.id, product.currency, when.isoformat(), product.price, reference))
+        if not inserted.rowcount:
+            return False
         last = self.conn.execute(
             """SELECT price, seen_at FROM price_history
                WHERE dedupe_key = ?
@@ -408,7 +431,6 @@ class SeenStore:
             "INSERT INTO price_history (dedupe_key, price, seen_at) VALUES (?, ?, ?)",
             (product.dedupe_key, product.price, when.isoformat()),
         )
-        self.conn.commit()
         return True
 
     def price_median(
@@ -417,13 +439,14 @@ class SeenStore:
         *,
         window_days: int = 30,
         min_points: int = 5,
+        before: datetime | None = None,
         now: datetime | None = None,
     ) -> float | None:
         """Mediana dos preços vistos na janela, ou None se ainda não há histórico suficiente."""
         cutoff = ((now or _now()) - timedelta(days=window_days)).isoformat()
         rows = self.conn.execute(
-            "SELECT price FROM price_history WHERE dedupe_key = ? AND seen_at >= ?",
-            (dedupe_key, cutoff),
+            "SELECT price FROM price_history WHERE dedupe_key = ? AND seen_at >= ? AND seen_at < ?",
+            (dedupe_key, cutoff, before.astimezone(timezone.utc).isoformat() if before else "9999"),
         ).fetchall()
         if len(rows) < min_points:
             return None
@@ -460,10 +483,11 @@ class SeenStore:
                     (product.dedupe_key, _serialize_product(product), when),
                 )
 
-    def prune_price_history(self, keep_days: int = 90, now: datetime | None = None) -> int:
+    def prune_price_history(self, keep_days: int = 181, now: datetime | None = None) -> int:
         cutoff = ((now or _now()) - timedelta(days=keep_days)).isoformat()
-        cursor = self.conn.execute("DELETE FROM price_history WHERE seen_at < ?", (cutoff,))
-        self.conn.commit()
+        with self.conn:
+            cursor = self.conn.execute("DELETE FROM price_history WHERE seen_at < ?", (cutoff,))
+            self.conn.execute("DELETE FROM observations WHERE observed_at < ?", (cutoff,))
         return cursor.rowcount
 
     def get_kv(self, key: str) -> str | None:

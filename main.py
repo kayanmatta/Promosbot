@@ -376,6 +376,7 @@ def _eligible(best, store, channel_names, settings, now):
                 product.dedupe_key,
                 window_days=settings.price_history_window_days,
                 min_points=settings.price_history_min_points,
+                before=product.fetched_at,
                 now=now,
             )
             if median is not None and median > 0:
@@ -448,7 +449,7 @@ def run_cycle(
 
     for product in products:
         if valid_product(product):
-            store.record_price(product, now)
+            store.record_price(product)
 
     ready = []
     for product, needed in candidates:

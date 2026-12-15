@@ -4,7 +4,7 @@
 
 **Da descoberta de ofertas à publicação no Telegram e no WhatsApp**
 
-`Python 3.10+` · `SQLite · esquema 7` · `Node.js para Baileys` · `265 testes locais aprovados`
+`Python 3.10+` · `SQLite · esquema 8` · `Node.js para Baileys` · `265 testes locais aprovados`
 
 [Início rápido](#início-rápido) · [Fontes](#fontes) · [Telegram](#telegram) · [WhatsApp](#whatsapp) · [Testes](#testes) · [Roadmap](ROADMAP.md)
 
@@ -73,6 +73,8 @@ As fases de preparação e confiabilidade estão tecnicamente concluídas. A Fas
 O JSON próprio pode fornecer `identity` com campos de [identity.py](identity.py). Envie EAN ou GTIN como texto, preservando zeros iniciais. Atributos ausentes são permitidos. A coleta não pressupõe campos novos das lojas.
 
 A equivalência exige evidência estruturada compatível. Confira o motivo no campo `listings.decision`. A associação é analítica e mantém as entregas independentes por anúncio.
+
+Para analisar preços, use `store.history(before=instante, canonical_id=produto, days=30, current=preco)` ou passe `listing_id` no lugar de `canonical_id`. Use um instante com fuso. A consulta exclui esse instante. Janelas de 1 a 180 dias incluem 7, 30, 90 e 180. Confira `sufficient` antes de interpretar a referência.
 
 ## Descoberta por ciclo
 

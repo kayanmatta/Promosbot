@@ -50,6 +50,8 @@ class IdentityTests(unittest.TestCase):
                 db.set_kv("fixture", "ok")
                 db.mark_sent(offer(1), "test", NOW)
                 db.save_backlog([offer(1)])
+                db.conn.execute("DROP TABLE observations")
+                db.conn.execute("DROP TABLE match_keys")
                 db.conn.execute("DROP TABLE listings")
                 db.conn.execute("DROP TABLE canonical_products")
                 db.conn.execute("INSERT INTO price_history VALUES ('x',1,'old')")

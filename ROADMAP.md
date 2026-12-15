@@ -72,7 +72,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 
 - [ ] Estender descoberta a canais autorizados com proveniência e revalidação.
 - [x] G.2 — Associar anúncios por evidências estruturadas compatíveis. Ampliar cobertura depende de dados das fontes.
-- [ ] Consolidar o histórico de preços por produto.
+- [x] G.3 — Histórico analítico por anúncio e produto com retenção e controle de cache.
 - [ ] Calcular os menores preços históricos.
 - [ ] Ampliar a detecção de descontos enganosos.
 - [ ] Avaliar ofertas sem preço original.

@@ -109,6 +109,12 @@ Com o publicador parado, faça backup usando a versão anterior e valide a resta
 
 A versão 7 indexa a evidência mais forte em `match_keys`. GTIN ou marca com MPN têm confiança alta. Marca e modelo exigem categoria suportada, condição, quantidade, tipo e campos de `matching.ESSENTIAL`, com confiança moderada. Exige-se igualdade dos demais atributos normalizados, inclusive ausências. Marcadores do título vetam variantes incompatíveis. Código inválido, mais de 32 candidatos, empate ou divergência deixam o anúncio separado. O campo `decision` guarda regra, confiança e motivos para revisão futura. Não há fusão retroativa de IDs existentes.
 
+### Histórico de preços
+
+O schema 8 cria `observations` por versão de anúncio, moeda e instante UTC de coleta. A primeira leitura nesse instante prevalece, incluindo reuso do cache. Só entram preços BRL positivos. O preço de referência da loja é opcional. A origem vem do anúncio. O filtro editorial continua usando `price_history` por chave de publicação, com mudanças e amostra após 24 horas. A série antiga não foi convertida para a análise canônica. A limpeza periódica das duas séries mantém 181 dias por padrão.
+
+A janela móvel inclui o início e exclui o instante avaliado. Agrupa preços pela mediana de cada fonte em cada data UTC, toma a mediana das fontes do dia e calcula média e mediana desses valores diários. Mínimo, máximo, último e contagem usam as leituras individuais. Idade mede dias desde a primeira leitura da janela. Cobertura divide datas observadas pela duração, limitada a 100%. A variação é 100 × (preço atual / mediana − 1). A suficiência exige cinco datas distintas por padrão, ajustável com `min_days`.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.
