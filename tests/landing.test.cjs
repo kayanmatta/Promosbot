@@ -86,3 +86,37 @@ test("políticas de segurança", () => {
     assert.ok(headers.includes(directive));
   assert.doesNotMatch(headers,/unsafe-/);
 });
+function staging() {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(),"kw-stage-"));
+  const source = path.join(base,"source");
+  for (const file of files) {
+    const target = path.join(source,file);
+    fs.mkdirSync(path.dirname(target),{recursive:true});
+    fs.copyFileSync(path.join(__dirname,"../landing",file),target);
+  }
+  return {source, output:path.join(base,"public")};
+}
+
+test("rejeita arquivo inesperado antes de criar o pacote", () => {
+  for (const file of ["extra.txt","assets/icons/extra.svg"]) {
+    const {source,output} = staging();
+    fs.writeFileSync(path.join(source,file),"fixture");
+    assert.throws(()=>build(output,source),/inesperado/);
+    assert.ok(!fs.existsSync(output));
+  }
+});
+
+test("rejeita configuração inválida antes de criar o pacote", () => {
+  for (const data of ["{",JSON.stringify([fixture,fixture]),JSON.stringify([{...fixture,whatsapp:"bad"}])]) {
+    const {source,output} = staging();
+    fs.writeFileSync(path.join(source,"communities.json"),data);
+    assert.throws(()=>build(output,source));
+    assert.ok(!fs.existsSync(output));
+  }
+});
+
+test("CTA depois do FAQ e copyright nas três páginas", () => {
+  assert.match(read("index.html"),/id="faq"[\s\S]+Sua próxima economia começa aqui\.[\s\S]+href="#comunidades"[\s\S]+<footer/);
+  for (const file of files.filter(f=>f.endsWith(".html")))
+    assert.match(read(file),/<footer[\s\S]+© \d{4} KW Promos/);
+});

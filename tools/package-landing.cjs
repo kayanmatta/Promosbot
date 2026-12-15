@@ -2,7 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const {communities, validLink} = require("../landing/app.js");
-const root = path.resolve(__dirname, "../landing");
+const landing = path.resolve(__dirname, "../landing");
 const files = [
   "index.html", "404.html", "privacy.html", "app.js", "styles.css", "_headers", "communities.json",
   ...["favicon.png","kw.webp","small.webp","share.jpg"].map(f => "assets/brand/" + f),
@@ -20,7 +20,19 @@ function approved(rows) {
   return visible.map(({links, ...row}) => row);
 }
 
-function build(destination) {
+function checkTree(root, prefix = "") {
+  for (const entry of fs.readdirSync(path.join(root,prefix),{withFileTypes:true})) {
+    const file = prefix + entry.name;
+    if (entry.isDirectory() && files.some(name => name.startsWith(file + "/"))) {
+      checkTree(root,file + "/");
+    } else if (!entry.isFile() || !(files.includes(file) || file === "README.md")) {
+      throw Error("Arquivo ou diretório inesperado na landing");
+    }
+  }
+}
+
+function build(destination, root = landing) {
+  checkTree(root);
   const data = files.map(file => {
     const source = path.join(root,file);
     if (fs.realpathSync(source) !== path.join(fs.realpathSync(root),file))

@@ -151,6 +151,7 @@ Implementação planejada dos blocos F a J concluída tecnicamente. Permanecem p
 |---|---|---|
 | K | Auditoria corretiva local, segurança e documentação | Concluído localmente |
 | K.7 | Landing institucional estática com comunidades, convites, transparência, privacidade e contato | [KW Promos](landing/README.md) implementada e testada localmente. Contato, convites e publicação pendentes |
+| K.8 | Refinamento móvel, CTA final e validação do pacote KW Promos | Concluído localmente. [Pendências institucionais](landing/README.md) |
 | L | Integrações comerciais e afiliados por permissão comprovada | Planejado |
 | M | Fundação web privada, autenticação, comunidades, grupos e integração com a Landing | Planejado |
 | N | Distribuição inteligente, estratégias e agendamentos | Planejado |

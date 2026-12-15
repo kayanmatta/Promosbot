@@ -29,3 +29,10 @@ Edite apenas dados públicos em `communities.json`. Use um objeto por comunidade
 Revogar primeiro na plataforma, trocar o campo por null, revisar os outros destinos, gerar novo pacote, republicar e purgar cache. Testar que o link anterior não dá acesso e conferir a nova versão. Revisar convites antes de qualquer reversão. Seguir o [procedimento de incidentes](../INCIDENT_RESPONSE.md).
 
 No Chrome headless local, largura útil e imagens foram verificadas em 320, 375, 390, 768, 1024 e 1440 px nas três páginas. Capturas da home revisadas em 320 e 1440 px. Diálogo simulado com Escape e retorno de foco. Ainda testar dispositivos reais, Safari e Firefox, contraste, zoom, leitor de tela, teclado completo, movimento reduzido, estados de rede e convites aprovados. Lighthouse, avaliação WCAG e cabeçalhos em produção pendentes.
+## K.8 — Liberação institucional
+
+Antes de divulgar, os sócios devem revisar o ano do rodapé, os dados institucionais, o canal comercial e o de privacidade, a retenção de logs do provedor, o domínio e a indexação. Redes sociais são opcionais. Os oito cards podem ficar em “Em breve” até a aprovação dos respectivos convites. Aplicar também a lista de publicação acima.
+
+O empacotador agora interrompe a geração se houver arquivos ou diretórios inesperados na origem. Apenas README.md é aceito como documentação local e fica fora dos 19 arquivos públicos. Mantenha rascunhos e saídas de teste fora de landing.
+
+Em K.8, o Chrome local exibiu os estados sem plataforma, com WhatsApp, com Telegram e com ambas as opções nas seis larguras, com dados simulados em memória. Nenhum convite foi aberto. O contraste calculado entre texto e fundo sólido dos botões foi de 9,35 para 1 no WhatsApp e 8,43 para 1 no Telegram. Essa amostra não constitui auditoria de acessibilidade.

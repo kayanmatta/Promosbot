@@ -36,6 +36,8 @@ function element(tag, text) {
 
 function invite(row,key) {
   const a = element("a", (key === "telegram" ? "Telegram" : "WhatsApp") + " ↗");
+  a.className = key;
+  a.setAttribute("aria-label", row.name + " — " + a.textContent);
   a.href = row[key];
   a.target = "_blank";
   a.rel = "noopener noreferrer";
@@ -57,6 +59,8 @@ function render(rows) {
     else if (row.links.length === 1) card.append(invite(row,row.links[0]));
     else {
       const button = element("button","Escolher plataforma →");
+      button.setAttribute("aria-label","Escolher plataforma para " + row.name);
+      button.setAttribute("aria-haspopup","dialog");
       button.addEventListener("click", () => {
         dialog.querySelector("h2").textContent = row.name;
         dialog.querySelector("div").replaceChildren(...row.links.map(key => invite(row,key)));
