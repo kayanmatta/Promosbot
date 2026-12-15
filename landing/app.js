@@ -60,6 +60,7 @@ function render(rows) {
       button.addEventListener("click", () => {
         dialog.querySelector("h2").textContent = row.name;
         dialog.querySelector("div").replaceChildren(...row.links.map(key => invite(row,key)));
+        dialog.querySelector("button").onclick = () => dialog.close();
         dialog.onclose = () => button.focus();
         dialog.showModal();
       });
