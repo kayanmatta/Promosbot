@@ -1,6 +1,6 @@
 import io
 import unittest
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from unittest.mock import patch
 
 import main
@@ -116,3 +116,104 @@ class Preview(unittest.TestCase):
         p = item()
         p.affiliate_url = "https://shope.ee.invalid/x"
         self.assertFalse(self.preview([p]))
+class LabCommand(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.settings = Settings(
+            db_path=str(self.base / "principal.db"), shopee_feed_url="https://feed.invalid/csv",
+            telegram_bot_token="test-secret", telegram_chat_id="123456", send_interval_seconds=0,
+            search_queries=["ssd"], shopee_categories=[], shopee_exclude=[], whatsapp_enabled=True,
+            ml_client_id="disabled", ml_client_secret="disabled", ml_refresh_token="disabled",
+            generic_api_urls={"shopee": "https://disabled.invalid"})
+        self.csv = (
+            "itemid,title,price,sale_price,item_rating,global_category1,product_link,product_short_link,image_link\n"
+            "1,SSD modular,100,50,5,Hardware,https://shopee.com.br/p/1,https://shope.ee/test1,https://img.susercontent.com/1\n"
+            "2,SSD antigo,100,80,2,Hardware,https://shopee.com.br/p/2,,\n").encode()
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.output = io.StringIO()
+        stack.enter_context(redirect_stdout(self.output))
+        stack.enter_context(patch.object(lab,"LAB", self.base / "lab"))
+        self.config = stack.enter_context(patch.object(Settings,"from_env",return_value=self.settings))
+        self.fetch = stack.enter_context(patch("collectors._request",return_value=self.csv))
+        self.send = stack.enter_context(patch.object(lab.TelegramChannel,"send",
+                                                   return_value=lab.SendResult(True,message_id="9")))
+        self.channels = stack.enter_context(patch.object(main,"build_channels",side_effect=AssertionError))
+        self.sources = stack.enter_context(patch.object(main,"build_collectors",side_effect=AssertionError))
+
+    def execute(self, *replies, args=()):
+        with patch("builtins.input", side_effect=replies) as prompt:
+            status = main.main(["--telegram-test", *args])
+        self.assertFalse((self.base / "principal.db").exists())
+        self.channels.assert_not_called()
+        self.sources.assert_not_called()
+        self.assertNotIn("test-secret", self.output.getvalue())
+        self.assertNotIn(self.settings.shopee_feed_url, self.output.getvalue())
+        return status, prompt.call_count
+
+    def test_csv_to_telegram_and_repeat(self):
+        self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1",
+                         args=("--categories","hardware","--limit","1","--strategy","hibrido")), (0,2))
+        self.config.assert_called_once_with(read_only=True)
+        self.assertEqual(self.fetch.call_args.args[1], self.settings.shopee_feed_url)
+        self.assertIn("https://shope.ee/test1", self.send.call_args.args[0])
+        self.assertEqual(self.execute(), (0,0))
+        self.send.assert_called_once()
+        with SeenStore(str(lab.LAB / "shopee.db")) as store:
+            self.assertEqual(store.conn.execute("PRAGMA user_version").fetchone()[0],8)
+            self.assertEqual(store.conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0],1)
+            self.assertEqual(store.conn.execute("SELECT state FROM delivery_queue").fetchone()[0],"SENT")
+        for message in ("CSV repetido","2 linhas","confirmadas 1","nota abaixo","Tempo total"):
+            self.assertIn(message,self.output.getvalue())
+
+    def test_preview_cancelled_then_approved(self):
+        self.assertEqual(self.execute(""),(0,1))
+        self.send.assert_not_called()
+        self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1"), (0,2))
+        self.send.assert_called_once()
+
+    def test_unknown_is_persistent(self):
+        self.send.side_effect = TimeoutError("test-secret")
+        self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1"), (1,2))
+        self.assertEqual(self.execute(), (0,0))
+        self.send.assert_called_once()
+        self.assertIn("incertas 1",self.output.getvalue())
+        self.assertIn("fila bloqueada",self.output.getvalue())
+
+    def test_older_csv_does_not_override_new_price(self):
+        self.assertEqual(self.execute(""),(0,1))
+        self.fetch.return_value = self.csv.replace(b",100,50,",b",100,95,")
+        self.assertEqual(self.execute(), (0,0))
+        self.fetch.return_value = self.csv
+        self.assertEqual(self.execute(), (0,0))
+        self.assertIn("CSV anterior",self.output.getvalue())
+        self.send.assert_not_called()
+
+    def test_rate_limit_persists(self):
+        self.send.return_value = lab.SendResult(False, retry_after=120)
+        self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1"),(1,2))
+        self.assertEqual(self.execute(),(0,0))
+        self.assertIn("Telegram em pausa", self.output.getvalue())
+        self.send.assert_called_once()
+
+    def test_failure_reports_no_success(self):
+        self.send.return_value = lab.SendResult(False, permanent=True)
+        self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1"),(1,2))
+        self.assertIn("confirmadas 0 • falhas 1",self.output.getvalue())
+
+    def test_invalid_feed_never_uses_old_offers(self):
+        self.assertEqual(self.execute(""), (0,1))
+        self.fetch.side_effect = TimeoutError("test-secret")
+        self.assertEqual(self.execute(), (1,0))
+        self.send.assert_not_called()
+
+    def test_bad_arguments_before_network(self):
+        for args in (("--categories","typo"),("--categories",""),("--limit","11"),("--limit","0")):
+            self.assertEqual(self.execute(args=args), (2,0))
+        self.fetch.assert_not_called()
+        self.send.assert_not_called()

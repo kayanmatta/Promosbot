@@ -115,13 +115,32 @@ A watchlist observa IDs nas respostas recebidas. O preço-alvo em reais alimenta
 
 As pausas maiores de cada adaptador prevalecem. Só a KaBuM opcional já tinha paginação confirmada no código. O Mercado Livre permanece na primeira página por termo. Busca direta por ID depende de interface autorizada. Consulte [arquitetura](ARCHITECTURE.md) para limites e métricas.
 
+## Laboratório privado Shopee e Telegram
+
+Na raiz, abra uma conversa pessoal com o bot configurado, inicie a conversa e confira o ID do chat privado. Use somente um destino sob seu controle. O laboratório aceita apenas IDs numéricos positivos, sem grupos, canais ou nomes públicos. A verificação do destino é manual, sem consulta ao cadastro do Telegram.
+
+```powershell
+python main.py --telegram-test --strategy hibrido --limit 1
+python main.py --telegram-test --strategy promocoes --limit 10
+python main.py --telegram-test --strategy achadinhos --categories home,electronics --limit 3
+```
+
+Cada comando faz uma nova leitura externa de SHOPEE_FEED_URL. Escolha um por vez e respeite os limites do provedor. O padrão é promocoes e MAX_POSTS_PER_CYCLE limitado a dez. A opção --limit substitui essa quantidade entre 1 e 10. Permanecem os limites de tentativas, categoria, coleta e coleção. O modo híbrido prioriza a coleção de achadinhos e complementa com promoções distintas. Continuam valendo SEARCH_QUERIES, SHOPEE_CATEGORIES, SHOPEE_MIN_RATING, exclusões, FINDS_COLLECTION, RANKING_MODE e demais filtros. O mapeamento atual não informa vendas nem estoque confirmado. Exigir esses dados pode excluir todo o feed.
+
+O filtro opcional --categories restringe as categorias normalizadas, após os filtros do CSV. Use IDs separados por vírgula conforme a prévia ou [categories.py](categories.py). Sem esse filtro, todos os nichos que passaram pela coleta podem concorrer.
+
+1. Confira a prévia HTML, com URLs ocultas. A data é de leitura local em UTC. A idade na origem é desconhecida. O desconto anunciado compara os preços do CSV. A análise histórica considera até 30 dias anteriores do laboratório e exige cinco dias distintos para avaliar a economia. Score e confiança são heurísticos.
+2. Enter vazio cancela sem envio. Para prosseguir, digite PRIVADO, espaço e o ID completo do chat. Faça isso em terminal privado. Não digite token. REQUIRE_AFFILIATE ativo exclui links sem rastreamento reconhecido. Quando desativado, links sem rastreamento ainda exigem a frase SEM COMISSAO. A comissão de qualquer link continua sem confirmação comercial.
+3. Digite ENVIAR seguido de espaço e da quantidade exibida. O canal pode usar a imagem HTTPS do feed em domínio permitido e recorrer ao texto conforme disponibilidade. A revalidação é local. O comando não consulta a Open API, não inicia WhatsApp nem renova OAuth.
+4. Preserve .telegram-lab/shopee.db e proteja a pasta. A prévia guarda observações locais mesmo se cancelada. Uma confirmação incerta bloqueia nova entrega do item para aquele destino. Confira a conversa e o ID local da entrega antes de qualquer reconciliação manual. Não apague o banco para repetir um teste. A fila principal é independente.
+
 ## Fontes
 
 ### Shopee (feed de produto do painel de afiliados)
 
 1. No painel da Shopee, abra **Criativo > Feed de produto** e clique em **Ver Link** no feed **Shopee Brasil**.
 2. Coloque a URL completa em `SHOPEE_FEED_URL` no `.env`.
-3. Teste com `python main.py --collect-only`. As linhas com `shopee` mostram quantas ofertas passaram.
+3. Para testar apenas a Shopee, use o laboratório privado acima. O modo `--collect-only` também consulta as demais fontes configuradas.
 
 Como o feed é lido:
 - O campo `product_short_link` pode fornecer um link curto da Shopee. Confira a atribuição nos relatórios do programa.

@@ -168,3 +168,4 @@ A partir de M, entregar cada funcionalidade com banco, API, interface, seguranç
 - K.9.2 • Prévia isolada de até dez itens do CSV, com estratégias, filtros de categoria, ranking local e HTML do Telegram.
 - K.9.3 • Banco e lock exclusivos do laboratório. Confirmação manual da conversa e do lote, consentimento adicional sem rastreamento, revalidação local e bloqueio de UNKNOWN.
 - K.9.4 • Diagnóstico local com descartes por etapa, ranking, confiança, evidência histórica anterior, rastreamento, tempos e resultado das tentativas.
+- K.9.5 • 21 testes do laboratório com mocks e SQLite isolado. Validação local de 447 testes Python e 16 JavaScript. Coleta real, entrega privada e atribuição comercial permanecem pendentes com o proprietário.

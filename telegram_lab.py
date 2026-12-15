@@ -65,14 +65,21 @@ def collect(settings, store):
         print("Leitura parcial pelos limites de coleta.")
     print("Categorias:", dict(Counter(p.category_key for p in products)))
     print("Descartes no CSV:", dict(source.drops))
-    rows = products + list(source.rejections.values())
+    # Descartes exclusivos do CSV já foram contabilizados. Manter o veto
+    # temporal quando o mesmo anúncio também apareceu em uma linha válida.
+    keys = {p.dedupe_key for p in products}
+    rows = products + [p for p in source.rejections.values() if p.dedupe_key in keys]
     # Um novo download do mesmo arquivo não é uma nova observação.
     stamp = store.get_kv("csv:" + source.digest)
     if stamp:
+        if store.get_kv("latest_csv") != source.digest:
+            print("CSV anterior reapareceu após outra versão. Envio suspenso.")
+            return []
         print("CSV repetido. Primeira leitura:", stamp)
         return [replace(p, fetched_at=datetime.fromisoformat(stamp), cached=True) for p in rows]
-    if rows:
-        store.set_kv("csv:" + source.digest, min(p.fetched_at for p in rows).isoformat())
+    first = min((p.fetched_at for p in rows), default=now()).isoformat()
+    store.set_kv("csv:" + source.digest, first)
+    store.set_kv("latest_csv", source.digest)
     return rows
 
 
@@ -108,6 +115,9 @@ def prepare(core, store, products, settings, mode, categories):
     latest = core.latest_observations(products, [], checked)
     name = destination(settings)
     store.recover_queue(checked, settings.delivery_max_attempts)
+    if (store.get_kv("delivery_pause:" + name) or "") > checked.isoformat():
+        print("Telegram em pausa por limite de envio. Nenhum envio será realizado.")
+        return []
     blocked = {key for key, in store.conn.execute("""
         SELECT dedupe_key FROM delivery_queue WHERE channel=? AND
         (state='UNKNOWN' OR (state IN ('FAILED','EXPIRED') AND expires_at>=?)
@@ -293,7 +303,8 @@ def run(core, args):
     if not re.fullmatch(r"[1-9][0-9]{0,18}", settings.telegram_chat_id):
         print("Use somente o identificador numérico positivo de uma conversa privada.")
         return 2
-    categories = set(args.categories.split(",")) if args.categories else set()
+    categories = ({key.strip() for key in args.categories.split(",")}
+                  if args.categories is not None else set())
     if categories - LABELS.keys() or args.limit is not None and not 1 <= args.limit <= 10:
         print("Limite de 1 a 10. Categorias:", ", ".join(LABELS))
         return 2
@@ -301,8 +312,10 @@ def run(core, args):
                        awin_feeds={}, generic_api_urls={}, log_file="",
                        affiliate_templates={k:v for k,v in settings.affiliate_templates.items() if k == "shopee"},
                        max_posts_per_cycle=min(10, args.limit or settings.max_posts_per_cycle))
-    if settings.validate(dry_run=True):
-        print("Configuração inválida. Confira os filtros, limites e regras comerciais.")
+    errors = settings.validate(dry_run=True)
+    if errors:
+        for error in errors:
+            print("Configuração inválida:", redact(error, settings.secrets()))
         return 2
     database = lab_path(settings)
     lock = core.InstanceLock(str(database) + ".lock")
