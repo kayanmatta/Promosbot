@@ -124,3 +124,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] I.3 Prioridade, diversidade e equivalência por rodada.
 - [x] I.4 Modos legacy, shadow e intelligent. Calibração comercial pendente. Motor de achadinhos separado no Bloco J.
 - [x] I.5 Seleção em lotes e simulação reproduzível em docs/BENCHMARKS.md. Acompanhar memória e desempenho em disco.
+
+## Bloco J — Achadinhos
+
+- [x] J.1 Classificação local por tema, categoria e faixa de preço.

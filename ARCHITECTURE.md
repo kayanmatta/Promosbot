@@ -246,3 +246,7 @@ Após validar links e persistir a fila, shadow e intelligent avaliam os candidat
 Shadow mede interseção e igualdade da ordem projetada sob limites de categoria e ciclo, supondo sucesso e sem simular pausas ou tentativas. O monitor guarda médias e motivos agregados. Em falha de cálculo do plano, shadow segue legado e intelligent adia. Revalidação final e reserva continuam obrigatórias. Falha confirmada permite tentar alternativa, sucesso ou envio incerto consome equivalência na rodada.
 
 O filtro comum lê entregas por até 250 chaves e depois séries legadas somente para candidatos com destinos pendentes. Prioriza o canal exato, seguido do registro mais recente entre curinga e alias legado. A janela exclui a própria observação. Os lotes analíticos separados usam 150 vínculos e 200 grupos por consulta. Sem mudança de schema, transações de envio ou protocolo de recuperação.
+
+## Achadinhos
+
+Uma regra Theme cruza faixa inclusiva de preço anunciado em BRL, categorias internas opcionais e pelo menos uma expressão completa do título. Normaliza acentos e pontuação e recusa alguns contextos negativos e acessórios ambíguos. Os termos sugerem afinidade editorial. Não demonstram utilidade, tendência ou intenção de compra. A classificação mantém o anúncio intacto e independe de desconto ou histórico. A mesma observação pode interessar aos dois motores. A validação do destino e a revisão comercial pertencem à seleção e ao envio.
