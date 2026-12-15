@@ -70,6 +70,10 @@ class CycleReport:
     discarded: int = 0
     collected: int = 0
     candidates: int = 0
+    effective_selected: int = 0
+    send_attempts: int = 0
+    simulated_attempts: int = 0
+    confirmed_publications: int = 0
     posted: int = 0
     failed_sends: int = 0
     uncertain_sends: int = 0
@@ -346,7 +350,7 @@ def _filtered(best, settings, now, theme=None, matches=None, explore=False):
         if not valid_product(product) or product.recheck_after:
             continue
         try:
-            if not publishable(availability(product, settings, now)):
+            if not publishable(availability(product, settings, now), settings.availability_policy):
                 continue
             if product.discount_pct > settings.max_discount_pct:
                 continue
@@ -513,6 +517,8 @@ def run_cycle(
             collection, entries = find_collections.plan(
                 store.conn, thematic, candidates, ready, builder, rule, settings, now, failed)
             report.finds = dict(collection.metrics, mode=settings.finds_mode)
+            if settings.finds_mode == "shadow":
+                report.finds["simulated_selected"] = len(collection.items)
             if settings.finds_mode == "active":
                 featured = [entries[row.product.dedupe_key] for row in collection.items]
                 keys = {p.dedupe_key for p, _, _ in featured}
@@ -560,7 +566,7 @@ def run_cycle(
             continue
         disclosure = settings.disclosure_text if link.tracked else ""
 
-        any_ok = False
+        any_ok = reserved = confirmed = False
         for name in sorted(needed, key=lambda key: last_attempt.get(key, "")):
             if not remaining:
                 break
@@ -598,6 +604,9 @@ def run_cycle(
             job = store.claim(product, name, reserved_at)
             if job is None:
                 continue
+            if not reserved:
+                report.effective_selected += 1
+                reserved = True
             remaining -= 1
             try:
                 result: SendResult = channel.send(text, product.image_url)
@@ -611,6 +620,13 @@ def run_cycle(
                 logger.warning("Exceção no envio id=%d erro=%s", job, type(exc).__name__)
                 # Após entrar no canal, não é seguro inferir que o provedor rejeitou.
                 result = SendResult(False, "confirmação indisponível", uncertain=True)
+            if result.dry_run:
+                report.simulated_attempts += 1
+            else:
+                report.send_attempts += 1
+                if result.ok and not result.uncertain and not confirmed:
+                    report.confirmed_publications += 1
+                    confirmed = True
             completed = current_time()
             if result.retry_after > 0:
                 store.pause_destination(name, completed, result.retry_after)

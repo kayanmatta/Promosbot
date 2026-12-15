@@ -124,7 +124,8 @@ def ordered(conn, ready, settings, now, metrics, consumed, failed, extra=()):
                 if len(legacy) >= settings.max_posts_per_cycle:
                     break
         smart = [r.product.dedupe_key for r in prioritize(rows, settings, now, reasons=reasons)]
-        metrics.update(overlap=len(set(legacy) & set(smart)), same_order=legacy == smart)
+        metrics.update(simulated_selected=len(smart), legacy_projected=len(legacy),
+                       overlap=len(set(legacy) & set(smart)), same_order=legacy == smart)
         return ready
 
     def stream():

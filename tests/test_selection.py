@@ -91,3 +91,29 @@ class ModeTests(unittest.TestCase):
 
     def test_without_reference(self):
         self.assertEqual(self.cycle("intelligent", [self.opportunity(original_price=None)]).posted, 1)
+
+    def test_strict_policy(self):
+        from commercial import Availability
+        self.assertEqual(self.cycle("legacy", [offer(1)], availability_policy="strict").posted, 0)
+        for i, state in enumerate(("available", "limited"), 2):
+            p = replace(offer(i), availability=Availability(state, "fixture"))
+            self.assertEqual(self.cycle("legacy", [p], availability_policy="strict").posted, 1)
+
+    def test_strict_validation(self):
+        self.assertTrue(any("AVAILABILITY_POLICY" in e for e in settings(availability_policy="typo").validate()))
+
+    def test_shadow_failure_metrics(self):
+        self.channel.fail = True
+        result = self.cycle("shadow", [offer(1), offer(2)], delivery_attempts_per_cycle=1)
+        self.assertEqual(result.ranking["simulated_selected"], 2)
+        self.assertEqual((result.effective_selected, result.send_attempts, result.confirmed_publications), (1, 1, 0))
+
+    def test_simulation_never_confirmed(self):
+        from notifiers import SendResult
+        self.channel.send = Mock(return_value=SendResult(True, dry_run=True))
+        report = self.cycle("shadow", [offer(1)])
+        self.assertEqual((report.simulated_attempts, report.send_attempts, report.confirmed_publications), (1, 0, 0))
+
+    def test_confirmed_once(self):
+        result, _ = run(settings(), [self.channel, FakeChannel("other")], self.db, [offer(1)])
+        self.assertEqual((result.effective_selected, result.send_attempts, result.confirmed_publications), (1, 2, 1))

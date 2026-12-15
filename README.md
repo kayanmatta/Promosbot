@@ -328,3 +328,7 @@ FINDS_COLLECTION={"theme":{"name":"Setup gamer","keywords":["mouse pad","hub USB
 Com `{}`, a regra padrão usa termos de casa, organização, cozinha, presentes e acessórios de `finds.DEFAULT`, sem restrição de loja ou categoria, até R$ 100. Seleciona até 5 itens, no máximo 2 por termo. Mínimos de nota, confiança e conteúdo são 35, 25 e 25. Defina `theme.name` e `theme.keywords` para trocar o tema. Categorias usam IDs de categories.py. O orçamento é por item, com preço anunciado e frete à parte. A lista pode sair incompleta.
 
 Os pesos representam preço, relevância, diferenciação, evidências, conteúdo e atualidade. Consulte [critérios e limites](ARCHITECTURE.md#achadinhos) e [simulação](docs/BENCHMARKS.md#bloco-j). Avalie primeiro em shadow. Para voltar ao fluxo de promoções, use disabled. Shadow continua permitindo os envios normais de promoções.
+
+### Política de disponibilidade
+
+`AVAILABILITY_POLICY=standard` aceita estoque desconhecido sem afirmá-lo. `strict` exige informação explícita de disponível ou limitado, respeitando variante, região e validade. Pode reduzir o volume drasticamente. A revisão é local. Mercado Livre, feeds Awin e KaBuM dependem dos campos presentes. O leitor Shopee não confirma estoque e não há API comercial Amazon validada. JSON autorizado depende de metadados estruturados. Nenhum adaptador atual faz verificação ao vivo antes de publicar.

@@ -59,7 +59,7 @@ def identify(p, theme, settings, now):
     if (not p.is_valid() or not p.source or not math.isfinite(p.price)
             or not theme.minimum <= p.price <= theme.maximum or p.recheck_after
             or p.refresh_failed or p.fetched_at > now
-            or not publishable(availability(p, settings, now))
+            or not publishable(availability(p, settings, now), settings.availability_policy)
             or theme.categories and p.category_key not in theme.categories):
         return None
     title = " " + words(p.title) + " "

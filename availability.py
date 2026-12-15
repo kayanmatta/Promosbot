@@ -48,5 +48,5 @@ def availability(product, settings, now, region=None):
     return info.state if info else "unknown"
 
 
-def publishable(state):
-    return state in ("available", "limited", "unknown")
+def publishable(state, policy="standard"):
+    return state in ("available", "limited") or (state == "unknown" and policy == "standard")

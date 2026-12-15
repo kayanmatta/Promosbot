@@ -164,6 +164,7 @@ class Settings:
     log_file: str = ""
     ranking_mode: str = 'legacy'
     confidence_levels: str = '45,75'
+    availability_policy: str = 'standard'
     finds_mode: str = "disabled"
     finds_collection: str = "{}"
     finds_weights: str = '25,25,15,15,15,5'
@@ -257,6 +258,7 @@ class Settings:
             downloads=Limits.from_env(env),
             ranking_mode=_str(env, 'RANKING_MODE', 'legacy').lower(),
             confidence_levels=_str(env, 'CONFIDENCE_LEVELS', '45,75'),
+            availability_policy=_str(env, 'AVAILABILITY_POLICY', 'standard').lower(),
             finds_mode=_str(env, "FINDS_MODE", "disabled").lower(),
             finds_collection=_str(env, "FINDS_COLLECTION", "{}"),
             finds_weights=_str(env, 'FINDS_WEIGHTS', '25,25,15,15,15,5'),
@@ -353,6 +355,8 @@ class Settings:
                 errors.append("WHATSAPP_ENABLED=true exige WHATSAPP_API_URL, WHATSAPP_INSTANCE e WHATSAPP_TARGETS")
         if self.whatsapp_mode not in {"evolution", "baileys"}:
             errors.append(f"WHATSAPP_MODE inválido: {self.whatsapp_mode}")
+        if self.availability_policy not in ('standard', 'strict'):
+            errors.append('AVAILABILITY_POLICY inválida')
         if self.finds_mode not in ("disabled", "shadow", "active"):
             errors.append("FINDS_MODE inválido")
         try:

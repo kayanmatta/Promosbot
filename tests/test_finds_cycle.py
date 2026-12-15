@@ -93,3 +93,9 @@ class FindsCycleTests(unittest.TestCase):
         self.assertEqual(self.cycle([p]).posted, 1)
         self.assertIn("se elegível", self.ch.sent[0])
         self.assertIn("primeira compra", self.ch.sent[0])
+
+    def test_strict_finds(self):
+        result = self.cycle([lamp(1)], availability_policy="strict")
+        self.assertEqual(result.posted, 0)
+        result = self.cycle([lamp(1)], "shadow")
+        self.assertEqual((result.finds["simulated_selected"], result.effective_selected), (1, 0))

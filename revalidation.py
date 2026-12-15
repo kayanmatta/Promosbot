@@ -35,7 +35,7 @@ def commercial_review(product, settings, now, *, previous=None):
     state = availability(product, settings, now)
     if state in ("unavailable", "removed"):
         return Review("invalid", state)
-    if product.recheck_after or not publishable(state) or product.fetched_at > now:
+    if product.recheck_after or not publishable(state, settings.availability_policy) or product.fetched_at > now:
         return Review("inconclusive", state)
     if previous and previous.fetched_at > product.fetched_at:
         return Review("inconclusive", "superseded")
