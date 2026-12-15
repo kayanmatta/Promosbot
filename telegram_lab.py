@@ -13,6 +13,7 @@ import find_collections
 import selection
 from affiliate import AffiliateLinkBuilder, Link
 from categories import LABELS
+from discount_quality import assess
 from collectors import ShopeeFeedCollector
 from config import Settings
 from availability import expires_at
@@ -75,6 +76,33 @@ def collect(settings, store):
     return rows
 
 
+def explain(store, offers, settings, checked, find_scores):
+    batch = [(o.product, (), o.link) for o in offers]
+    grades = {r.product.dedupe_key: (r.score, r.confidence)
+              for r in selection.evaluate(store.conn, batch, settings, checked, {})}
+    for i, offer in enumerate(offers, 1):
+        p = offer.product
+        listing = store.resolve_listing(p)
+        history = store.history(before=p.fetched_at, canonical_id=listing.canonical_id)
+        analysis = assess(p, history)
+        score, trust = grades[p.dedupe_key]
+        status = "link de afiliado reconhecido, comissão não comprovada" if offer.link.tracked else "sem rastreamento"
+        print(f"\n{i}. {offer.strategy} • {p.category_key} • {status}")
+        print(f"Score comercial {score:.1f}/100 • confiança heurística {trust:.1f}/100")
+        if p.dedupe_key in find_scores:
+            print(f"Score de achadinho {find_scores[p.dedupe_key]:.1f}/100")
+        elif settings.ranking_mode != "intelligent":
+            print(f"Score legado {p.score:.1f}")
+        announced = f"{p.discount_pct:.1f}%" if p.has_discount else "não informado"
+        print(f"Desconto anunciado {announced} • histórico local anterior em 30 dias: "
+              f"{history.count} observações em {history.days} dias • {analysis.status}")
+        if history.sufficient and analysis.historical_pct is not None:
+            print(f"Mediana R$ {history.median:.2f} • desconto histórico {analysis.historical_pct:.1f}%")
+        print("Imagem do feed sujeita a download" if image_for(p) else "Somente texto")
+        safe = redact(offer.text, settings.secrets())
+        print("".join(c for c in safe if c.isprintable() or c == "\n"))
+
+
 def prepare(core, store, products, settings, mode, categories):
     checked = now()
     latest = core.latest_observations(products, [], checked)
@@ -86,11 +114,14 @@ def prepare(core, store, products, settings, mode, categories):
         OR (state='RETRY' AND next_attempt>?))""", (name, checked.isoformat(), checked.isoformat()))}
     selected = {k: p for k, p in latest.items() if p.source == "shopee" and k not in blocked
                 and (not categories or p.category_key in categories)}
+    rejected = {k: "fila bloqueada ou entrega incerta" if k in blocked else "categoria não selecionada"
+                for k in latest if k not in selected}
     rule = find_collections.policy(settings.finds_collection) if mode != "promocoes" else None
     thematic = []
     extra = [] if settings.ranking_mode == "intelligent" else None
     candidates = core._eligible(selected, store, [destination(settings)], settings, checked,
-                                theme=rule.theme if rule else None, finds=thematic, opportunities=extra)
+                                theme=rule.theme if rule else None, finds=thematic, opportunities=extra,
+                                rejected=rejected)
     store.record_prices(p for p in latest.values() if p.source == "shopee" and core.valid_product(p)
                         and not p.cached and core.publishable(core.availability(p, settings, checked)))
     if extra:
@@ -100,20 +131,45 @@ def prepare(core, store, products, settings, mode, categories):
     for product, names in candidates:
         try:
             link = builder.build(product)
-            if review(product, settings, link, checked).allowed:
+            decision = review(product, settings, link, checked)
+            if decision.allowed:
                 ready.append((product, names, link))
+            else:
+                rejected[product.dedupe_key] = ("sem rastreamento obrigatório" if not link.tracked
+                                                and settings.require_affiliate else decision.reason)
         except ValueError:
-            continue
+            rejected[product.dedupe_key] = "link inválido"
 
+    find_scores = {}
     featured = []
     consumed = set()
     if rule:
         collection, entries = find_collections.plan(
             store.conn, thematic, candidates, ready, builder, rule, settings, checked, set())
         featured = [entries[item.product.dedupe_key] for item in collection.items]
+        find_scores = {item.product.dedupe_key: item.score.total for item in collection.items}
+        print("Avaliação temática:", dict(collection.metrics["rejected"]))
+        promotion_keys = {p.dedupe_key for p, _, _ in ready}
+        for product, _, _ in thematic:
+            key = product.dedupe_key
+            if key not in find_scores and key not in promotion_keys:
+                entry = entries.get(key)
+                if entry and settings.require_affiliate and not entry[2].tracked:
+                    rejected[key] = "sem rastreamento obrigatório"
+                elif key not in rejected or rejected[key] == "abaixo do desconto mínimo":
+                    rejected[key] = "coleção, condições ou limite temático"
+        if mode == "achadinhos":
+            for product, _, _ in ready:
+                rejected[product.dedupe_key] = "fora da coleção temática"
     keys = {p.dedupe_key for p, _, _ in featured}
     promotions = [] if mode == "achadinhos" else [
         entry for entry in ready if entry[0].dedupe_key not in keys]
+    eligible = keys.union(p.dedupe_key for p, _, _ in promotions)
+    excluded = Counter(rejected.get(k, "cooldown ou destino") for k in latest if k not in eligible)
+    print(f"Produtos únicos {len(latest)} • elegíveis {len(eligible)} • rejeitados {sum(excluded.values())}")
+    print("Motivos de rejeição:", dict(excluded))
+    print(f"Links entre elegíveis • {sum(link.tracked for _, _, link in featured + promotions)} "
+          f"com rastreamento reconhecido de {len(eligible)} • atribuição não verificada")
     ordered = promotions
     if settings.ranking_mode != "legacy":
         ordered = selection.ordered(store.conn, promotions, settings, checked, {}, consumed, set())
@@ -131,6 +187,7 @@ def prepare(core, store, products, settings, mode, categories):
             text = format_html(product, link.url, settings.disclosure_text if link.tracked else "",
                                calculation=decision.cost)
         except MessageTooLong:
+            print("Mensagem acima do limite do Telegram.")
             continue
         strategy = "achadinho" if product.dedupe_key in keys else "promoção"
         offers.append(Offer(product, link, text, strategy))
@@ -138,14 +195,12 @@ def prepare(core, store, products, settings, mode, categories):
         counts[category(product)] += 1
         if len(offers) >= min(10, settings.max_posts_per_cycle, settings.delivery_attempts_per_cycle):
             break
-    print(f"Prévia • {len(offers)} selecionadas • ranking {settings.ranking_mode}")
-    for i, offer in enumerate(offers, 1):
-        safe = redact(offer.text, settings.secrets())
-        status = "rastreável, comissão não comprovada" if offer.link.tracked else "sem rastreamento"
-        print(f"\n{i}. {offer.strategy} • {status}")
-        print("".join(c for c in safe if c.isprintable() or c == "\n"))
-    if not offers:
-        print("Sem ofertas elegíveis. Confira categoria, desconto, tema, histórico, disponibilidade e links.")
+    print(f"Prévia • {len(offers)} selecionadas • ranking {settings.ranking_mode} • "
+          f"{len(eligible)-len(offers)} fora por limites, diversidade ou formatação")
+    if offers:
+        explain(store, offers, settings, checked, find_scores)
+    else:
+        print("Nenhuma oferta selecionada. Verifique os descartes acima.")
     return offers
 
 
@@ -230,6 +285,7 @@ def lab_path(settings):
 
 
 def run(core, args):
+    started = time.monotonic()
     settings = Settings.from_env(read_only=True)
     if not settings.shopee_feed_url or not settings.telegram_configured:
         print("Configure SHOPEE_FEED_URL, TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID.")
@@ -258,7 +314,12 @@ def run(core, args):
         with SeenStore(str(database)) as store:
             products = collect(settings, store)
             offers = prepare(core, store, products, settings, args.strategy or "promocoes", categories)
+            print(f"Processamento até a prévia: {time.monotonic()-started:.2f} s")
             results = deliver(core, store, offers, settings)
+            print(f"Entregas confirmadas {results['confirmadas']} • falhas {results['falhas']} • "
+                  f"incertas {results['incertas']} • suspensas {results['suspensas']} • "
+                  f"sem tentativa {len(offers)-sum(results.values())}")
+            print(f"Tempo total com confirmação: {time.monotonic()-started:.2f} s")
             return int(bool(results["falhas"] or results["incertas"] or results["suspensas"]))
     finally:
         limits.reset(token)

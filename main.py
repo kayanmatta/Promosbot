@@ -345,26 +345,40 @@ def pending_candidates(
     return _eligible(latest_observations(products, backlog, now), store, channel_names, settings, now)
 
 
-def _filtered(best, settings, now, theme=None, matches=None, explore=False):
+def _filtered(best, settings, now, theme=None, matches=None, explore=False, rejected=None):
     for product in best.values():
         if not valid_product(product) or product.recheck_after:
+            if rejected is not None:
+                rejected[product.dedupe_key] = "produto, moeda ou link inválido"
             continue
         try:
             if not publishable(availability(product, settings, now), settings.availability_policy):
+                if rejected is not None:
+                    rejected[product.dedupe_key] = "disponibilidade ou validade"
                 continue
             if product.discount_pct > settings.max_discount_pct:
+                if rejected is not None:
+                    rejected[product.dedupe_key] = "desconto acima do máximo"
                 continue
             match = identify(product, theme, settings, now) if theme else None
             if match:
                 matches[product.dedupe_key] = match
             elif not explore and product.discount_pct < settings.min_discount_pct:
+                if rejected is not None:
+                    rejected[product.dedupe_key] = "abaixo do mínimo e sem tema elegível"
                 continue
             if settings.exclude_words and excluded_word(product.title, settings.exclude_words):
+                if rejected is not None:
+                    rejected[product.dedupe_key] = "termo excluído"
                 continue
             if settings.min_sold or settings.require_sales_data:
                 if product.sold_count is None and settings.require_sales_data:
+                    if rejected is not None:
+                        rejected[product.dedupe_key] = "vendas ausentes"
                     continue
                 if product.sold_count is not None and product.sold_count < settings.min_sold:
+                    if rejected is not None:
+                        rejected[product.dedupe_key] = "vendas insuficientes"
                     continue
             score = product.score
             if not math.isfinite(score):
@@ -372,14 +386,16 @@ def _filtered(best, settings, now, theme=None, matches=None, explore=False):
             rank = (product.sold_count or 0, score) if settings.sort_by == "vendas" else (score,)
         except ITEM_ERRORS as exc:
             _item_error("ranking", product, exc)
+            if rejected is not None:
+                rejected[product.dedupe_key] = "pontuação inválida"
             continue
         yield rank, product
 
 
-def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=None, opportunities=None):
+def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=None, opportunities=None, rejected=None):
     candidates = []
     matches = {}
-    filtered = _filtered(best, settings, now, theme, matches, opportunities is not None)
+    filtered = _filtered(best, settings, now, theme, matches, opportunities is not None, rejected)
     for rank, product, needed, median in store.selection_batches(filtered, channel_names, settings, now):
         if finds is not None and product.dedupe_key in matches:
             finds.append((replace(product, price_context=None), needed, matches.pop(product.dedupe_key)))
@@ -387,6 +403,8 @@ def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=No
         if settings.price_history_filter:
             if median is not None and median > 0:
                 if product.price > median * (1 - settings.price_history_drop_pct / 100) + 1e-9:
+                    if rejected is not None:
+                        rejected[product.dedupe_key] = "preço acima do corte histórico"
                     continue
                 drop_vs_median = (1 - product.price / median) * 100
                 if round(drop_vs_median) >= 1:
@@ -394,6 +412,8 @@ def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=No
         if product.discount_pct < settings.min_discount_pct:
             if opportunities is not None:
                 opportunities.append((replace(product, price_context=ctx), needed))
+            if rejected is not None:
+                rejected[product.dedupe_key] = "abaixo do desconto mínimo"
             continue
         candidates.append((rank, replace(product, price_context=ctx), needed))
     candidates.sort(key=lambda item: item[0], reverse=True)

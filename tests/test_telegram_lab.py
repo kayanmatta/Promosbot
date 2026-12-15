@@ -46,6 +46,18 @@ class Preview(unittest.TestCase):
         self.assertEqual(len(self.preview([p, p], "hibrido")), 1)
         self.assertFalse(self.preview([item(currency="USD"), item(2, unavailable=True)]))
 
+    def test_diagnostics_do_not_infer_history(self):
+        self.preview([item(), item(2, original=52)])
+        output = self.log.getvalue()
+        for text in ("0 observações", "Desconto anunciado 50.0%", "confiança heurística",
+                     "Score comercial", "rejeitados 1", "abaixo do mínimo", "comissão não comprovada"):
+            self.assertIn(text, output)
+
+    def test_diagnostics_distinguish_sales_requirement(self):
+        self.settings.require_sales_data = True
+        self.assertFalse(self.preview([item()]))
+        self.assertIn("vendas ausentes", self.log.getvalue())
+
     def test_preview_redacts_urls(self):
         self.settings.ranking_mode = "intelligent"
         self.assertEqual(len(self.preview([item()])), 1)
