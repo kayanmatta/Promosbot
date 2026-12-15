@@ -80,6 +80,24 @@ class AdmissionTests(unittest.TestCase):
             self.cfg.admission_mode = "shadow"
             self.assertEqual(self.batch(offer(2)).posted, 1)
 
+    def test_hybrid_diversity_after_admission(self):
+        self.cfg.finds_mode = "active"
+        self.cfg.max_posts_per_cycle = 2
+        find = replace(offer(20, 30, None), title="Organizador modular de cozinha",
+                       category_key="home", image_url="https://example.org/img.jpg",
+                       enrichment=enrich({"description": "Divisórias para temperos",
+                                          "material": "metal", "size": "20 cm"}))
+        similar = replace(identified(1), title="Organizador premium", category_key="home",
+                          identity={"brand": "X", "model": "XL", "size": "60 cm", "material": "metal"})
+        disk = identified(2)
+        self.seed(similar)
+        self.seed(disk)
+        report = self.batch(find, similar, disk)
+        self.assertEqual(report.posted, 2)
+        self.assertEqual(report.finds["admission"]["APPROVED"], 2)
+        self.assertIn("Organizador modular", self.channel.sent[0])
+        self.assertIn("SSD Exemplo", self.channel.sent[1])
+
     def test_unknown(self):
         p = identified(1)
         self.seed(p)

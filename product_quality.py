@@ -1,5 +1,6 @@
 """Qualidade documental local. Nenhuma inferência de autenticidade ou economia."""
 from dataclasses import dataclass
+import re
 
 import identity
 import matching
@@ -16,6 +17,40 @@ SPEC = {
     "drill": ("power", "voltage"), "blender": ("power", "voltage"),
     "fridge": ("capacity", "voltage"), "air_fryer": ("capacity", "voltage"),
 }
+
+
+CODE = re.compile(r"(?<![\w-])(?:[a-z]{1,5}-?\d{1,5}[a-z]{0,2})(?![\w-])", re.I)
+MODEL = re.compile(r"\b(?:modelo|model)\s*[:#-]?\s*$", re.I)
+
+
+def identification(p):
+    """C\u00f3digos textuais s\u00e3o apenas pistas para a revis\u00e3o, sem pontos ou v\u00ednculo."""
+    data = p.enrichment
+    confirmed = identity.normalized(p).get("model") or data.get("normalized", {}).get("model")
+    if confirmed and "model" not in data.get("ambiguous", ()):
+        return "modelo expl\u00edcito da fonte", ()
+    codes = []
+    inferred = False
+    title = p.title[:512]
+    for hit in CODE.finditer(title):
+        code = hit.group().upper()
+        if code not in codes:
+            codes.append(code)
+        inferred |= bool(MODEL.search(title[:hit.start()]))
+    if len(codes) == 1 and inferred:
+        return "modelo inferido", tuple(codes)
+    return ("identificador textual" if codes else "modelo desconhecido"), tuple(codes[:3])
+
+
+def reviews(p):
+    if p.rating is None:
+        return "sem nota"
+    count = p.rating_count
+    if count is None:
+        count = p.enrichment.get("explicit", {}).get("rating_count", {}).get("value")
+    if type(count) is int and count > 0 and "rating_count" not in p.enrichment.get("ambiguous", ()):
+        return f"nota {p.rating:g} com {count} avalia\u00e7\u00f5es"
+    return f"nota {p.rating:g} sem volume confirmado"
 
 
 @dataclass(frozen=True)

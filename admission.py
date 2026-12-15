@@ -55,7 +55,7 @@ def decide(p, grade, trust, history, settings, *, match=None):
     return Decision("APPROVED", ("tema_e_conteudo" if match else analysis.status,), quality, grade.total, trust.total)
 
 
-def accept(p, grade, trust, history, settings, metrics, *, match=None):
+def accept(p, grade, trust, history, settings, metrics, *, match=None, observe=None):
     if settings.admission_mode == "disabled":
         return True
     try:
@@ -64,12 +64,14 @@ def accept(p, grade, trust, history, settings, metrics, *, match=None):
         metrics["REJECTED"] += 1
         metrics["erro_avaliacao"] += 1
         return settings.admission_mode == "shadow"
+    if observe:
+        observe("achadinhos" if match else "promocoes", p, result)
     metrics[result.status] += 1
     metrics.update(result.reasons)
     return settings.admission_mode == "shadow" or result.status == "APPROVED"
 
 
-def promotions(conn, ready, settings, now, failed, metrics):
+def promotions(conn, ready, settings, now, failed, metrics, *, observe=None):
     if settings.admission_mode == "disabled":
         return ready
     details = {}
@@ -86,6 +88,6 @@ def promotions(conn, ready, settings, now, failed, metrics):
             metrics.update(("REJECTED", "revalidação"))
             if settings.admission_mode == "shadow":
                 allowed.append(entry)
-        elif accept(p, *row, settings, metrics):
+        elif accept(p, *row, settings, metrics, observe=observe):
             allowed.append(entry)
     return allowed

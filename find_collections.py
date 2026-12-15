@@ -62,7 +62,7 @@ class Collection:
     metrics: dict
 
 
-def compose(conn, ready, rule, settings, now, *, metadata=None, failed=(), _matches=None):
+def compose(conn, ready, rule, settings, now, *, metadata=None, failed=(), _matches=None, observe=None):
     # O ciclo já selecionou a observação mais recente. Não recuperar uma versão anterior.
     latest = {}
     for p, _, link in ready:
@@ -98,7 +98,7 @@ def compose(conn, ready, rule, settings, now, *, metadata=None, failed=(), _matc
             _, match, cost, content = candidates[p.dedupe_key]
             trust = confidence(p, hist, cost, availability(p, settings, now), level, settings, now)
             grade = score_find(p, match, settings, now, content=content.score)
-            if not admission.accept(p, grade, trust, hist, settings, decisions, match=match):
+            if not admission.accept(p, grade, trust, hist, settings, decisions, match=match, observe=observe):
                 rejected["admissão"] += 1
                 continue
             if (grade.total < rule.min_score or trust.total < rule.min_confidence
@@ -134,7 +134,7 @@ def compose(conn, ready, rule, settings, now, *, metadata=None, failed=(), _matc
     return Collection(rule.theme.name, tuple(chosen), metrics)
 
 
-def plan(conn, thematic, candidates, ready, builder, rule, settings, now, failed):
+def plan(conn, thematic, candidates, ready, builder, rule, settings, now, failed, *, observe=None):
     attempted = {p.dedupe_key for p, _ in candidates}
     promotions = {entry[0].dedupe_key: entry for entry in ready}
     entries = {}
@@ -151,7 +151,7 @@ def plan(conn, thematic, candidates, ready, builder, rule, settings, now, failed
         except (ValueError, TypeError, LookupError, AttributeError, ArithmeticError, RuntimeError):
             continue
         entries[key] = (p, names, link)
-    collection = compose(conn, entries.values(), rule, settings, now, failed=failed, _matches=matches)
+    collection = compose(conn, entries.values(), rule, settings, now, failed=failed, _matches=matches, observe=observe)
     collection.metrics["overlap"] = sum(x.product.dedupe_key in promotions for x in collection.items)
     return collection, entries
 

@@ -465,3 +465,10 @@ FINDS_COLLECTION={"theme":{"name":"Organização doméstica","keywords":["organi
 ```
 
 Troque nome e termos para explorar decoração, iluminação, cozinha, escritório e setup, animais ou ferramentas. Nenhuma marca é exigida. O funil conta linhas por estratégia e anúncios únicos após o orçamento compartilhado. Uma linha pode atender às duas estratégias.
+## Diversidade comercial e leitura da prévia
+
+A seleção proposta em --admission-preview ativa a diversidade compartilhada entre achadinhos e promoções. Na operação normal ela acompanha ADMISSION_MODE=active. O padrão continua disabled. Os comandos de diagnóstico acima não exigem ativar a política.
+
+Compare os funis do CSV com as decisões por estratégia após os filtros obrigatórios. Uma oferta pode aparecer nos dois funis. Cada motivo conta uma evidência e os totais de motivos podem superar os de produtos. A prévia mostra até três exemplos de REVIEW por estratégia. A projeção anterior à diversidade usa os limites de lote e categoria. O resultado posterior inclui a revalidação e a formatação. Confira fontes, categorias e famílias. Uma proposta vazia é válida.
+
+Um código como T90, A6s ou ULT-667 é um identificador textual. Um único código precedido de modelo ou model é uma inferência. O campo estruturado model representa declaração explícita da fonte, sujeita a confirmação independente. Nenhuma pista do título aumenta a nota ou altera a identidade. A prévia distingue média sem volume de nota com contagem conhecida.

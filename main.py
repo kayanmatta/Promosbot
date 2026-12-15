@@ -21,6 +21,7 @@ from typing import Callable
 
 import selection
 import admission
+import commercial_diversity
 from shopee_discovery import Routes
 import find_collections
 from finds import identify
@@ -66,6 +67,7 @@ class CycleReport:
     destinations: dict = field(default_factory=dict)
     finds: dict = field(default_factory=dict)
     ranking: dict = field(default_factory=dict)
+    diversity: Counter = field(default_factory=Counter)
     admission: Counter = field(default_factory=Counter)
     reviews: Counter = field(default_factory=Counter)
     processing_errors: int = 0
@@ -596,6 +598,9 @@ def run_cycle(
                 ordered = []
     if featured:
         ordered = find_collections.merge(store.conn, featured, ordered, promotions, collection, consumed, now)
+    if settings.admission_mode == "active":
+        themes = {p.dedupe_key: rule.theme.name for p, _, _ in featured}
+        ordered = commercial_diversity.order(store.conn, ordered, consumed, now, themes, report.diversity)
     for product, needed, link in ordered:
         if not remaining or report.posted >= settings.max_posts_per_cycle:
             break

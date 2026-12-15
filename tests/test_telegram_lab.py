@@ -402,6 +402,17 @@ class LabCommand(TelegramMocks):
         self.lookup.assert_not_called()
         self.fetch.assert_called_once()
         self.assertIn("atual 1 • proposta 0", self.output.getvalue())
+        for label in ("Funil CSV achadinhos", "Decisões promocoes", "Motivos por decisão",
+                      "Antes da diversidade", "Depois da diversidade"):
+            self.assertIn(label, self.output.getvalue())
+
+    def test_bounded_review_examples(self):
+        self.fetch.return_value = self.csv.replace(b"SSD modular", b"SSD T90 480GB")
+        self.assertEqual(self.execute(args=("--admission-preview",)), (0, 0))
+        self.assertIn("REVIEW promocoes", self.output.getvalue())
+        self.assertIn("identificador textual T90", self.output.getvalue())
+        self.assertIn("sem volume confirmado", self.output.getvalue())
+        self.lookup.assert_not_called()
 
     def test_unknown_is_persistent(self):
         self.send.side_effect = TimeoutError("test-secret")

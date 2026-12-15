@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 import find_collections
 import selection
 import admission
+import commercial_diversity
+from shopee_profile import label
 from shopee_discovery import Routes
 import product_quality
 from ranking import observation_kind
@@ -156,6 +158,8 @@ def explain(store, offers, settings, checked, find_scores):
         quality = product_quality.evaluate(p, settings)
         print(f"Qualidade documental {quality.score:.1f} • cobertura {quality.coverage:.1f}% "
               f"• relevância {quality.relevance} • família {quality.context[-2]}")
+        kind, codes = product_quality.identification(replace(p, title=redact(p.title, settings.secrets())))
+        print(kind, *codes, "•", product_quality.reviews(p))
         print("Sinais do anúncio", quality.positive, "• ausentes", quality.unknown,
               "• negativos", quality.negative, "• conflitos", quality.conflicts)
         print("Observação", observation_kind(p, settings, checked), "• fontes históricas", history.sources,
@@ -234,12 +238,27 @@ def prepare(core, store, products, settings, mode, categories, *, compare=False)
 
 
 def select_batch(store, settings, checked, mode, rule, thematic, candidates, ready, builder, latest, rejected):
+    examples = Counter()
+    decisions = Counter()
+    reasons = Counter()
+
+    def observe(strategy, p, decision):
+        decisions[strategy, decision.status] += 1
+        if decision.status != "APPROVED":
+            reasons.update((strategy, decision.status, reason) for reason in decision.reasons)
+        if decision.status == "REVIEW" and examples[strategy] < 3:
+            examples[strategy] += 1
+            title = label(redact(p.title, settings.secrets()), 64)
+            kind, codes = product_quality.identification(replace(p, title=redact(p.title, settings.secrets())))
+            print("REVIEW", strategy, title, "•", kind, *codes, "•", product_quality.reviews(p),
+                  "• motivos", decision.reasons)
+
     find_scores = {}
     featured = []
     consumed = set()
     if rule:
         collection, entries = find_collections.plan(
-            store.conn, thematic, candidates, ready, builder, rule, settings, checked, set())
+            store.conn, thematic, candidates, ready, builder, rule, settings, checked, set(), observe=observe)
         featured = [entries[item.product.dedupe_key] for item in collection.items]
         find_scores = {item.product.dedupe_key: item.score.total for item in collection.items}
         if "admission" in collection.metrics:
@@ -262,8 +281,12 @@ def select_batch(store, settings, checked, mode, rule, thematic, candidates, rea
         entry for entry in ready if entry[0].dedupe_key not in keys]
     if settings.admission_mode != "disabled":
         metrics = Counter()
-        promotions = admission.promotions(store.conn, promotions, settings, checked, set(), metrics)
+        promotions = admission.promotions(store.conn, promotions, settings, checked, set(), metrics, observe=observe)
         print("Admissão de promoções", dict(metrics))
+        for strategy in ("promocoes", "achadinhos"):
+            if mode in ("hibrido", strategy):
+                print("Decisões", strategy, {s: decisions[strategy, s] for s in ("APPROVED", "REVIEW", "REJECTED")})
+        print("Motivos por decisão", dict(reasons))
         retained = {p.dedupe_key for p, _, _ in promotions}
         for p, _, _ in ready:
             if p.dedupe_key not in retained and p.dedupe_key not in keys:
@@ -279,6 +302,20 @@ def select_batch(store, settings, checked, mode, rule, thematic, candidates, rea
         ordered = selection.ordered(store.conn, promotions, settings, checked, {}, consumed, set())
     if featured:
         ordered = find_collections.merge(store.conn, featured, ordered, promotions, collection, consumed, checked)
+    metrics = Counter()
+    before = []
+    limit = min(10, settings.max_posts_per_cycle, settings.delivery_attempts_per_cycle)
+    if settings.admission_mode == "active":
+        def track(stream):
+            counts = Counter()
+            for entry in stream:
+                cat = category(entry[0])
+                if len(before) < limit and counts[cat] < settings.max_per_category_per_cycle:
+                    before.append(entry[0])
+                    counts[cat] += 1
+                yield entry
+        themes = {key: rule.theme.name for key in keys}
+        ordered = commercial_diversity.order(store.conn, track(ordered), consumed, checked, themes, metrics)
     counts = Counter()
     offers = []
     for product, _, link in ordered:
@@ -297,8 +334,16 @@ def select_batch(store, settings, checked, mode, rule, thematic, candidates, rea
         offers.append(Offer(product, link, text, strategy))
         consumed.add(product.dedupe_key)
         counts[category(product)] += 1
-        if len(offers) >= min(10, settings.max_posts_per_cycle, settings.delivery_attempts_per_cycle):
+        if len(offers) >= limit:
             break
+    def coverage(products):
+        return dict(total=len(products), fontes=dict(Counter(p.source for p in products)),
+                    categorias=dict(Counter(p.category_key for p in products)),
+                    familias=[p.commercial_family.family for p in products])
+
+    if settings.admission_mode == "active":
+        print("Antes da diversidade (projeção)", coverage(before))
+        print("Depois da diversidade", coverage([o.product for o in offers]), dict(metrics))
     print(f"Prévia • {len(offers)} selecionadas • ranking {settings.ranking_mode} • "
           f"{len(eligible)-len(offers)} fora por limites, diversidade ou formatação")
     if offers:
