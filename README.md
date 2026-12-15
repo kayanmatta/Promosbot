@@ -332,3 +332,7 @@ Os pesos representam preço, relevância, diferenciação, evidências, conteúd
 ### Política de disponibilidade
 
 `AVAILABILITY_POLICY=standard` aceita estoque desconhecido sem afirmá-lo. `strict` exige informação explícita de disponível ou limitado, respeitando variante, região e validade. Pode reduzir o volume drasticamente. A revisão é local. Mercado Livre, feeds Awin e KaBuM dependem dos campos presentes. O leitor Shopee não confirma estoque e não há API comercial Amazon validada. JSON autorizado depende de metadados estruturados. Nenhum adaptador atual faz verificação ao vivo antes de publicar.
+
+### Próximas entregas
+
+O [roadmap](ROADMAP.md) prevê primeiro a [Landing institucional estática](PRODUCT_VISION.md) em K.7, seguida das [integrações comerciais](AFFILIATES.md) em L. A fundação web privada começa em M. Confira os [controles atuais e propostos](SECURITY.md).

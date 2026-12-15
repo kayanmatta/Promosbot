@@ -154,9 +154,9 @@ A ausência de nova coleta sem erro conhecido ainda admite recuperação dentro 
 
 ## Arquitetura pretendida
 
-A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilham observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.
+A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilham observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. A Landing receberia somente um artefato estático aprovado. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.
 
-Hipótese técnica em avaliação — Next.js, TypeScript e Tailwind para a web e FastAPI para expor serviços Python. Preservar o worker Node.js e o SQLite inicialmente. Avaliar autenticação, isolamento entre áreas pública e administrativa, concorrência de escrita e custo de implantação antes da decisão. Nenhuma dependência web foi instalada.
+Hipótese técnica em avaliação — Next.js, TypeScript, Tailwind CSS, shadcn/ui e Lucide para a interface, Recharts para métricas privadas, FastAPI para serviços Python e Docker Compose para implantação. Preservar o worker Node.js e o SQLite inicialmente. Avaliar autenticação, isolamento entre áreas pública e administrativa, concorrência de escrita e custo de implantação antes da decisão. Nenhuma dependência web foi instalada.
 
 O [roadmap](ROADMAP.md) mantém inicialmente Python, Node.js e SQLite. Os itens abaixo são metas de evolução.
 
@@ -257,7 +257,7 @@ content_readiness.assess_content avalia título com pelo menos duas palavras inf
 
 find_collections.compose recebe observações pré-filtradas, vínculos persistidos e links. Refaz a revisão local e consulta associações e históricos em lotes. A ordem usa nota, confiança, recência e chave. Um limite por expressão, títulos normalizados idênticos e vínculos canônicos evitam repetições. Não há preenchimento abaixo dos mínimos. Cada posição inclui produto, origem, termos, memória de cálculo (inclusive condições), nota, confiança e conteúdo. A faixa considera preço anunciado, sem descontar benefícios condicionais. O chamador pode fornecer Metadata por chave do anúncio.
 
-O ciclo aplica validação, disponibilidade, limite máximo de desconto, exclusões, requisitos de vendas, cooldown e destinos aos dois motores. Apenas a via temática dispensa o mínimo de desconto e a queda histórica. O motor usa as observações mais recentes, sem novas consultas aos marketplaces. Links passam pelo construtor e pela revisão local de afiliados. Falha de atualização em cache no modo ativo suspende pendências até nova evidência. Achadinhos exclusivos são formatados pelo preço atual sem alegar redução percentual. Cupons condicionais mantêm seus avisos.
+O ciclo aplica validação, disponibilidade, limite máximo de desconto, exclusões, requisitos de vendas, cooldown e destinos aos dois motores. A via temática dispensa o mínimo de desconto e a queda histórica. A exceção histórica do ranking inteligente exige evidência favorável. O motor usa as observações mais recentes, sem novas consultas aos marketplaces. Links passam pelo construtor e pela revisão local de afiliados. Falha de atualização em cache no modo ativo suspende pendências até nova evidência. Achadinhos exclusivos são formatados pelo preço atual sem alegar redução percentual. Cupons condicionais mantêm seus avisos.
 
 Em active, o ciclo persiste a união por chave, prioriza a coleção e mantém a ordenação configurada para as promoções restantes. Sucesso ou resultado incerto impede outra publicação do mesmo produto canônico pela segunda estratégia na rodada. Os limites de publicação e de tentativas continuam globais. A supressão local não cria cooldown compartilhado entre anúncios. A fila mantém a revalidação imediatamente antes da reserva. Em shadow, apenas as promoções chegam à fila. O monitor agrega tamanho, interseção, rejeições, nota, confiança e cobertura da coleção antes das tentativas. Os campos não identificam usuários ou produtos.
 
@@ -274,3 +274,13 @@ AVAILABILITY_POLICY=standard mantém estoque desconhecido elegível, sem confirm
 ranking.simulated_selected e finds.simulated_selected são projeções em shadow. selected no ciclo conta itens preparados para fila. effective_selected conta produtos com ao menos uma reserva, send_attempts conta tentativas por destino e confirmed_publications conta produtos com ao menos um retorno positivo fora de dry-run. Retorno do canal não comprova leitura. Prévia local é contabilizada em simulated_attempts. A projeção não prevê falhas ou pausas.
 
 A validação de snapshots também rejeita gatilhos e views, verifica chaves estrangeiras e compara a definição do índice parcial queue_active com o schema local. Bancos customizados podem ser recusados. Esses controles não autenticam a origem de uma cópia. Restaurar somente arquivos confiáveis.
+
+## Fluxo proposto de comunidades e publicação
+
+A Engine compartilha catálogo e coleta. Communities liga uma comunidade a vários destinos. Admin configura critérios por comunidade e destino. A seleção aplica os limites globais e locais mais restritivos, confere elegibilidade por destino e exige aprovação quando configurada. Analytics mantém dados comerciais privados. Studio usa materiais revisados. Essas interfaces ainda não existem.
+
+No K.7, uma fonte pública revisada manualmente alimentará a geração estática. Em M, um exportador privado enviará em sentido único uma versão aprovada ao ambiente de publicação. Permitir apenas nome, descrição, ícone aprovado, ordem, identificador público de campanha quando necessário e convites visíveis. Recusar campos extras, IDs internos, sessões, segredos, regras de distribuição e informações administrativas. A Landing não tem acesso à API administrativa, rede privada ou SQLite.
+
+Validar HTTPS, host exato e formato de caminho de convite autorizado por plataforma. Rejeitar credenciais, portas inesperadas, parâmetros de redirecionamento e destinos definidos pelo visitante. Escapar textos e usar links diretos. Convites publicados são intencionalmente públicos. Em caso de abuso, revogar no provedor, substituir no painel quando disponível, republicar e invalidar caches. Uma versão anterior só pode voltar após verificar os convites novamente.
+
+Consulte [segurança](SECURITY.md), [ameaças](THREAT_MODEL.md), [implantação](DEPLOYMENT.md) e [resposta a incidentes](INCIDENT_RESPONSE.md).

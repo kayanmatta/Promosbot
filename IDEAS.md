@@ -21,7 +21,7 @@ Hipóteses futuras relacionadas à [visão do produto](PRODUCT_VISION.md). Cada 
 
 - Escolher operação manual, semiautomática ou automática por loja. Oferecer cadastro rápido por link ou em lote e uma central de oportunidades com aprovação individual ou coletiva.
 - Aceitar links oficiais da Amazon e do Mercado Livre fornecidos manualmente. Preservar encurtadores oficiais quando permitido e validar comercialmente cada formato. Avaliar extensão de navegador com permissões mínimas e respeito às regras das plataformas.
-- Editar templates por loja, categoria e grupo, conferir a prévia e agendar ofertas. Criar site público de entrada nos grupos, vitrine de ofertas e regras independentes por grupo especializado.
+- Editar templates por loja, categoria e grupo, conferir a prévia e agendar ofertas. Testar regras independentes por grupo. Avaliar uma vitrine de ofertas somente após validar a Landing institucional e a demanda por coleções.
 - Avaliar administração autenticada pelo WhatsApp ou Telegram. Autorizar e auditar comandos de status, pausa, retomada, fila, prévia, publicação, conversão, agendamento e relatórios.
 - Importar e deduplicar relatórios CSV de comissões. Analisar Sub IDs e apresentar comissões, custos e lucratividade no painel.
 
@@ -38,4 +38,8 @@ Hipóteses futuras relacionadas à [visão do produto](PRODUCT_VISION.md). Cada 
 ## Depois da implementação local dos achadinhos
 
 - Validar palavras ambíguas, limites de preço por categoria e diversidade com amostras revisadas. Comparar cliques, conversões, vendas e feedback por tema antes de alterar pesos ou padrões.
-- Avaliar no Admin a revisão de coleções incompletas e permissões de mídia. Public e Studio poderão consumir a seleção aprovada com procedência e nova conferência dos preços.
+- Avaliar no Admin a revisão de coleções incompletas e permissões de mídia. Landing e Studio poderão consumir a seleção aprovada com procedência e nova conferência dos preços.
+
+## Hipóteses de aquisição após K.7
+
+Comparar a ordem dos nichos e a clareza dos botões no celular. Medir cliques por campanha e plataforma, mantendo entradas desconhecidas quando não houver confirmação. Avaliar convites espelhados e coleções por publicação com revisão de direitos e validade. Comparar estratégias dentro de cada nicho antes de atribuir resultados à escolha do público.

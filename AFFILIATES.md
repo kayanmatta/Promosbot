@@ -5,7 +5,7 @@
 **Atribuição de comissões pendente.** Situação informada pelo responsável, sem consulta externa nesta revisão.
 
 - Amazon — geração oficial de links confirmada pelo usuário, com o parâmetro de rastreamento correto. Aprovação definitiva, acesso à API e atribuição das comissões ainda pendentes.
-- Mercado Livre — cadastro de afiliado aprovado segundo o usuário. Aplicação em revisão.
+- Mercado Livre — cadastro de afiliado aprovado segundo o usuário. A aplicação PromosBot segue em revisão. Segundo os responsáveis, o suporte humano encaminhou o caso a outra equipe. Aguardamos e-mail sobre a aprovação e as APIs autorizadas para afiliados. No Bloco L, registrar separadamente permissões de busca, conteúdo, geração de links e relatórios. O acesso à API convencional não comprova autorização para essas finalidades.
 - Shopee — situação comercial ainda sem validação.
 
 A presença de parâmetros não comprova comissão. O desenvolvimento local continua independente da aprovação de uma plataforma específica.

@@ -88,7 +88,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 
 - [ ] Pilotar os três grupos iniciais, avaliar alternativas autorizadas ao Baileys e validar custos.
 - [ ] Implementar Admin autenticado com pausa, regras de grupo, ofertas manuais, filas e integrações.
-- [ ] Implementar Public com convites, espelhos e páginas por publicação. Associar campanhas UTM aos destinos.
+- [ ] Integrar a Landing com Communities e avaliar espelhos e coleções por publicação. Associar campanhas UTM aos destinos.
 
 - [ ] Automatizar a validação de links de afiliados com base nos critérios da tarefa 0.5.
 - [ ] Separar a coleta da publicação.
@@ -142,3 +142,22 @@ Implementação planejada dos blocos F a J concluída tecnicamente. Permanecem p
 - [x] K.3 Retenção determinística sob empate e retrocesso do relógio, com bloqueio entre escritores.
 - [x] K.4 Disponibilidade estrita opcional e métricas de projeção, reserva e confirmação.
 - [x] K.5 Revisão local direcionada e rejeição de snapshots incompatíveis antes da restauração.
+
+- [x] K.6 Visão de múltiplas comunidades, arquitetura proposta e documentação de segurança.
+
+## Sequência de entrega após a Fase 2
+
+| Bloco | Escopo | Estado |
+|---|---|---|
+| K | Auditoria corretiva local, segurança e documentação | Concluído localmente |
+| K.7 | Landing institucional estática com comunidades, convites, transparência, privacidade e contato | Próxima etapa, somente planejada |
+| L | Integrações comerciais e afiliados por permissão comprovada | Planejado |
+| M | Fundação web privada, autenticação, comunidades, grupos e integração com a Landing | Planejado |
+| N | Distribuição inteligente, estratégias e agendamentos | Planejado |
+| O | Central de operações, filas, aprovação manual e controles administrativos | Planejado |
+| P | Evolução da Landing, convites, campanhas e aquisição de membros | Planejado |
+| Q | Analytics, vendas, custos e comissões | Planejado |
+| R | Implantação segura, auditoria e operação experimental | Planejado |
+| S | Studio MVP para carrosséis e conteúdo social | Planejado |
+
+A partir de M, entregar cada funcionalidade com banco, API, interface, segurança e testes no mesmo incremento. Como primeira entrega, propõe-se editar uma comunidade, autorizar a ação no servidor e publicar apenas os campos aprovados. O [estado comercial](AFFILIATES.md) do Mercado Livre depende de resposta do suporte. Avançar nas demais fontes conforme autorização individual.
