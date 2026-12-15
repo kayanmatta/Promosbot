@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import csv
 import gzip
+from hashlib import sha256
+from datetime import datetime
 import http.client
 import io
 import logging
@@ -668,7 +670,9 @@ class ShopeeFeedCollector:
         self.rows_read = 0
 
     def _read(self, raw: bytes, stats: dict[str, int]) -> list[Product]:
-        text = feed_content(raw).decode("utf-8-sig")
+        content = feed_content(raw)
+        self.digest = sha256(content).hexdigest()
+        text = content.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(text), strict=True)
         if not {"title", "price", "product_link"} <= {_norm_key(k) for k in reader.fieldnames or []}:
             raise _ShopeeFormat("header")
@@ -729,6 +733,21 @@ class ShopeeFeedCollector:
             self.last_stats = stats
             self._cache_partial = self.budget.truncated
             refreshed = True
+            digest = getattr(self, "digest", None)
+            if digest and digest == getattr(self, "_accepted_digest", None) and self._cache is not None:
+                self._cached_at = now
+                return AwinFeedCollector._as_fresh(self._cache, True)
+            checkpoint = getattr(self, "checkpoint", None)
+            if checkpoint is not None and digest and products:
+                previous = checkpoint.get_kv("shopee:last_csv") or ""
+                old, _, stamp = previous.partition("|")
+                if old == digest:
+                    products = [replace(p, fetched_at=datetime.fromisoformat(stamp)) for p in products]
+                    refreshed = False
+                else:
+                    first = min(p.fetched_at for p in products)
+                    checkpoint.set_kv("shopee:last_csv", digest + "|" + first.isoformat())
+            self._accepted_digest = digest
             self._cache = products
             self._cached_at = now
             logger.info(

@@ -57,7 +57,7 @@ def histories(conn, groups):
             yield groups[chunk[i]], summarize(data, ends[i], 30, 5, None, "BRL")
 
 
-def evaluate(conn, ready, settings, now, metrics, failed=()):
+def evaluate(conn, ready, settings, now, metrics, failed=(), *, details=None):
     groups = defaultdict(list)
     sales = defaultdict(list)
     reasons = Counter()
@@ -98,6 +98,8 @@ def evaluate(conn, ready, settings, now, metrics, failed=()):
             grade = ranking.score(p, hist, cost, stock, settings, now,
                                   comparison=comparison, popularity=popularity)
             trust = ranking.confidence(p, hist, cost, stock, level, settings, now)
+            if details is not None:
+                details[p.dedupe_key] = (grade, trust, hist)
             coverage += trust.coverage
             reasons[grade.reasons[0]] += 1
             reasons[trust.level] += 1

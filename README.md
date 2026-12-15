@@ -428,3 +428,5 @@ O diagnóstico também conta famílias por linha alinhada, antes de qualquer sel
 ## Qualidade documental K.10.4
 
 QUALITY_WEIGHTS aceita seis pesos não negativos somando 100. Padrão experimental 20,20,15,25,10,10 para identificação, especificações, variante, conteúdo, avaliações e classificação. Nenhuma marca garante autenticidade. Nota sem volume não pontua. O diagnóstico dos 10.000 registros relatados revelou 9.023 listas opacas. attr_id, status e campos mascarados continuam sem uso comercial.
+### Confiança no feed
+A prévia distingue leitura direta, arquivo novo localmente, repetição válida, expiração e falha. Mostra evidências, observações, dias e fontes históricas. Uma repetição não renova a validade nem cria histórico. Cinco dias distintos são necessários para a referência de 30 dias. A economia anunciada pode continuar sem sustentação histórica.

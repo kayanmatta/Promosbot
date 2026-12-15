@@ -882,6 +882,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         collectors = build_collectors(settings, token_store, diagnostic=dry_run)
+        for collector in collectors:
+            if isinstance(collector, ShopeeFeedCollector):
+                collector.checkpoint = store
         while True:
             try:
                 started = time.monotonic()

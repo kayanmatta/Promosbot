@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import find_collections
 import selection
+from ranking import observation_kind
 from affiliate import AffiliateLinkBuilder, Link
 from categories import LABELS
 from discount_quality import assess
@@ -88,7 +89,7 @@ def feed_diagnostic(error):
 
 class LabFeed(ShopeeFeedCollector):
     def _read(self, raw, stats):
-        self.digest = sha256(raw).hexdigest()
+        self.raw_digest = sha256(raw).hexdigest()
         return super()._read(raw, stats)
 
 
@@ -111,12 +112,22 @@ def collect(settings, store):
     rows = products + [p for p in source.rejections.values() if p.dedupe_key in keys]
     # Um novo download do mesmo arquivo não é uma nova observação.
     stamp = store.get_kv("csv:" + source.digest)
+    if not stamp and source.raw_digest != source.digest:
+        # Compatibilidade com os hashes anteriores do gzip.
+        stamp = store.get_kv("csv:" + source.raw_digest)
+        if stamp and store.get_kv("latest_csv") == source.raw_digest:
+            store.set_kv("csv:" + source.digest, stamp)
+            store.set_kv("latest_csv", source.digest)
     if stamp:
         if store.get_kv("latest_csv") != source.digest:
             print("CSV anterior reapareceu após outra versão. Envio suspenso.")
             return []
         print("CSV repetido. Primeira leitura:", stamp)
-        return [replace(p, fetched_at=datetime.fromisoformat(stamp), cached=True) for p in rows]
+        repeated = [replace(p, fetched_at=datetime.fromisoformat(stamp), cached=True) for p in rows]
+        if repeated and now() > expires_at(repeated[0], settings):
+            print("CSV desatualizado. Validade local esgotada.")
+        return repeated
+    print("CSV novo ou alterado localmente. Sem confirmação independente do preço.")
     first = min((p.fetched_at for p in rows), default=now()).isoformat()
     store.set_kv("csv:" + source.digest, first)
     store.set_kv("latest_csv", source.digest)
@@ -125,17 +136,22 @@ def collect(settings, store):
 
 def explain(store, offers, settings, checked, find_scores):
     batch = [(o.product, (), o.link) for o in offers]
-    grades = {r.product.dedupe_key: (r.score, r.confidence)
-              for r in selection.evaluate(store.conn, batch, settings, checked, {})}
+    details = {}
+    selection.evaluate(store.conn, batch, settings, checked, {}, details=details)
     for i, offer in enumerate(offers, 1):
         p = offer.product
-        listing = store.resolve_listing(p)
-        history = store.history(before=p.fetched_at, canonical_id=listing.canonical_id)
+        grade, confidence, history = details[p.dedupe_key]
         analysis = assess(p, history)
-        score, trust = grades[p.dedupe_key]
+        score, trust = grade.total, confidence.total
         status = "link de afiliado reconhecido, comissão não comprovada" if offer.link.tracked else "sem rastreamento"
         print(f"\n{i}. {offer.strategy} • {p.category_key} • {status}")
         print(f"Score comercial {score:.1f}/100 • confiança heurística {trust:.1f}/100")
+        print("Observação", observation_kind(p, settings, checked), "• fontes históricas", history.sources,
+              "• confirmação independente atual não verificada")
+        print("Evidências", confidence.used, "• desconhecidas", confidence.unknown,
+              "• negativas", confidence.negative, "• conflitos", confidence.contradictions)
+        if not history.sufficient:
+            print("Oportunidade sem histórico suficiente. Economia não comprovada.")
         if p.dedupe_key in find_scores:
             print(f"Score de achadinho {find_scores[p.dedupe_key]:.1f}/100")
         elif settings.ranking_mode != "intelligent":

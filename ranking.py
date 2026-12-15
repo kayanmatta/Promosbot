@@ -83,11 +83,22 @@ class Confidence:
     contradictions: tuple
 
 
+def observation_kind(p, settings, now):
+    if p.refresh_failed:
+        return "falha_atualizacao"
+    if now > expires_at(p, settings):
+        return "desatualizada"
+    if p.source == "shopee" and settings.shopee_feed_url or p.source in settings.awin_feeds:
+        return "feed_repetido_valido" if p.cached else "feed_novo"
+    return "cache" if p.cached else "direta"
+
+
 def confidence(p, history, cost, stock, identity_level, settings, now):
+    kind = observation_kind(p, settings, now)
     facts = {
         "origem": bool(p.source and p.external_id) or None,
         "recente": now - lifetime(p, settings) / 2 <= p.fetched_at <= now,
-        "direta": not p.cached and not p.refresh_failed,
+        "direta": None if kind == "feed_repetido_valido" else kind in ("direta", "feed_novo"),
         "amostra": history.sufficient or None,
         "cobertura": history.coverage >= .5 or None,
         "fontes": history.sources >= 2 or None,
@@ -95,6 +106,8 @@ def confidence(p, history, cost, stock, identity_level, settings, now):
         "estoque": None if stock == "unknown" else stock in ("available", "limited"),
         "total": cost.confirmed_total is not None or None,
     }
+    if kind == "feed_novo":
+        facts["arquivo_novo"] = facts.pop("direta")
     if p.promotion or p.coupon:
         facts["cupom"] = (None if cost.status in ("reported", "unknown")
                           else cost.status == "confirmed" and not cost.conditional)
@@ -112,7 +125,7 @@ def confidence(p, history, cost, stock, identity_level, settings, now):
     negative = tuple(k for k, v in facts.items() if v is False)
     coverage = 1 - len(unknown) / len(facts)
     total = round(bound(100 * (len(used) - len(negative)) / len(facts)))
-    if conflicts or stock in ("stale", "removed", "unavailable") or p.refresh_failed:
+    if kind == "desatualizada" or conflicts or stock in ("stale", "removed", "unavailable") or p.refresh_failed:
         total = min(20, total)
     medium, high = thresholds(settings.confidence_levels)
     level = "alta" if total >= high else "media" if total >= medium else "baixa"
