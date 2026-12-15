@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from commercial import Coupon
+from commercial import Coupon, Terms
 from categories import LABELS, classify
 from destinations import allowed_url
 
@@ -40,6 +40,7 @@ class Product:
     category_key: str | None = None
     identity: dict = field(default_factory=dict)
     promotion: Coupon | None = None
+    terms: Terms | None = None
     seller: str | None = None
     commercial_error: bool = False
 

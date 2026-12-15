@@ -127,6 +127,10 @@ Passe `Thresholds` a `assess` para ajustar as hipóteses iniciais. São sinais d
 
 A fila armazena os campos opcionais no JSON do schema 8. A fonte autorizada informa o escopo de produto, categoria interna, vendedor, períodos, mínimos, teto, pagamento e restrições pessoais. O motor distingue ausência, informação sem verificação, elegibilidade desconhecida, inatividade, expiração, conflito, condição e confirmação. Confirmação descreve a evidência fornecida. Não consulta contas nem presume saldo de usos. Um contrato malformado suspende a leitura identificável. Cupons livres legados não entram no cálculo.
 
+### Cálculo comercial
+
+Valores em BRL usam Decimal a partir da representação textual. Preço unitário, frete e abatimento são arredondados para centavos com ROUND_HALF_UP. Multiplica-se o preço unitário pela quantidade e aplica-se no máximo um cupom, limitado ao subtotal e ao teto informado. O mínimo deve ser atendido. Uma modalidade alternativa exige evidência de combinação para acumular cupom. Cupom já incluído não incide novamente. O frete informado vale para uma unidade e a região indicada. Cashback é mostrado à parte. Sem frete conhecido há apenas subtotal. Modalidades específicas e benefícios restritos são condicionais. A memória não altera o histórico anunciado.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.

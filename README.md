@@ -74,6 +74,8 @@ Os [benchmarks SQLite](docs/BENCHMARKS.md) usam banco temporário e dados fictí
 
 O JSON próprio autorizado aceita `seller` e `promotion` conforme [Coupon](commercial.py). Informe código, fonte, origem e um único desconto fixo ou percentual. Horários ISO 8601 exigem fuso. Só registre `verified_at` com evidência de verificação e `applies_to_advertised=true` quando o desconto ainda incidir sobre o preço anunciado. Texto promocional não comprova validade.
 
+Em `terms`, o JSON próprio pode declarar `origin`, `verified_at`, `cash`, `pix`, `installment_total`, `shipping`, `shipping_region`, `cashback` e `included_coupon`. Use valores decimais com ponto. Só informe parcelamento pelo total. Consulte `pricing.calculate(produto, instante)` para o detalhamento. Frete ausente deixa o total indefinido.
+
 ## Identidade local
 
 O JSON próprio pode fornecer `identity` com campos de [identity.py](identity.py). Envie EAN ou GTIN como texto, preservando zeros iniciais. Atributos ausentes são permitidos. A coleta não pressupõe campos novos das lojas.

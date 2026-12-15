@@ -78,7 +78,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [ ] Avaliar ofertas sem preço original.
 - [ ] Equilibrar o ranking considerando a confiança nos dados.
 - [x] H.1 — Contrato de cupons e elegibilidade local.
-- [ ] Calcular o preço efetivo com cupons aplicáveis.
+- [x] H.2 — Preço efetivo e memória de cálculo com condições explícitas.
 - [ ] Comparar preços entre lojas.
 - [ ] Revalidar a oferta antes da publicação.
 

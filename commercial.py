@@ -114,9 +114,37 @@ def eligibility(product, now, *, quantity=1, payment=None, combined=False):
     return "confirmed"
 
 
+@dataclass(frozen=True)
+class Terms:
+    origin: str
+    verified_at: str | None = None
+    cash: str | None = None
+    pix: str | None = None
+    installment_total: str | None = None
+    shipping: str | None = None
+    cashback: str | None = None
+    shipping_region: str | None = None
+    included_coupon: bool = False
+
+    def __post_init__(self):
+        label(self.origin)
+        if self.verified_at is not None:
+            instant(self.verified_at)
+        if self.shipping_region is not None:
+            label(self.shipping_region)
+        if type(self.included_coupon) is not bool:
+            raise ValueError("Cupom incluído inválido")
+        for field in ("cash", "pix", "installment_total", "shipping", "cashback"):
+            value = getattr(self, field)
+            if value is not None and not money(value) and field not in ("shipping", "cashback"):
+                raise ValueError("Preço inválido")
+
+
 def attach(product, item):
     """Um erro de contrato não deve liberar um preço anterior da fila."""
     try:
+        if item.get("terms") is not None:
+            product.terms = Terms(**item["terms"])
         if item.get("seller") is not None:
             product.seller = label(item["seller"])
         if item.get("promotion") is not None:
