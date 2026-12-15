@@ -2,7 +2,13 @@
 
 ## Resultado da análise local (tarefa 0.5)
 
-**A atribuição automática de comissões continua sem validação.** O cadastro de afiliado do Mercado Livre foi aprovado e a aplicação PromosBot está em revisão. A situação cadastral dos demais programas não foi confirmada. Esses estados foram informados pelo responsável pelo projeto. Nenhum painel ou serviço externo foi consultado.
+**Atribuição de comissões pendente.** Situação informada pelo responsável, sem consulta externa nesta revisão.
+
+- Amazon — geração oficial de links confirmada pelo usuário, com o parâmetro de rastreamento correto. Aprovação definitiva, acesso à API e atribuição das comissões ainda pendentes.
+- Mercado Livre — cadastro de afiliado aprovado segundo o usuário. Aplicação em revisão.
+- Shopee — situação comercial ainda sem validação.
+
+A presença de parâmetros não comprova comissão. O desenvolvimento local continua independente da aprovação de uma plataforma específica.
 
 ## Como o bot escolhe o link
 

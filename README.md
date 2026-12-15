@@ -4,7 +4,7 @@
 
 **Da descoberta de ofertas à publicação no Telegram e no WhatsApp**
 
-`Python 3.10+` · `SQLite · esquema 5` · `Node.js para Baileys` · `238 testes locais aprovados`
+`Python 3.10+` · `SQLite · esquema 5` · `Node.js para Baileys` · `265 testes locais aprovados`
 
 [Início rápido](#início-rápido) · [Fontes](#fontes) · [Telegram](#telegram) · [WhatsApp](#whatsapp) · [Testes](#testes) · [Roadmap](ROADMAP.md)
 
@@ -57,7 +57,7 @@ flowchart LR
 
 ## Estado do projeto
 
-As fases de preparação e confiabilidade estão tecnicamente concluídas. A próxima fase prevê comparação entre lojas, revalidação antes do envio e um ranking separado para achadinhos. Painel administrativo, site público, estúdio de carrosséis e análise de campanhas estão planejados.
+As fases de preparação e confiabilidade estão tecnicamente concluídas. A Fase 2 está em andamento. Ainda estão previstos comparação entre lojas, revalidação antes do envio e um ranking separado para achadinhos. Painel administrativo, site público, estúdio de carrosséis e análise de campanhas estão planejados.
 
 | Quero entender… | Onde consultar |
 | --- | --- |
@@ -67,6 +67,29 @@ As fases de preparação e confiabilidade estão tecnicamente concluídas. A pr�
 | As regras e limitações comerciais | [Afiliados](AFFILIATES.md) |
 
 ---
+
+## Descoberta por ciclo
+
+O Mercado Livre alterna `SEARCH_QUERIES` com grupos de termos definidos em `CATEGORY_QUERIES`. Os nomes internos estão em [categories.py](categories.py). Cada termo usa a busca existente. A categoria do anúncio vem dos dados recebidos ou de palavras do título. Uma classificação ambígua fica em Outros.
+
+Exemplo fictício para a configuração local
+
+```dotenv
+CATEGORY_QUERIES={"hardware":["ssd","placa mãe"],"phones":["smartphone"]}
+WATCHLIST=[{"source":"mercadolivre","id":"EXEMPLO1","target":180,"every":3,"priority":10,"enabled":true}]
+```
+
+A watchlist observa IDs nas respostas recebidas. O preço-alvo em reais alimenta uma contagem. Não gera alertas nem libera envio. O exemplo prioriza o item no primeiro ciclo e a cada três ciclos. Reiniciar o processo reinicia a sequência. Até 200 itens únicos por par de fonte e ID. Só esses dois campos são obrigatórios. Por padrão, o item fica ativo, sem alvo, com prioridade 0 (até 100, maior primeiro) e intervalo de um ciclo (até 10.000).
+
+| Ajuste | Padrão | Intervalo |
+| --- | ---: | --- |
+| `COLLECT_PAGES` por consulta com paginação disponível | 2 | 1–20 |
+| `COLLECT_PRODUCTS` identidades por fonte | 500 | 1–10.000 |
+| `COLLECT_REQUESTS` tentativas por fonte | 20 | 1–100 |
+| `COLLECT_INTERVAL` pausa mínima em segundos | 0,5 | 0–60 |
+| `COLLECT_SECONDS` prazo por fonte | 90 | 1–600 |
+
+As pausas maiores de cada adaptador prevalecem. Só a KaBuM opcional já tinha paginação confirmada no código. O Mercado Livre permanece na primeira página por termo. Busca direta por ID depende de interface autorizada. Consulte [arquitetura](ARCHITECTURE.md) para limites e métricas.
 
 ## Fontes
 
@@ -223,6 +246,7 @@ A suíte usa bancos temporários ou em memória e serviços simulados. A [valida
 |---|---|
 | `main.py` | Ciclo, fila, regras de envio, CLI |
 | `config.py` | Variáveis de ambiente, `.env`, validação e avisos |
+| `categories.py`, `discovery.py`, `collection_budget.py` | Taxonomia, planejamento e limites |
 | `collectors.py` | Awin, Shopee, Mercado Livre, KaBuM e JSON genérico |
 | `affiliate.py`, `destinations.py` | Montagem dos links e validação local por fonte |
 | `notifiers.py` | Telegram, Evolution, worker Baileys |

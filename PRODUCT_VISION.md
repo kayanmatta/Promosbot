@@ -4,11 +4,11 @@ Construir uma plataforma própria de descoberta, curadoria, publicação, moneti
 
 ## Ponto de partida implementado
 
-O bot em Python coleta anúncios, filtra e ordena ofertas, registra histórico por anúncio no SQLite e controla entregas por destino. Há integração em código com Telegram e WhatsApp, inclusive um worker Node.js. A validação local de links não comprova atribuição. Consulte [arquitetura](ARCHITECTURE.md) e [afiliados](AFFILIATES.md).
+O bot em Python alterna buscas, normaliza categorias, monitora IDs nas respostas recebidas e respeita orçamentos por fonte. Coleta anúncios, filtra e ordena ofertas, registra histórico por anúncio no SQLite e controla entregas por destino. Há integração em código com Telegram e WhatsApp, inclusive um worker Node.js. A validação local de links não comprova atribuição. Consulte [arquitetura](ARCHITECTURE.md) e [afiliados](AFFILIATES.md).
 
 ## Hipótese de lançamento
 
-Operar um número comercial com vários grupos especializados. Começar por **Hardware/Games**, **Celulares/Eletrônicos** e **Casa/Achadinhos**. Comparar interesse, frequência tolerada e retorno por grupo antes de ampliar. Baileys é não oficial e há risco de bloqueio. Avaliar alternativas autorizadas, suporte a grupos e custos antes de depender desse canal.
+Um número comercial dedicado já foi adquirido para uso futuro. A hipótese é operar esse número com vários grupos especializados. Começar por **Hardware/Games**, **Celulares/Eletrônicos** e **Casa/Achadinhos**. Comparar interesse, frequência tolerada e retorno por grupo antes de ampliar. Baileys é não oficial e há risco de bloqueio. Avaliar alternativas autorizadas, suporte a grupos e custos antes de depender desse canal.
 
 ## Componentes planejados
 

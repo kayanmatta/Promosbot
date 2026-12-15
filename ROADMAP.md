@@ -3,7 +3,7 @@
 Referência antes da documentação: commit `b2b4ffa`, com 151 de 151 testes aprovados no Windows.
 Marque uma tarefa como concluída após validar o resultado.
 
-A [visão do produto](PRODUCT_VISION.md) orienta as fases. [Ideias](IDEAS.md) são hipóteses. As fases 0 e 1 estão tecnicamente concluídas. As fases seguintes são planejadas.
+A [visão do produto](PRODUCT_VISION.md) orienta as fases. [Ideias](IDEAS.md) são hipóteses. As fases 0 e 1 estão tecnicamente concluídas. A Fase 2 está em andamento. As fases 3 a 5 são propostas.
 
 ## Fase 0 — Preparação
 
@@ -19,7 +19,7 @@ A [visão do produto](PRODUCT_VISION.md) orienta as fases. [Ideias](IDEAS.md) s�
 - Ruff indisponível no ambiente da baseline. A verificação de lint continua pendente.
 - A validação Linux posterior está registrada na revisão da Fase 1.
 - O cadastro de afiliado do Mercado Livre foi aprovado. A aplicação PromosBot continua em revisão.
-- A situação cadastral dos demais programas não foi confirmada.
+- Acompanhar os demais programas em [Afiliados](AFFILIATES.md).
 - A atribuição automática de comissões ainda não foi validada. A marcação interna de um link como rastreado não comprova a atribuição.
 
 ## Fase 1 — Confiabilidade e segurança
@@ -52,27 +52,24 @@ Fase 1 tecnicamente concluída no escopo local Windows. Regressão com 233 teste
 
 ### Revisão pós-Fase 1
 
-Na baseline `f3b6a19`, a execução independente informada no Linux com Python 3.13.5 aprovou 233/233 testes em 6,652 segundos. Sintaxe Node.js aprovada na versão 22.16.0. Após E.2, 238/238 testes locais no Windows com Python 3.12.10. Esquema 5. Repetir a suíte atual no Linux e validar integrações reais em ambiente autorizado.
+Na baseline `f3b6a19`, a execução independente informada no Linux com Python 3.13.5 aprovou 233/233 testes em 6,652 segundos. Sintaxe Node.js aprovada na versão 22.16.0. Após E.2, 238/238 testes locais no Windows com Python 3.12.10. Esquema 5. Na baseline do Bloco E (`5be1212`), a validação independente informada no Linux com Python 3.13.5 aprovou 238/238 em 7,049 segundos e a sintaxe Node.js 22.16.0. Repetir a suíte do Bloco F no Linux e validar integrações reais em ambiente autorizado.
 
 A integração na branch `main` preservou a página existente em `docs/index.html`. A suíte integrada passou em 238/238 testes. O [README](README.md) reúne a demonstração e os guias de operação.
 
 ## Fase 2 — Inteligência de promoções e achadinhos
 
-- [x] F.3 — Rotação e watchlist nas respostas recebidas. Busca direta por ID depende de autorização. 265 testes aprovados.
-
-- [x] F.2 — Orçamentos por fonte e paginação KaBuM. Mercado Livre limitado à primeira página por consulta. 256 testes aprovados.
-
-- [x] F.1 — Taxonomia local e preservação de metadados. 247 testes aprovados.
-
 - [x] F.0 — Suspender preços inconclusivos até revalidação. 241 testes aprovados.
-
-- [ ] Mapear categorias do Mercado Livre e medir cobertura por página.
+- [x] F.1 — Taxonomia local e preservação de metadados. 247 testes aprovados.
+- [x] F.2 — Orçamentos por fonte e paginação KaBuM. Mercado Livre limitado à primeira página por consulta. 256 testes aprovados.
+- [x] F.3 — Rotação e watchlist nas respostas recebidas. Busca direta por ID depende de autorização. 265 testes aprovados.
+- [x] F.4 — Documentar a operação e registrar hipóteses em [Ideias](IDEAS.md).
+- [ ] Confirmar correspondências oficiais dos IDs do Mercado Livre e medir cobertura por página.
+- [ ] Validar paginação adicional e leitura por ID com permissão de cada fonte.
+- [ ] **Bloco G** — medir SQLite com 1.000, 10.000 e 50.000 produtos fictícios. Registrar tempo, memória, consultas e gravações. Comparar operações em lote, índices e carregamento da fila. Só otimizar após medir, preservando a infraestrutura até haver evidência para alterá-la.
 - [ ] Corrigir viés do ranking por volume de vendas e dados ausentes. Avaliar achadinhos em ranking separado.
 - [ ] Evoluir o histórico por anúncio, definir retenção histórica e distinguir observações de cache de novas medições.
 
-- [ ] Usar categorias reais dos produtos.
-- [ ] Controlar a paginação por fonte.
-- [ ] Automatizar a descoberta de ofertas.
+- [ ] Estender descoberta a canais autorizados com proveniência e revalidação.
 - [ ] Identificar produtos equivalentes entre anúncios e lojas.
 - [ ] Consolidar o histórico de preços por produto.
 - [ ] Calcular os menores preços históricos.

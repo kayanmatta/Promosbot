@@ -21,7 +21,7 @@ O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o 
 ### Fluxo de um ciclo
 
 1. Na inicialização normal, `main()` adquire a trava associada ao banco. A cada ciclo, `collect_products()` consulta as fontes sequencialmente.
-2. `pending_candidates()` e o ciclo compartilham a seleção. `latest_observations()` combina fila e coleta por fonte e identificador externo ou URL. Entre registros válidos vence o mais recente, com preferência pelo último em caso de empate. `_eligible()` aplica validade e filtros comerciais. Verifica os destinos pendentes, aplica o filtro de mediana quando habilitado e ordena os candidatos.
+2. `pending_candidates()` e o ciclo compartilham a seleção. `latest_observations()` combina fila e coleta por fonte e identificador externo ou URL. Entre observações identificáveis vence a mais recente, mesmo se inconclusiva. `_eligible()` aplica validade e filtros comerciais. Verifica os destinos pendentes, aplica o filtro de mediana quando habilitado e ordena os candidatos.
 3. `run_cycle()` registra os preços válidos após selecionar os candidatos. Assim, a mediana usada na seleção considera o histórico anterior ao ciclo.
 4. O publicador exclusivo recupera tentativas interrompidas no início de cada ciclo. Após a seleção, grava todas as entregas elegíveis antes do primeiro envio. Limites por categoria e por ciclo adiam o processamento.
 5. Cada destino é reservado por uma atualização condicional. A confirmação e a atualização do histórico de publicação compartilham a mesma transação. Um sucesso basta para contar a oferta como publicada.
@@ -82,6 +82,25 @@ A ausência de nova observação permite recuperar a fila dentro da validade. Qu
 
 Os coletores rejeitam moedas declaradas diferentes de BRL. Na ausência de indicação, mantêm a convenção BRL das fontes brasileiras. Não há câmbio. A validação do produto e do link final usa [política local de destinos](AFFILIATES.md), sem consultar redirecionamentos. Registros malformados descartados na coleta não confirmam expiração.
 
+### Descoberta e fila no Bloco F
+
+| Observação mais recente | Efeito na fila |
+| --- | --- |
+| BRL elegível | Atualiza o payload, respeitando validade, cooldown e tentativas. |
+| Perda de desconto ou indisponibilidade explícita reconhecida | Encerra pendências superadas. |
+| Moeda incompatível ou dados inconclusivos identificáveis | Suspende a seleção pelo campo opcional `recheck_after` no payload anterior. Só uma observação posterior permite reavaliar. |
+| Falha de fonte ou ausência de sinal identificável | Preserva a recuperação normal de pendências válidas. Uma suspensão anterior continua valendo. |
+
+Os sinais de rejeição não entram no histórico de preços. Payloads antigos usam os padrões do modelo. O esquema continua em 5. A taxonomia preserva nome e ID externos quando disponíveis e armazena a chave normalizada. Nomes conhecidos têm precedência. Sem mapeamento confiável, só uma categoria inequívoca pelo título é aceita. Para Outros, o limite editorial mantém a separação por fonte e categoria externa disponível.
+
+`discovery.Planner` produz consultas sem rede. No Mercado Livre intercala termos gerais e grupos, gira o grupo inicial a cada ciclo e muda o primeiro termo após uma volta. Cada consulta recebe uma fração das vagas restantes conforme as requisições possíveis. Na KaBuM opcional usa a ordenação existente por mais buscados e percorre uma página por categoria antes da seguinte, até a página 20. Popularidade não comprova desconto. Os cursores, a frequência e as pausas de provedor vivem no processo.
+
+A watchlist pode antecipar até metade das vagas na resposta por ID em buscas, JSON próprio e Awin com `aw_product_id`. Uma vaga isolada segue a ordem normal. Shopee em fluxo e caches permitem apenas observar os resultados disponíveis. Ausência de um ID não prova falta de estoque. Um novo adaptador deve declarar as operações disponíveis, devolver produtos identificáveis e passar pelo mesmo orçamento e seleção. Não há busca remota por ID, ingestão de canais ou cadastro manual.
+
+O orçamento acompanha tentativas HTTP, OAuth, redirecionamentos e esperas. Prevalece o menor prazo entre fonte e download. O prazo é cooperativo na normalização, sem interrupção forçada do parser. Downloads continuam sujeitos aos limites de bytes. O limite de identidades inclui rejeições identificáveis. Respostas vazias ou repetidas interrompem a sequência. Falhas posteriores preservam resultados parciais. Um 429 final interrompe a busca e o prazo de Retry-After é considerado no processo.
+
+Em `kv/monitor`, cada fonte registra requisições, contagens de produtos válidos por categoria e atividade por estratégia. Termos, links e IDs da watchlist não viram dimensões. `watch` conta correspondências nos ciclos ativos e `target` conta preços até o alvo, inclusive possíveis leituras de cache. As métricas não comprovam uma nova medição.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.
@@ -136,7 +155,7 @@ O SQLite guarda tokens na chave ml_oauth_state da tabela kv. O banco, seus auxil
 
 ## Monitoramento operacional (1.10)
 
-monitor.py conserva em kv/monitor 96 ciclos completos e o estado de alerta. Duração exclui alertas. Descartes contam entradas da coleta válida sem seleção única, incluindo duplicatas. Seleção inclui fila. Fonte usa SHA-256 abreviado de posição (desde zero), dois pontos e nome. Destino usa hash do nome interno. Cache vencido registra idade. Sem elegíveis nem pendências, publicação ociosa é normal.
+monitor.py conserva em kv/monitor 96 ciclos completos e o estado de alerta. Duração exclui alertas. Descartes contam entradas sem seleção única, incluindo sinais de rejeição identificáveis e duplicatas remanescentes. Seleção inclui fila. Fonte usa SHA-256 abreviado de posição (desde zero), dois pontos e nome. Destino usa hash do nome interno. Cache vencido registra idade. Sem elegíveis nem pendências, publicação ociosa é normal.
 
 ALERT_AFTER_EMPTY_CYCLES (3) vale para incidentes consecutivos, incluindo fila com 100 entregas ou idade de uma hora. UNKNOWN é imediato, sujeito ao limite global. Um resumo Telegram por vez, intervalo mínimo cinco minutos, lembrete horário, até três tentativas antes de pausa de uma hora. Recuperação no próximo resumo elegível. Sem Telegram, consulte logs. Não detecta processo parado.
 
