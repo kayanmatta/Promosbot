@@ -238,6 +238,7 @@ class Cache:
             expanded += info["expanded"]
             count += info["rows"]
             if snap:
+                info.update(unique=len(snap.index), duplicates=snap.identified - len(snap.index))
                 info.update(first_seen_or_modified=snap.stamp.isoformat(),
                             last_modified=snap.origin.isoformat() if snap.origin else None)
                 if (clock() - snap.stamp).total_seconds() >= self.cfg.feed_max_age_minutes * 60:

@@ -804,10 +804,16 @@ def main(argv: list[str] | None = None) -> int:
     for option in local_options:
         parser.add_argument("--coverage-" + option.replace("_", "-"), type=int,
                             help="limite exclusivo da cobertura local")
+    parser.add_argument("--shopee-sources", action="store_true", help="estado dos catálogos Shopee em JSON")
     parser.add_argument("--shopee-diagnose", action="store_true", help="perfil sanitizado do CSV Shopee")
     parser.add_argument("--sample-size", type=int, help="amostra distribuída do diagnóstico Shopee (1 a 10000)")
     parser.add_argument("--examples", type=int, help="exemplos sanitizados (0 a 5 no feed, 0 a 40 na cobertura local)")
     args = parser.parse_args(argv)
+    if args.shopee_sources:
+        if any(v is not False and v is not None for k, v in vars(args).items() if k != "shopee_sources"):
+            parser.error("--shopee-sources exige execução isolada")
+        from shopee_status import run
+        return run()
     local = {key: vars(args).pop("coverage_" + key) for key in local_options}
     local = {key: value for key, value in local.items() if value is not None}
     if local and args.shopee_coverage is None:

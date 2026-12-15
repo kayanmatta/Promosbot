@@ -215,3 +215,5 @@ O coletor anterior lê uma URL inteira em memória e compartilha um único marca
 Transporte HTTPS protegido por parte, arquivos temporários, validadores condicionais e idade conservadora. Falhas mantêm o último snapshot válido em quarentena.
 ### K.10.11.2.3 — Consolidação
 Operação e laboratório compartilham a seleção multifeed. Divergências suspendem o anúncio antes do corte. A origem de cada parte acompanha o candidato, sempre sob o marketplace Shopee.
+### K.10.11.2.4 — Diagnóstico
+`--shopee-sources` gera JSON UTF-8 sem persistência nem envio. A cobertura local já escrevia bytes UTF-8. Conversão pelo shell ou leitor do relatório anterior permanece hipótese.

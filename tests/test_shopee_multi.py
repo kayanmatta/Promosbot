@@ -150,3 +150,36 @@ class Consolidation(Fixture):
         source = self.source()
         self.assertEqual(len(source.collect()), 1)
         self.assertTrue(source.partial)
+class Diagnostic(Fixture):
+    def run_cli(self):
+        import json
+        from main import main
+        buffer = io.BytesIO()
+        with patch("shopee_status.Settings.from_env", return_value=self.cfg), patch("sys.stdout") as out:
+            out.buffer = buffer
+            code = main(["--shopee-sources"])
+        text = buffer.getvalue().decode("utf-8")
+        for private in ("secret", "example.org", "token", "https://"):
+            self.assertNotIn(private, text)
+        return code, json.loads(text)
+
+    def test_status(self):
+        self.http.side_effect = [response(self.item), response(self.item.replace("50,", "35,"))]
+        code, report = self.run_cli()
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["conflicts_by_field"], {"price": 1})
+        self.assertEqual(report["stats"]["duplicados"], 1)
+        self.assertIn("admissão", report["selection"])
+
+    def test_redaction(self):
+        self.http.side_effect = [response(self.item), OSError("https://example.org/token")]
+        code, report = self.run_cli()
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["sources"]["oficial.1"]["reason"], "connection")
+        self.assertEqual(report["sources"]["br.1"]["selected"], 1)
+
+    def test_no_other_mode(self):
+        from main import main
+        with patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+            main(["--shopee-sources", "--once"])
+        self.http.assert_not_called()
