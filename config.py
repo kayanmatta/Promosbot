@@ -163,6 +163,7 @@ class Settings:
     log_file: str = ""
     ranking_mode: str = 'legacy'
     confidence_levels: str = '45,75'
+    finds_weights: str = '25,25,15,15,15,5'
     ranking_weights: str = '35,25,15,10,10,5'
     freshness_minutes: str = "{}"
     category_queries: str = "{}"
@@ -253,6 +254,7 @@ class Settings:
             downloads=Limits.from_env(env),
             ranking_mode=_str(env, 'RANKING_MODE', 'legacy').lower(),
             confidence_levels=_str(env, 'CONFIDENCE_LEVELS', '45,75'),
+            finds_weights=_str(env, 'FINDS_WEIGHTS', '25,25,15,15,15,5'),
             ranking_weights=_str(env, 'RANKING_WEIGHTS', '35,25,15,10,10,5'),
             freshness_minutes=_str(env, "SOURCE_FRESHNESS_MINUTES", "{}"),
             category_queries=_str(env, "CATEGORY_QUERIES", "{}"),
@@ -315,6 +317,10 @@ class Settings:
             thresholds(self.confidence_levels)
         except ValueError:
             errors.append('CONFIDENCE_LEVELS inválido')
+        try:
+            weights(self.finds_weights)
+        except ValueError:
+            errors.append('FINDS_WEIGHTS inválido')
         try:
             weights(self.ranking_weights)
         except ValueError:

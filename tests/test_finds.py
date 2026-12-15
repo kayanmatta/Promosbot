@@ -2,7 +2,7 @@ import unittest
 from dataclasses import replace
 from datetime import timedelta
 
-from finds import DEFAULT, Theme, identify
+from finds import DEFAULT, Theme, identify, score_find
 from tests.test_cycle import NOW, offer, settings
 
 
@@ -44,3 +44,35 @@ class FindTests(unittest.TestCase):
     def test_rules(self):
         for kw in (dict(categories=["x"]), dict(maximum=0), dict(minimum=True)):
             self.assertRaises(ValueError, Theme, "Casa", ["tapete"], **kw)
+
+
+class FindRankingTests(unittest.TestCase):
+    def grade(self, p, rule=DEFAULT, **kw):
+        return score_find(p, match(p, rule), settings(), NOW, **kw)
+
+    def test_weights(self):
+        for value in ("1,2", "-1,1,0,0,0,100", "1,2,3,4,5,6", "nan,0,0,0,0,0"):
+            self.assertTrue(any("FINDS_WEIGHTS" in e for e in settings(finds_weights=value).validate()))
+
+    def test_price_plateau(self):
+        self.assertEqual(self.grade(product(price=5)), self.grade(product()))
+        self.assertGreater(self.grade(product()).total, self.grade(product(price=99)).total)
+
+    def test_unknown(self):
+        result = self.grade(product())
+        self.assertIsNone(result.dimensions["content"])
+        self.assertEqual(result.dimensions["evidence"], 0)
+        self.assertEqual(result.dimensions["distinction"], 0)
+
+    def test_signals(self):
+        better = product(title="Luminária dobrável", rating=5, rating_count=100)
+        result = self.grade(better, content=100)
+        self.assertGreater(result.total, self.grade(product(price=1)).total)
+        self.assertTrue(0 <= result.total <= 100)
+        self.assertIn("indicio_dobravel", result.reasons)
+
+    def test_context(self):
+        p = product()
+        rule = Theme("Mesa", ["luminária de mesa"], ["home"], maximum=50)
+        self.assertGreater(self.grade(p, rule).dimensions["relevance"], self.grade(p).dimensions["relevance"])
+        self.assertLess(self.grade(p, rule).dimensions["price"], self.grade(p).dimensions["price"])

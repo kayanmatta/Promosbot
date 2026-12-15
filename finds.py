@@ -3,7 +3,8 @@ import math
 import re
 from dataclasses import dataclass
 
-from availability import availability, publishable
+from availability import availability, expires_at, lifetime, publishable
+from ranking import Score, bound, weights
 from categories import LABELS
 from utils import normalize
 
@@ -67,3 +68,36 @@ def identify(p, theme, settings, now):
     if theme.categories:
         reasons.append("categoria_compativel")
     return Match(theme, tuple(sorted(set(matches))), tuple(reasons))
+
+
+def score_find(p, match, settings, now, *, content=None):
+    theme = match.theme
+    relative = (p.price - theme.minimum) / (theme.maximum - theme.minimum)
+    price = bound(100 - 80 * max(0, relative - .4))
+    relevance = 50 + 20 * bool(theme.categories) + 15 * any(" " in t for t in match.terms)
+    relevance += 15 * (len(match.terms) > 1)
+    markers = tuple(sorted(set(words(p.title).split()) & {
+        "dobravel", "modular", "personalizada", "retratil", "multifuncional", "magnetico"
+    }))
+    evidence = 0
+    reasons = list(match.reasons)
+    if availability(p, settings, now) in ("available", "limited"):
+        evidence += 30
+        reasons.append("estoque_informado")
+    if type(p.rating) in (int, float) and 0 <= p.rating <= 5:
+        count = p.rating_count
+        strength = min(1, math.log10(1 + count) / 2) if type(count) is int and count >= 0 else .25
+        evidence += 10 * p.rating * strength
+        reasons.append("nota_informada")
+    rep = p.seller_reputation_pct
+    if type(rep) in (int, float) and 0 <= rep <= 100:
+        evidence += rep / 5
+        reasons.append("reputacao_informada")
+    fresh = bound(100 * ((expires_at(p, settings) - now) / lifetime(p, settings)))
+    dims = dict(price=price, relevance=relevance, distinction=min(100, 60 * len(markers)),
+                evidence=evidence, content=content, freshness=fresh)
+    reasons.extend("indicio_" + x for x in markers)
+    reasons.extend("termo_" + t for t in match.terms)
+    total = sum(w * bound(v) for w, v in zip(weights(settings.finds_weights), dims.values())
+                if v is not None) / 100
+    return Score(round(bound(total), 4), dims, tuple(reasons))
