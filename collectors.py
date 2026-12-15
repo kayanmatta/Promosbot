@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from functools import wraps
 from discovery import Planner
+from identity import attributes
 from collection_budget import Budget, Policy, active, Exhausted
 from typing import Any, Callable
 
@@ -819,6 +820,7 @@ class GenericJsonCollector:
                 if not product:
                     _reject(self, item.get("id") or item.get("url"))
                 if product and matches_queries(product.title, self.queries):
+                    product.identity = attributes(item.get('identity'))
                     if not self.budget.accept(product.external_id):
                         break
                     products.append(product)

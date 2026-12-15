@@ -16,7 +16,9 @@ from pathlib import Path
 from config import _restrict_permissions
 from models import Product
 
-SCHEMA_VERSION = 5
+import identity
+
+SCHEMA_VERSION = 6
 PRICE_HEARTBEAT_HOURS = 24
 
 
@@ -41,6 +43,7 @@ def _serialize_product(product: Product) -> str:
             "category": product.category,
             "source_category_id": product.source_category_id,
             "category_key": product.category_key,
+            "identity": identity.attributes(product.identity),
             "coupon": product.coupon,
             "coupon_note": product.coupon_note,
             "price_context": product.price_context,
@@ -74,6 +77,7 @@ def _deserialize_product(raw: str) -> Product | None:
             category=data.get("category"),
             source_category_id=data.get("source_category_id"),
             category_key=data.get("category_key"),
+            identity=identity.attributes(data.get("identity")),
             coupon=data.get("coupon"),
             coupon_note=data.get("coupon_note"),
             price_context=data.get("price_context"),
@@ -95,6 +99,7 @@ class SeenStore:
                 if sidecar.exists():
                     _restrict_permissions(sidecar)
         self.conn = sqlite3.connect(db_path, uri=uri)
+        self.conn.execute('PRAGMA foreign_keys=ON')
         try:
             self._migrate()
         except Exception:
@@ -179,6 +184,12 @@ class SeenStore:
             job_id INTEGER PRIMARY KEY, action TEXT NOT NULL CHECK(action IN ('sent','retry','expire')),
             resolved_at TEXT NOT NULL, previous_error TEXT, replacement_id INTEGER UNIQUE
         )""")
+
+        identity.schema(self.conn)
+
+    def resolve_listing(self, product):
+        with self.conn:
+            return identity.resolve(self.conn, product)
 
     def recover_queue(self, now: datetime, max_attempts: int) -> None:
         """Somente o publicador exclusivo pode recuperar tentativas interrompidas."""
@@ -371,6 +382,7 @@ class SeenStore:
 
     def record_price(self, product: Product, now: datetime | None = None) -> bool:
         """Grava no histórico quando o preço muda ou após 24h desde o último registro."""
+        self.resolve_listing(product)
         when = now or _now()
         last = self.conn.execute(
             """SELECT price, seen_at FROM price_history

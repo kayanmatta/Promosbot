@@ -65,6 +65,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] F.4 — Documentar a operação e registrar hipóteses em [Ideias](IDEAS.md).
 - [ ] Confirmar correspondências oficiais dos IDs do Mercado Livre e medir cobertura por página.
 - [ ] Validar paginação adicional e leitura por ID com permissão de cada fonte.
+- [x] G.1 — Identidades locais e migração transacional.
 - [ ] **Bloco G** — medir SQLite com 1.000, 10.000 e 50.000 produtos fictícios. Registrar tempo, memória, consultas e gravações. Comparar operações em lote, índices e carregamento da fila. Só otimizar após medir, preservando a infraestrutura até haver evidência para alterá-la.
 - [ ] Corrigir viés do ranking por volume de vendas e dados ausentes. Avaliar achadinhos em ranking separado.
 - [ ] Evoluir o histórico por anúncio, definir retenção histórica e distinguir observações de cache de novas medições.

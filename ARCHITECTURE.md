@@ -101,6 +101,12 @@ O orçamento acompanha tentativas HTTP, OAuth, redirecionamentos e esperas. Prev
 
 Em `kv/monitor`, cada fonte registra requisições, contagens de produtos válidos por categoria e atividade por estratégia. Termos, links e IDs da watchlist não viram dimensões. `watch` conta correspondências nos ciclos ativos e `target` conta preços até o alvo, inclusive possíveis leituras de cache. As métricas não comprovam uma nova medição.
 
+## Identidade e migração
+
+Um produto canônico tem UUID local. Um anúncio identifica fonte, ID externo (ou URL) e versão dos atributos normalizados. A oferta comercial reúne preço, condições e destino no objeto `Product`. Uma observação registra os valores de um instante. O anúncio preserva os primeiros valores originais dessa versão e a origem. GTIN aceita 8, 12, 13 ou 14 dígitos com verificador módulo 10 e representação interna de 14 dígitos. A categoria não comprova identidade.
+
+Com o publicador parado, faça backup usando a versão anterior e valide a restauração separadamente. A abertura pelo novo código migra em transação imediata. A versão 6 adiciona produtos e anúncios sem converter retrospectivamente preços ou entregas. Para voltar, use código e backup compatíveis, conciliando entregas posteriores antes de religar. O administrador de backup exige versão exata.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.

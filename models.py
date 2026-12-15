@@ -37,6 +37,7 @@ class Product:
     unavailable: bool = False
     source_category_id: str | None = None
     category_key: str | None = None
+    identity: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if not isinstance(self.category_key, str) or self.category_key not in LABELS:

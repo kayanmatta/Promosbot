@@ -4,7 +4,7 @@
 
 **Da descoberta de ofertas à publicação no Telegram e no WhatsApp**
 
-`Python 3.10+` · `SQLite · esquema 5` · `Node.js para Baileys` · `265 testes locais aprovados`
+`Python 3.10+` · `SQLite · esquema 6` · `Node.js para Baileys` · `265 testes locais aprovados`
 
 [Início rápido](#início-rápido) · [Fontes](#fontes) · [Telegram](#telegram) · [WhatsApp](#whatsapp) · [Testes](#testes) · [Roadmap](ROADMAP.md)
 
@@ -67,6 +67,10 @@ As fases de preparação e confiabilidade estão tecnicamente concluídas. A Fas
 | As regras e limitações comerciais | [Afiliados](AFFILIATES.md) |
 
 ---
+
+## Identidade local
+
+O JSON próprio pode fornecer `identity` com campos de [identity.py](identity.py). Envie EAN ou GTIN como texto, preservando zeros iniciais. Atributos ausentes são permitidos. A coleta não pressupõe campos novos das lojas.
 
 ## Descoberta por ciclo
 
