@@ -217,3 +217,5 @@ Transporte HTTPS protegido por parte, arquivos temporários, validadores condici
 Operação e laboratório compartilham a seleção multifeed. Divergências suspendem o anúncio antes do corte. A origem de cada parte acompanha o candidato, sempre sob o marketplace Shopee.
 ### K.10.11.2.4 — Diagnóstico
 `--shopee-sources` gera JSON UTF-8 sem persistência nem envio. A cobertura local já escrevia bytes UTF-8. Conversão pelo shell ou leitor do relatório anterior permanece hipótese.
+### K.10.11.2.5 — Validação simulada
+Benchmark de 110.000 linhas e testes de compatibilidade, cache, limites, sigilo e conflitos. Pendente validar as duas URLs autorizadas, renovação, metadados HTTP, divergências reais e orçamento em operação. Sem aprovação automática adicional.

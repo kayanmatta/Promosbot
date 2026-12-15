@@ -12,10 +12,11 @@ from tempfile import TemporaryFile
 from urllib.error import HTTPError
 from urllib.request import Request
 
+from availability import freshness
 from collectors import FETCH_ERRORS, _norm_key, _shopee_failure, _ShopeeFormat
 from limits import ContentTooLarge, InvalidContent, remaining
 from outbound import open_request
-from utils import retry_after
+from utils import parse_brl, retry_after
 
 
 def identity(data):
@@ -125,6 +126,8 @@ class Cache:
         self.cfg = settings
         self.files = {}
         self.due = {}
+        self.age = min(settings.feed_max_age_minutes, freshness(settings.freshness_minutes).get(
+            "shopee", settings.feed_max_age_minutes)) * 60
 
     def close(self):
         for snap in self.files.values():
@@ -170,10 +173,13 @@ class Cache:
                             signature = sha256(repr(fields).encode()).digest()
                             if index.setdefault(hashed, signature) != signature:
                                 index[hashed] = None
-                        valid |= bool(data["title"].strip() and data["product_link"].strip() and data["price"].strip())
+                        if not valid and data["title"].strip() and data["product_link"].startswith("https://"):
+                            valid = parse_brl(data["price"]) is not None
                     if not valid:
                         raise _ShopeeFormat("rows")
                     stamp = origin or now
+                    if old and (now - stamp).total_seconds() >= self.age:
+                        raise _ShopeeFormat("stale")
                     repeated = False
                     if checkpoint is not None:
                         key = "shopee:version:" + digest
@@ -187,10 +193,15 @@ class Cache:
                         else:
                             self.new_versions.add(digest)
                         latest = "shopee:part:" + part.key
+                        prior_origin = checkpoint.get_kv(latest + ":modified")
+                        if origin and prior_origin and origin < datetime.fromisoformat(prior_origin):
+                            raise _ShopeeFormat("older_version")
                         if repeated and checkpoint.get_kv(latest) not in (None, "", digest):
                             raise _ShopeeFormat("older_version")
                         checkpoint.set_kv(key, stamp.isoformat())
                         checkpoint.set_kv(latest, digest)
+                        if origin:
+                            checkpoint.set_kv(latest + ":modified", origin.isoformat())
                     snap = Snapshot(file, digest, stamp, origin, info["rows"], info["expanded"], index, identified, validators)
                     self.files[part.key] = snap
                     if old:
@@ -218,13 +229,18 @@ class Cache:
             start = budget.clock()
             now = clock()
             snap = self.files.get(part.key)
-            info = self.report[part.key] = dict(bytes=0, expanded=0, rows=0, cache=False, candidates=0)
+            info = self.report[part.key] = dict(bytes=0, expanded=0, rows=0, cache=False, candidates=0,
+                                              unique=0, duplicates=0, last_modified=None, first_seen_or_modified=None)
             caps = (min(total - wire, cfg.file_mib << 20), min(total - expanded, cfg.file_mib << 20),
                     min(cfg.total_rows - count, cfg.rows))
+            # Reserve espaço para as demais partes ainda residentes entre ciclos.
+            others = [s for name, s in self.files.items() if name != part.key]
+            caps = (caps[0], min(caps[1], total - sum(s.size for s in others)),
+                    min(caps[2], cfg.total_rows - sum(s.count for s in others)))
             try:
                 if min(caps) <= 0:
                     raise _ShopeeFormat("global_limit")
-                if snap and start < self.due.get(part.key, 0):
+                if snap and start < self.due.get(part.key, 0) and (now - snap.stamp).total_seconds() < self.age:
                     repeated = True
                 else:
                     snap, repeated = self.refresh(part, budget, checkpoint, now, info, caps)
@@ -241,8 +257,9 @@ class Cache:
                 info.update(unique=len(snap.index), duplicates=snap.identified - len(snap.index))
                 info.update(first_seen_or_modified=snap.stamp.isoformat(),
                             last_modified=snap.origin.isoformat() if snap.origin else None)
-                if (clock() - snap.stamp).total_seconds() >= self.cfg.feed_max_age_minutes * 60:
+                if (clock() - snap.stamp).total_seconds() >= self.age:
                     info.update(state="stale", cache=False)
+                    self.due.pop(part.key, None)
                 elif snap.count > cfg.total_rows - count + info["rows"] or snap.size > total - expanded + info["expanded"]:
                     info.update(state="unavailable", reason="global_limit", cache=False)
                 else:
@@ -250,5 +267,7 @@ class Cache:
                     expanded += max(0, snap.size - info["expanded"])
                     info["rows"] = snap.count
                     available[part.key] = snap
+            if info.get("reason") in ("older_version", "stale"):
+                info["state"] = "stale"
             info["seconds"] = round(budget.clock() - start, 4)
         return available

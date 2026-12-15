@@ -136,3 +136,8 @@ Uma execução por modo, banco novo, uma categoria, metade dos anúncios com des
 | active | 0,2820 | 7.586 | 2 |
 
 Ambos os modos opcionais selecionaram dez, quatro também elegíveis para promoção. A leitura de associações e históricos foi agrupada. O custo adicional observado foi cerca de 135 ms por ciclo. Tempos locais não estabelecem capacidade em produção nem validam a eficácia comercial.
+### K.10.11.2 — Dois feeds simulados
+
+`python -m tests.benchmark_shopee_multi` no Windows, Python 3.12.10. Respostas HTTP simuladas por arquivos temporários de 22.249.357 e 198.213.822 bytes, sem gzip, intervalo zero, orçamento 300 s, 1 título temático a cada 20 IDs. A geração das entradas fica fora da medição.
+
+Em uma execução, 13,172 s para ler 10.000 + 100.000 linhas, 109.524 IDs únicos, 476 sobreposições divergentes em sale_price e description (preenchimento sintético). 5.454 candidatos, 500 retidos, 4.954 fora do corte. Estado parcial pelo limite de candidatos. Repetição imediata em memória em 0,015 s, sem transferência. Sem medição de rede, banco, envio, memória máxima ou qualidade comercial real. Nenhuma inferência sobre os campos em conflito nos catálogos privados.

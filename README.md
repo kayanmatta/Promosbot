@@ -529,3 +529,24 @@ try {
 Valores inteiros positivos. Os orçamentos globais de entrada, expansão, registros e tempo são o dobro do limite individual de cada recurso. O índice é compartilhado. Os limites não alteram downloads ou o bot.
 
 Leia `estado` no relatório e em cada arquivo. Uma execução completa retorna 0. Uma execução parcial ou malsucedida retorna 1. O código `erro` identifica o recurso ou problema de leitura. Para limites, confira `detalhe`, com valor observado, limite e unidade. Uma análise parcial pode incluir somente um prefixo, ou apenas os arquivos concluídos quando outro falhou. Compare a sobreposição definitiva somente quando ambos estiverem completos. O nome apresentado conserva apenas termos conhecidos. Use F1, F2 etc. para distinguir arquivos com nomes iguais.
+## Catálogos Shopee por URL
+
+Para continuar com um CSV no coletor anterior, mantenha `SHOPEE_FEEDS=[]` e `SHOPEE_FEED_URL`. Para automatizar as duas fontes, copie este exemplo de uma linha para a configuração privada e substitua os dois endereços reservados pelas URLs HTTPS de download autorizadas. Guarde parâmetros de assinatura somente na configuração privada. Não coloque links reais em relatórios, comandos ou commits.
+
+```dotenv
+SHOPEE_FEEDS=[{"id":"br","url":"https://example.invalid/br","enabled":true,"priority":10,"refresh_minutes":1440},{"id":"oficial","url":"https://example.invalid/oficial","enabled":true,"priority":10,"refresh_minutes":1440}]
+COLLECT_SECONDS=300
+DOWNLOAD_TIMEOUT_SECONDS=120
+```
+
+Uma lista não vazia substitui a configuração anterior inclusive com todos os catálogos desativados. Use aliases públicos estáveis de 1 a 24 caracteres (letra minúscula inicial, letras minúsculas ASCII, algarismos, hífen e sublinhado). Para um catálogo dividido, substitua `"url":"..."` por `"parts":["https://example.invalid/p1","https://example.invalid/p2"]` mantendo a ordem. Até 12 URLs distintas. Prioridade maior é consultada primeiro (0–100, padrão 0). A frequência de 5 a 10080 minutos (padrão 1440) é verificada a cada ciclo do processo ativo. Uma nova execução baixa novamente.
+
+Os tetos de SHOPEE_MULTI_FILE_MIB e SHOPEE_MULTI_TOTAL_MIB são 256 e 512 MiB por padrão, aplicados separadamente ao corpo e ao conteúdo expandido. SHOPEE_MULTI_ROWS e SHOPEE_MULTI_TOTAL_ROWS limitam a 150000 e 250000 linhas. Reserve espaço temporário para cache, download e cópia em validação. COLLECT_SECONDS e DOWNLOAD_TIMEOUT_SECONDS são parâmetros compartilhados com outros coletores. Os valores acima são sugestões para arquivos grandes. Os limites de requisições, de candidatos e de validade permanecem ativos.
+
+### Validação pelo operador
+
+1. Habilite apenas `br`, depois apenas `oficial`, depois ambos. Em cada etapa execute `python -X utf8 main.py --shopee-sources`. O comando contata somente os feeds configurados, usa as duas rotas de descoberta e termina sem abrir banco ou canais. Também aceita a URL legada usando o transporte novo para diagnóstico.
+2. Confira `state`, `rows`, `bytes`, `last_modified`, `stats` e `conflicts_by_field`. Código de saída 0 indica completo, 1 parcial (inclusive corte de candidatos), 2 falha. `selected` representa candidatos antes da admissão. Um anúncio compartilhado aparece nas contagens de cada origem e uma vez no total. Um relatório novo inicia com cache vazio e desconhece versões vistas em outros processos.
+3. HTTP 401, 403 ou 410 indica possível expiração ou recusa. Verifique autorização e substitua a URL somente no ambiente privado. Não retire proteções de rede. Sem Last-Modified, a primeira leitura é o limite local de conhecimento. Confirme a periodicidade do arquivo no painel antes da operação.
+
+O JSON é UTF-8. Em Windows PowerShell antigo, para evitar recodificação na captura, use `cmd.exe /d /c "python -X utf8 main.py --shopee-sources > feeds\estado.json"` com a pasta local já criada. Leia com `Get-Content -Raw -Encoding UTF8 feeds\estado.json | ConvertFrom-Json`. A causa da apresentação anterior permanece sem confirmação. Para testar offline use `python -m unittest tests.test_shopee_multi` e `python -m tests.benchmark_shopee_multi`.

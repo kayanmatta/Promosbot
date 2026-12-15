@@ -2,7 +2,7 @@
 import json
 from collections import Counter
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 from hashlib import sha256
 from heapq import nsmallest
 
@@ -35,13 +35,19 @@ class MultiFeed(ShopeeFeedCollector):
         self.routes = Routes(settings, mode, shadow=shadow)
         self.policy = settings.collection
         self.previous = {}
+        self.memo = None
         self.checkpoint = None
 
     def close(self):
         self.cache.close()
 
+    def current(self, stamp):
+        return 0 <= (datetime.now(timezone.utc) - stamp).total_seconds() < self.cache.age
+
     def veto(self, key):
         if not key:
+            return
+        if key in self.rejections:
             return
         if len(self.rejections) >= 10000 or len(key) > 8192:
             self.partial = True
@@ -107,6 +113,17 @@ class MultiFeed(ShopeeFeedCollector):
     @bounded
     def collect(self):
         self.planner.metrics["feed"] += 1
+        files = self.cache.cycle(self.budget, self.checkpoint)
+        report = self.cache.report
+        capacity = max(0, self.budget.policy.products - len(self.budget.keys))
+        versions = (capacity, tuple((s.digest, s.stamp) for s in files.values()))
+        if self.memo and self.memo[0] == versions and all(r["state"] == "unchanged" for r in report.values()):
+            for name, count in self.memo[2].items():
+                report[name]["candidates"] = count
+            self.budget.truncated |= bool(self.last_stats["fora_do_corte"])
+            return [replace(p, cached=True) for p in self.memo[1] if self.current(p.fetched_at)
+                    and self.budget.accept(p.external_id)]
+        self.memo = None
         self.fields = Counter()
         self.fields_limited = False
         self.rejections = {}
@@ -114,14 +131,11 @@ class MultiFeed(ShopeeFeedCollector):
         self.drops.clear()
         for counts in self.routes.funnel.values():
             counts.clear()
-        files = self.cache.cycle(self.budget, self.checkpoint)
-        report = self.cache.report
         self.partial = any(i["state"] not in ("unchanged", "updated") for i in report.values())
         owners, shared, conflicts = consolidate(files, self.budget)
         self.rows_read = sum(s.count for s in files.values())
         self.last_stats.update(lidas=self.rows_read, unicos=len(owners), conflitos=len(conflicts),
                                duplicados=sum(s.identified for s in files.values()) - len(owners))
-        capacity = max(0, self.budget.policy.products - len(self.budget.keys))
         selected = nsmallest(max(1, capacity), self.candidates(files, owners, shared, conflicts),
                              key=lambda entry: entry[0])[:capacity]
         self.budget.check()
@@ -139,7 +153,7 @@ class MultiFeed(ShopeeFeedCollector):
                 stamp = min(stamp, datetime.fromisoformat(prior[1]))
                 cached = True
             manifest[key.hex()] = (signature, stamp.isoformat())
-            if self.budget.accept(p.external_id):
+            if self.current(stamp) and self.budget.accept(p.external_id):
                 products.append(replace(p, fetched_at=stamp, cached=cached, refresh_failed=failed))
         self.budget.check()
         if not self.partial:
@@ -147,6 +161,9 @@ class MultiFeed(ShopeeFeedCollector):
             if self.checkpoint:
                 self.checkpoint.set_kv("shopee:selection", json.dumps(manifest))
         self.last_stats["aceitos"] = len(products)
-        self.last_stats["fora_do_corte"] = self.last_stats["candidatos"] - len(products)
+        self.last_stats["vencidos"] = len(selected) - len(products)
+        self.last_stats["fora_do_corte"] = self.last_stats["candidatos"] - len(selected)
         self.budget.truncated |= bool(self.last_stats["fora_do_corte"])
+        if not self.partial:
+            self.memo = versions, products, {k: v["candidates"] for k, v in report.items()}
         return products
