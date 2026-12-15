@@ -63,3 +63,57 @@ def score(p, history, cost, stock, settings, now, *, comparison=None, popularity
             reasons.append("ausente_" + key)
         total += weight * (20 if value is None else bound(value)) / 100
     return Score(round(bound(total), 4), dims, tuple(reasons))
+
+
+def thresholds(raw):
+    medium, high = map(int, raw.split(","))
+    if not 0 < medium < high <= 100:
+        raise ValueError("Limites inválidos")
+    return medium, high
+
+
+@dataclass(frozen=True)
+class Confidence:
+    total: int
+    level: str
+    coverage: float
+    used: tuple
+    unknown: tuple
+    negative: tuple
+    contradictions: tuple
+
+
+def confidence(p, history, cost, stock, identity_level, settings, now):
+    facts = {
+        "origem": bool(p.source and p.external_id) or None,
+        "recente": now - lifetime(p, settings) / 2 <= p.fetched_at <= now,
+        "direta": not p.cached and not p.refresh_failed,
+        "amostra": history.sufficient or None,
+        "cobertura": history.coverage >= .5 or None,
+        "fontes": history.sources >= 2 or None,
+        "identidade": True if identity_level == "alta" else None,
+        "estoque": None if stock == "unknown" else stock in ("available", "limited"),
+        "total": cost.confirmed_total is not None or None,
+    }
+    if p.promotion or p.coupon:
+        facts["cupom"] = (None if cost.status in ("reported", "unknown")
+                          else cost.status == "confirmed" and not cost.conditional)
+    conflicts = []
+    if identity_level == "codigo_invalido":
+        conflicts.append("identidade")
+    if assess(p, history).status == "dados_inconsistentes":
+        conflicts.append("precos")
+    if p.fetched_at > now:
+        conflicts.append("data")
+    if cost.status == "invalid":
+        conflicts.append("cupom")
+    used = tuple(k for k, v in facts.items() if v is True)
+    unknown = tuple(k for k, v in facts.items() if v is None)
+    negative = tuple(k for k, v in facts.items() if v is False)
+    coverage = 1 - len(unknown) / len(facts)
+    total = round(bound(100 * (len(used) - len(negative)) / len(facts)))
+    if conflicts or stock in ("stale", "removed", "unavailable") or p.refresh_failed:
+        total = min(20, total)
+    medium, high = thresholds(settings.confidence_levels)
+    level = "alta" if total >= high else "media" if total >= medium else "baixa"
+    return Confidence(total, level, coverage, used, unknown, negative, tuple(conflicts))

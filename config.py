@@ -9,7 +9,7 @@ from typing import Mapping
 from affiliate import validate_templates
 from limits import Limits
 from availability import freshness
-from ranking import weights
+from ranking import thresholds, weights
 from collection_budget import Policy
 from discovery import configured
 
@@ -161,6 +161,7 @@ class Settings:
     db_path: str = "promos.db"
     log_level: str = "INFO"
     log_file: str = ""
+    confidence_levels: str = '45,75'
     ranking_weights: str = '35,25,15,10,10,5'
     freshness_minutes: str = "{}"
     category_queries: str = "{}"
@@ -249,6 +250,7 @@ class Settings:
             log_level=_str(env, "LOG_LEVEL", "INFO").upper(),
             log_file=_str(env, "LOG_FILE"),
             downloads=Limits.from_env(env),
+            confidence_levels=_str(env, 'CONFIDENCE_LEVELS', '45,75'),
             ranking_weights=_str(env, 'RANKING_WEIGHTS', '35,25,15,10,10,5'),
             freshness_minutes=_str(env, "SOURCE_FRESHNESS_MINUTES", "{}"),
             category_queries=_str(env, "CATEGORY_QUERIES", "{}"),
@@ -307,6 +309,10 @@ class Settings:
 
     def validate(self, dry_run: bool = False) -> list[str]:
         errors = self.downloads.errors() + self.collection.errors()
+        try:
+            thresholds(self.confidence_levels)
+        except ValueError:
+            errors.append('CONFIDENCE_LEVELS inválido')
         try:
             weights(self.ranking_weights)
         except ValueError:
