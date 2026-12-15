@@ -73,14 +73,16 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] G.2 — Associar anúncios por evidências estruturadas compatíveis. Ampliar cobertura depende de dados das fontes.
 - [x] G.3 — Histórico analítico por anúncio e produto com retenção e controle de cache.
 - [x] Consultar extremos observados por janela.
-- [x] H.3 — Disponibilidade, cache e validade por fonte.
 - [x] G.4 — Sinais explicáveis de desconto para revisão. Calibração comercial pendente.
 - [ ] Avaliar ofertas sem preço original.
 - [ ] Equilibrar o ranking considerando a confiança nos dados.
 - [x] H.1 — Contrato de cupons e elegibilidade local.
 - [x] H.2 — Preço efetivo e memória de cálculo com condições explícitas.
+- [x] H.3 — Disponibilidade, cache e validade por fonte.
 - [x] H.4 — Comparar ofertas equivalentes observadas com escopo e exclusões.
-- [ ] Revalidar a oferta antes da publicação.
+- [x] H.5 — Revisar localmente condições e validade por destino antes do envio.
+- [ ] Validar comercialmente as condições, frete por região e eventuais consultas autorizadas por ID.
+- [ ] Bloco I ou escalabilidade — medir alternativas ao padrão N+1 de seleção. O Bloco G registrou 100.000 consultas para 50.000 produtos. Avaliar ranking e achadinhos separadamente.
 
 ## Fase 3 — Grupos, painel administrativo inicial, site público e monetização
 

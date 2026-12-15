@@ -5,6 +5,7 @@ import html
 import re
 
 from models import Product
+from commercial import money as amount
 
 TELEGRAM_CAPTION_MAX = 1024
 TELEGRAM_TEXT_MAX = 4096
@@ -35,7 +36,7 @@ def store_label(source: str) -> str:
 
 
 def money(value: float) -> str:
-    text = f"{value:,.2f}"  # 1,299.90 -> padrão brasileiro
+    text = f"{amount(value):,.2f}"
     return "R$ " + text.replace(",", "§").replace(".", ",").replace("§", ".")
 
 
@@ -61,7 +62,56 @@ def _store_line(product: Product, escape) -> str:
     return " · ".join(parts)
 
 
-def format_html(product: Product, link_url: str, disclosure: str = "") -> str:
+def commercial_lines(product, cost):
+    if (product.availability and product.availability.state == "limited"
+            and product.availability.confidence != "unknown"):
+        yield "Estoque limitado segundo a fonte."
+    if not cost:
+        return
+    c = cost.coupon
+    if c and cost.status in ("conditional", "confirmed", "payment_required"):
+        conditions = []
+        for flag, description in ((c.first_purchase, "primeira compra"), (c.selected, "clientes selecionados"),
+                                  (c.app, "somente no aplicativo")):
+            if flag:
+                conditions.append(description)
+        if c.payment:
+            method = {"cash": "à vista", "pix": "PIX", "installment_total": "parcelado"}.get(c.payment, c.payment)
+            conditions.append("pagamento " + method)
+        if c.seller:
+            conditions.append("vendedor " + c.seller)
+        if c.minimum is not None:
+            conditions.append("mínimo " + money(amount(c.minimum)))
+        if c.cap is not None:
+            conditions.append("teto " + money(amount(c.cap)))
+        if c.uses:
+            conditions.append(f"limite de usos {c.uses}")
+        if c.expires:
+            conditions.append("até " + c.expires)
+        if not c.stackable:
+            conditions.append("não combinar")
+        detail = " · ".join(conditions)
+        if cost.discount:
+            price = " se elegível" if cost.conditional else ""
+            yield f"🎟️ Com cupom {c.code}{price} — {money(cost.subtotal)} sem frete"
+        else:
+            yield f"🎟️ Cupom {c.code} sujeito às condições"
+        if detail:
+            yield detail
+    if cost.terms_verified:
+        for field, name in (("pix", "PIX"), ("cash", "À vista"), ("installment_total", "Total parcelado")):
+            value = getattr(cost.terms, field)
+            if value is not None:
+                yield f"{name} sem cupom adicional — {money(amount(value))}"
+        if cost.cashback:
+            yield f"Cashback informado — {money(cost.cashback)} (crédito posterior, sem abater do pagamento)"
+    if cost.shipping is not None:
+        yield f"Frete — {money(cost.shipping)}"
+    else:
+        yield "Frete a consultar."
+
+
+def format_html(product: Product, link_url: str, disclosure: str = "", *, calculation=None) -> str:
     """Texto para Telegram (parse_mode=HTML). Todo texto dinâmico é escapado.
     Ordem: título, preço, cupom, loja e nota, botão de compra, aviso de afiliado."""
     lines = [f"🔥 <b>{html.escape(shorten(product.title))}</b>", ""]
@@ -74,13 +124,14 @@ def format_html(product: Product, link_url: str, disclosure: str = "") -> str:
         lines.append(f"💸 Por <b>{money(product.price)}</b>")
     if product.price_context:
         lines.append(f"📉 {html.escape(product.price_context)}")
-    if product.coupon:
+    if product.coupon and not product.promotion:
         cond = f" ({html.escape(product.coupon_note)})" if product.coupon_note else ""
-        lines.append(f"🎟️ Cupom: <b>{html.escape(product.coupon)}</b>{cond}")
-    if product.coupon_note and not product.coupon:
+        lines.append(f"🎟️ Cupom não verificado: <b>{html.escape(product.coupon)}</b>{cond}")
+    if product.coupon_note and not product.coupon and not product.promotion:
         lines.append(f"ℹ️ {html.escape(product.coupon_note)}")
     if product.note and product.note != product.coupon_note:
-        lines.append(f"ℹ️ {html.escape(product.note)}")
+        lines.append(f"ℹ️ Fonte, sem verificação — {html.escape(product.note)}")
+    lines.extend(html.escape(line) for line in commercial_lines(product, calculation))
     store_index = len(lines)
     lines.append(_store_line(product, html.escape))
     lines += ["", f'🛒 <a href="{html.escape(link_url, quote=True)}">Comprar</a>']
@@ -108,7 +159,7 @@ def format_html(product: Product, link_url: str, disclosure: str = "") -> str:
     return "\n".join(lines)
 
 
-def format_plain(product: Product, link_url: str, disclosure: str = "") -> str:
+def format_plain(product: Product, link_url: str, disclosure: str = "", *, calculation=None) -> str:
     """Texto puro para WhatsApp (a URL aparece completa, como o WhatsApp exibe)."""
     lines = [f"🔥 {shorten(product.title)}", ""]
     if product.has_discount:
@@ -120,11 +171,12 @@ def format_plain(product: Product, link_url: str, disclosure: str = "") -> str:
         lines.append(f"💸 Por {money(product.price)}")
     if product.price_context:
         lines.append(f"📉 {product.price_context}")
-    if product.coupon:
+    if product.coupon and not product.promotion:
         cond = f" ({product.coupon_note})" if product.coupon_note else ""
-        lines.append(f"🎟️ Cupom: {product.coupon}{cond}")
+        lines.append(f"🎟️ Cupom não verificado: {product.coupon}{cond}")
     if product.note and not product.coupon:
-        lines.append(f"ℹ️ {product.note}")
+        lines.append(f"ℹ️ Fonte, sem verificação — {product.note}")
+    lines.extend(commercial_lines(product, calculation))
     lines.append(_store_line(product, lambda t: t))
     lines += ["", f"🛒 {link_url}"]
     if disclosure:

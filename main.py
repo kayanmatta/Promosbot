@@ -38,6 +38,7 @@ from config import Settings, _restrict_permissions
 from utils import oauth_tokens, redact
 from fixtures import demo_products
 from mercadolivre_auth import MercadoLivreAuth
+from revalidation import review
 from formatter import MessageTooLong, format_html, format_plain
 from limits import limits
 from models import Product
@@ -58,6 +59,7 @@ logger = logging.getLogger("promos")
 @dataclass
 class CycleReport:
     destinations: dict = field(default_factory=dict)
+    reviews: Counter = field(default_factory=Counter)
     processing_errors: int = 0
     selected: int = 0
     discarded: int = 0
@@ -233,7 +235,7 @@ def _item_error(stage: str, product: Product, exc: Exception, destination: str =
     logger.warning("Etapa=%s oferta=%s destino=%s erro=%s", stage, ref, destination, type(exc).__name__)
 
 
-def collect_products(collectors: list, stats=None) -> tuple[list[Product], list[str]]:
+def collect_products(collectors: list, stats=None, *, failures=None) -> tuple[list[Product], list[str]]:
     products: list[Product] = []
     errors: list[str] = []
     budgets = {}
@@ -257,6 +259,8 @@ def collect_products(collectors: list, stats=None) -> tuple[list[Product], list[
         except (*FETCH_ERRORS, *ITEM_ERRORS) as exc:
             reason = f"{collector.source}: {type(exc).__name__}"
             errors.append(reason)
+            if failures is not None:
+                failures.add(collector.source)
             logger.error("Falha na coleta %s", reason)
             continue
         if "planner" in vars(collector):
@@ -265,6 +269,8 @@ def collect_products(collectors: list, stats=None) -> tuple[list[Product], list[
         stale = getattr(collector, "stale_seconds", 0)
         info.update(status="stale" if stale else "partial" if getattr(collector, "partial", False)
                     else "ok", count=len(got), stale_seconds=stale)
+        if failures is not None and info["status"] != "ok":
+            failures.add(collector.source)
         for index, item in enumerate(got, 1):
             if valid_product(item) or identifiable(item):
                 products.append(item)
@@ -419,6 +425,7 @@ def run_cycle(
     now: datetime,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], datetime] | None = None,
+    failed_sources=(),
 ) -> tuple[CycleReport, list[Product]]:
     report = CycleReport(collected=len(products))
     by_name = {}
@@ -434,6 +441,9 @@ def run_cycle(
     known = {item.dedupe_key for item in saved}
     saved.extend(item for item in backlog if valid_product(item) and item.dedupe_key not in known)
     latest = latest_observations(products, saved, now)
+    previous = {p.dedupe_key: p for p in saved}
+    fresh = {p.dedupe_key for p in products if valid_product(p) and not p.cached
+             and latest.get(p.dedupe_key) is p} if failed_sources else set()
     held = []
     blocked = set()
     retired = set()
@@ -496,8 +506,15 @@ def run_cycle(
             if channel is None:
                 continue
             try:
+                checked = current_time()
+                failed = product.source in failed_sources and product.dedupe_key not in fresh
+                prior = previous.get(product.dedupe_key)
+                decision = review(product, settings, link, checked, previous=prior, failed=failed)
+                report.reviews[decision.status] += 1
+                if not decision.allowed:
+                    continue
                 formatter = format_html if channel.kind == "html" else format_plain
-                text = formatter(product, link.url, disclosure)
+                text = formatter(product, link.url, disclosure, calculation=decision.cost)
                 if not isinstance(text, str) or not text.strip():
                     raise ValueError("mensagem")
                 text.encode("utf-8")
@@ -507,7 +524,14 @@ def run_cycle(
                 store.format_failed(product, name, current_time(), isinstance(exc, MessageTooLong))
                 _item_error("formatação", product, exc, hashlib.sha256(name.encode()).hexdigest()[:12])
                 continue
-            job = store.claim(product, name, current_time())
+            reserved_at = current_time()
+            if reserved_at != checked:
+                final = review(product, settings, link, reserved_at, previous=prior, failed=failed)
+                if not final.allowed or final.cost != decision.cost:
+                    report.reviews[decision.status] -= 1
+                    report.reviews[final.status if not final.allowed else "inconclusive"] += 1
+                    continue
+            job = store.claim(product, name, reserved_at)
             if job is None:
                 continue
             remaining -= 1
@@ -726,14 +750,15 @@ def main(argv: list[str] | None = None) -> int:
         collectors = build_collectors(settings, token_store, diagnostic=dry_run)
         while True:
             try:
-                now = datetime.now(timezone.utc)
                 started = time.monotonic()
                 sources = {}
-                products, _ = collect_products(collectors, sources)
+                failed_sources = set()
+                products, _ = collect_products(collectors, sources, failures=failed_sources)
+                now = datetime.now(timezone.utc)
                 if products:
                     logger.info("Descontos desta coleta: %s", dict(discount_breakdown(products, settings)))
                 report, _ = run_cycle(settings, channels, builder, store, products, [], now=now,
-                          clock=lambda: datetime.now(timezone.utc))
+                          clock=lambda: datetime.now(timezone.utc), failed_sources=failed_sources)
                 if not dry_run:
                     metrics = observe(store, report, sources, datetime.now(timezone.utc), time.monotonic() - started,
                                       settings.alert_after_empty_cycles, lambda msg: _alert(channels, msg))

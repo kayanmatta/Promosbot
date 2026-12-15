@@ -139,6 +139,19 @@ Awin usa in_stock explícito, Mercado Livre usa available_quantity e KaBuM usa a
 
 A consulta exige identidade canônica de confiança alta, associação exata da versão do anúncio e disponibilidade atual explícita. Lê vínculos em lotes de 200 e usa uma série canônica anterior à primeira leitura comparada. Duas fontes distintas são o mínimo. Registra o produto original, cálculo, alternativas, qualidade e exclusões. Divergência histórica não bloqueia o anúncio. Frete ausente ou subtotal restrito impede apontar o menor total do conjunto. As alternativas por forma de pagamento ficam separadas. Não há comparação global do mercado nem mudança no ranking ou na deduplicação.
 
+### Revalidação no envio
+
+O ciclo usa a hora após a coleta para selecionar a observação mais recente, reaplicar os filtros e atualizar pendências. Só os candidatos perto do envio passam pela revisão local por destino. A revisão verifica a validade antes da formatação e novamente se o relógio avançou antes da reserva. O SQLite confere também o prazo original da tarefa. Não há consulta direta autorizada nos coletores atuais. Essa capacidade fica com estado `unsupported`, independente do resultado local, sem requisições adicionais.
+
+| Resultado local | Decisão |
+| --- | --- |
+| `valid`, `updated` | Permitir a reserva da versão selecionada com destino validado. Uma mudança de preço passa pelos mesmos filtros da coleta. |
+| `invalid` | Não enviar com link incompatível, condição conflitante ou cupom vencido. As regras anteriores de invalidação e expiração da fila permanecem. |
+| `inconclusive` | Aguardar evidência melhor quando há escopo incerto, verificação antiga, benefício já embutido sem base separada ou cupom estruturado não confirmado. |
+| `temporary_failure` | Adiar diante de falha da fonte, resposta parcial sem leitura nova do item ou falha ao renovar o cache. |
+
+A ausência de nova coleta sem erro conhecido ainda admite recuperação dentro da validade. Cache válido reutiliza a evidência original. O contador `reviews` registra decisões locais por ciclo. O adiamento antes da reserva não aumenta tentativas nem confirma entregas. Não há reenvio automático de UNKNOWN. O código e as condições de um benefício verificado acompanham o subtotal. Termos legados e selos da loja recebem aviso de ausência de verificação. Preços com cupom já incluído ficam fora das duas séries. Não se deduzem condições de PIX a partir de um preço com desconto.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.

@@ -423,6 +423,8 @@ class SeenStore:
 
     def _record(self, product, when):
         if (when.utcoffset() is None or product.currency != "BRL" or product.unavailable
+                or product.commercial_error or product.cached
+                or (product.terms and product.terms.included_coupon)
                 or product.recheck_after or type(product.price) not in (int, float)
                 or not math.isfinite(product.price) or product.price <= 0):
             return False

@@ -73,3 +73,9 @@ Com 10 mil produtos, agrupar gravações reduziu os commits da inserção de 12.
 A seleção passou a ser a etapa mais longa em lote com 50 mil produtos. Fez 100 mil consultas, uma de entrega e outra de mediana por candidato. A consulta histórica também é individual. A busca de equivalências usa no máximo 33 candidatos por token. Fila e seleção ainda materializam listas. Medir consultas em lote, retenção por data e paginação da fila com muitos registros encerrados antes de alterar índices ou a ordem de publicação.
 
 Uma execução por combinação, com custo do rastreador e variação de disco e cache. As duas datas históricas não representam 180 dias de tráfego. Números locais não estimam latência de rede nem capacidade de produção.
+
+## Verificação direcionada do Bloco H
+
+Com Python 3.12.10 e SQLite em memória, o ciclo local de 1.000 produtos sintéticos de `benchmark_sqlite.fixture` e cinco envios simulados levou 0,214 s sem os campos opcionais e 0,227 s com disponibilidade explícita, PIX e frete. Mediana de três ciclos após um aquecimento, banco novo por ciclo, histórico inicialmente vazio, limite de cinco por categoria, sem espera e sem exigência de afiliado. Ambos executaram 13.074 instruções SQL, 5.020 SELECTs e 17 commits. O acréscimo medido foi de aproximadamente 13 ms nessa amostra.
+
+A comparação separada de 1.000 anúncios equivalentes de duas fontes previamente associados levou 0,036 s com sete instruções, incluindo cinco lotes de vínculos. As medições incluem rastreamento SQL. São amostras pequenas, sem extrapolação para produção. O gargalo da seleção do Bloco G permanece.

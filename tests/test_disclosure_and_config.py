@@ -37,7 +37,7 @@ class DisclosureTests(unittest.TestCase):
 
     def test_awin_product_is_tracked_without_template(self):
         ch = FakeChannel("telegram", "html")
-        p = Product("kabum", "1", "Produto", "https://www.kabum.com.br/1", 50, 100, affiliate_url="https://www.awin1.com/1")
+        p = Product("kabum", "1", "Produto", "https://www.kabum.com.br/1", 50, 100, affiliate_url="https://www.awin1.com/1", fetched_at=NOW)
         s = cycle_settings(disclosure_text="Links de afiliado: X")
         run_cycle(s, [ch], AffiliateLinkBuilder(), self.store, [p], [], now=NOW, sleep=lambda _: None)
         self.assertIn("https://www.awin1.com/1", ch.sent[0])

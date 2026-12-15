@@ -4,7 +4,7 @@
 
 **Da descoberta de ofertas à publicação no Telegram e no WhatsApp**
 
-`Python 3.10+` · `SQLite · esquema 8` · `Node.js para Baileys` · `296 testes locais aprovados`
+`Python 3.10+` · `SQLite · esquema 8` · `Node.js para Baileys` · `335 testes locais aprovados`
 
 [Início rápido](#início-rápido) · [Fontes](#fontes) · [Telegram](#telegram) · [WhatsApp](#whatsapp) · [Testes](#testes) · [Roadmap](ROADMAP.md)
 
@@ -79,6 +79,8 @@ Em `terms`, o JSON próprio pode declarar `origin`, `verified_at`, `cash`, `pix`
 A configuração `SOURCE_FRESHNESS_MINUTES={}` mantém os prazos atuais. Por exemplo, `{"mercadolivre":15}` limita essa fonte a 15 minutos. Aceita inteiros de 1 a 43.200 e nunca estende o prazo da fila. O JSON próprio admite `availability` conforme [Availability](commercial.py).
 
 Para comparar anúncios já associados, use `comparison.compare(store, canonical_id, produtos, settings, agora)`. Confira as exclusões e os empates. A consulta separa preços anunciados, totais confirmados, alternativas condicionais e avaliação histórica. Não publica resultados.
+
+Antes de reservar cada envio, o bot revê preço, destino, estoque, cupom e validade usando as leituras locais. Em caso de falha conhecida sem nova leitura confiável, adia a tentativa. Nenhum adaptador atual confirma a oferta remotamente por ID. O checkout e a atribuição de comissão continuam dependentes das lojas.
 
 ## Identidade local
 

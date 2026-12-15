@@ -57,3 +57,15 @@ Passaram 81 testes nos seis módulos e 151 na suíte completa, incluindo esses 8
 5. Conciliar a conversão com a comissão aprovada no relatório oficial. Registrar por programa, loja e mecanismo a data, o estado e a referência anonimizada da evidência. Não armazenar links privados, identificadores pessoais ou credenciais.
 
 Até a conciliação, manter cada mecanismo como **atribuição não validada**, mesmo que o produto abra corretamente ou o painel registre cliques.
+
+## Condições e conferência antes do envio
+
+A revisão local verifica o domínio e a sintaxe do link final após a montagem, respeitando a exigência de link rastreado. O aviso continua restrito a links marcados como rastreados. Encurtadores não são expandidos. Os programas ainda precisam confirmar destino, elegibilidade e comissão em ambiente autorizado.
+
+| Fonte | Evidência aproveitada e limites |
+| --- | --- |
+| Mercado Livre | Preço, preço original e quantidade disponível quando fornecidos na busca. Sem consulta individual por ID ou confirmação de cupom. |
+| Awin | Preço, referência e sinal de estoque do feed quando informados. O cache não confirma mudanças posteriores. |
+| Shopee | Preço e preço de venda do feed. Sem confirmação de estoque, frete ou elegibilidade pessoal. |
+| KaBuM | Preço com desconto e disponibilidade explícita quando presentes. O selo é texto da fonte. Não comprova PIX ou cupom. O adaptador não oficial permanece opcional. |
+| Amazon e JSON próprio | Não há consulta comercial oficial da Amazon no projeto. Uma integração própria autorizada pode fornecer os contratos opcionais descritos no README. A evidência depende da fonte. |
