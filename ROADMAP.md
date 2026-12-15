@@ -162,3 +162,6 @@ Implementação planejada dos blocos F a J concluída tecnicamente. Permanecem p
 | S | Studio MVP para carrosséis e conteúdo social | Planejado |
 
 A partir de M, entregar cada funcionalidade com banco, API, interface, segurança e testes no mesmo incremento. Como primeira entrega, propõe-se editar uma comunidade, autorizar a ação no servidor e publicar apenas os campos aprovados. O [estado comercial](AFFILIATES.md) do Mercado Livre depende de resposta do suporte. Avançar nas demais fontes conforme autorização individual.
+## K.9 — Laboratório comercial Shopee e Telegram
+
+- K.9.1 • Diagnóstico local. Coleta e dry-run percorrem fontes configuradas. O ciclo normal também abre a fila principal e pode iniciar WhatsApp. Nenhum dos três oferece prévia vinculada à confirmação de um destino privado. Reutilizar o coletor CSV, filtros, rankings, formatador HTML, fila e canal Telegram em comando isolado. O coletor registra a leitura local e não atesta atualização na origem nem comissão.
