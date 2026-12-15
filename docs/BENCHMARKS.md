@@ -79,3 +79,34 @@ Uma execução por combinação, com custo do rastreador e variação de disco e
 Com Python 3.12.10 e SQLite em memória, o ciclo local de 1.000 produtos sintéticos de `benchmark_sqlite.fixture` e cinco envios simulados levou 0,214 s sem os campos opcionais e 0,227 s com disponibilidade explícita, PIX e frete. Mediana de três ciclos após um aquecimento, banco novo por ciclo, histórico inicialmente vazio, limite de cinco por categoria, sem espera e sem exigência de afiliado. Ambos executaram 13.074 instruções SQL, 5.020 SELECTs e 17 commits. O acréscimo medido foi de aproximadamente 13 ms nessa amostra.
 
 A comparação separada de 1.000 anúncios equivalentes de duas fontes previamente associados levou 0,036 s com sete instruções, incluindo cinco lotes de vínculos. As medições incluem rastreamento SQL. São amostras pequenas, sem extrapolação para produção. O gargalo da seleção do Bloco G permanece.
+
+## Bloco I — Seleção e ranking
+
+Execute `python benchmark_ranking.py` na raiz. Para reproduzir o antes, use o mesmo script com a seleção de c9a354f. Windows AMD64, Python 3.12.10, SQLite 3.49.1. Um processo por volume, limite de 120 segundos, banco em memória, um canal simulado, uma observação anterior por anúncio e nenhuma entrega prévia. Todos passam. A preparação fica fora da medição. A seleção inclui deduplicação, filtros e ordem legada com rastreamento SQL e tracemalloc. Pico em MiB de alocações Python adicionais, sem memória nativa SQLite. A etapa inteligente adicional usa os mesmos elegíveis, vínculos existentes e links locais, sem tracemalloc, envio ou gravação da fila.
+
+| Produtos | Consultas antes → depois | Segundos antes → depois | Pico MiB antes → depois | Ranking adicional em s antes → depois | SQL adicional em ambas |
+|---:|---:|---:|---:|---:|---:|
+| 1.000 | 2.000 → 8 | 0,401 → 0,393 | 2,04 → 2,11 | 0,055 → 0,052 | 12 |
+| 10.000 | 20.000 → 80 | 3,876 → 3,810 | 19,25 → 19,27 | 0,488 → 0,499 | 117 |
+| 50.000 | 100.000 → 400 | 19,962 → 19,501 | 96,76 → 96,79 | 2,783 → 2,739 | 584 |
+
+Duas leituras a cada 250 chaves reduziram as consultas em 99,6%. O tempo variou pouco e as listas de candidatos ainda crescem com o volume. Uma execução por caso não permite inferir ganho estável. Os tempos não são diretamente comparáveis ao Bloco G. Medir bases em disco com histórico denso, muitos destinos e distribuição real de categorias antes de alterar índices ou a materialização dos candidatos.
+
+### Simulação de ordem
+
+`python benchmark_ranking.py simulate` usa dez anúncios fictícios, datas fixas, até 15 dias de observações e duas fontes. Para isolar a ordenação, desliga o filtro opcional de mediana e amplia limites de publicação e categoria apenas na simulação. A venda popular tem desconto histórico pequeno apesar de passar pelo mínimo anunciado. As notas e confiança estão em escala de 0 a 100.
+
+| Cenário | Legado | Inteligente | Nota | Confiança |
+|---|---:|---:|---:|---:|
+| Equivalente A | 6 | 1 | 92 | 100 |
+| Pouco conhecido com excelente preço | 4 | 2 | 82 | 78 |
+| Histórico favorável | 7 | 3 | 84 | 78 |
+| Popular | 3 | 4 | 69,74 | 78 |
+| Cupom condicional | 9 | 5 | 68 | 50 |
+| Sem histórico | 1 | 6 | 36 | 56 |
+| Possível desconto artificial | 2 | 7 | 24 | 78 |
+| Baixa confiança | 5 | 8 | 24,75 | 11 |
+| Equivalente B | 8 | adiado | 82 | 100 |
+| Dados vencidos | filtrado | filtrado | — | — |
+
+A diversidade por faixa de preço favoreceu o item abaixo de R$ 50 na segunda posição. Evidência confiável também pode sustentar um diagnóstico desfavorável. Estes exemplos verificam regras e não demonstram conversão ou qualidade comercial. Calibrar com cliques, vendas, conversões e feedback real.

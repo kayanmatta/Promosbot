@@ -67,7 +67,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [ ] Validar paginação adicional e leitura por ID com permissão de cada fonte.
 - [x] G.1 — Identidades locais e migração transacional.
 - [x] G.5 — [Benchmarks SQLite](docs/BENCHMARKS.md) e gravação em lotes de 250.
-- [ ] Corrigir viés do ranking por volume de vendas e dados ausentes. Avaliar achadinhos em ranking separado.
+- [ ] Validar com dados reais a redução de viés por volume de vendas e dados ausentes. Avaliar achadinhos em ranking separado.
 
 - [ ] Estender descoberta a canais autorizados com proveniência e revalidação.
 - [x] G.2 — Associar anúncios por evidências estruturadas compatíveis. Ampliar cobertura depende de dados das fontes.
@@ -75,14 +75,14 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] Consultar extremos observados por janela.
 - [x] G.4 — Sinais explicáveis de desconto para revisão. Calibração comercial pendente.
 - [ ] Avaliar ofertas sem preço original.
-- [ ] Equilibrar o ranking considerando a confiança nos dados.
+- [x] Incorporar confiança ao ranking inteligente opcional.
 - [x] H.1 — Contrato de cupons e elegibilidade local.
 - [x] H.2 — Preço efetivo e memória de cálculo com condições explícitas.
 - [x] H.3 — Disponibilidade, cache e validade por fonte.
 - [x] H.4 — Comparar ofertas equivalentes observadas com escopo e exclusões.
 - [x] H.5 — Revisar localmente condições e validade por destino antes do envio.
 - [ ] Validar comercialmente as condições, frete por região e eventuais consultas autorizadas por ID.
-- [ ] Bloco I ou escalabilidade — medir alternativas ao padrão N+1 de seleção. O Bloco G registrou 100.000 consultas para 50.000 produtos. Avaliar ranking e achadinhos separadamente.
+- [x] Bloco I — medir alternativas ao padrão N+1 de seleção. O Bloco G registrou 100.000 consultas para 50.000 produtos. Avaliar ranking e achadinhos separadamente.
 
 ## Fase 3 — Grupos, painel administrativo inicial, site público e monetização
 
@@ -123,3 +123,4 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] I.2 Confiança independente e cobertura das evidências.
 - [x] I.3 Prioridade, diversidade e equivalência por rodada.
 - [x] I.4 Modos legacy, shadow e intelligent. Calibração comercial pendente. Motor de achadinhos separado no Bloco J.
+- [x] I.5 Seleção em lotes e simulação reproduzível em docs/BENCHMARKS.md. Acompanhar memória e desempenho em disco.

@@ -391,6 +391,10 @@ class SeenStore:
     ) -> bool:
         """Envia se nunca foi enviado para este canal, ou se passou o cooldown e o preço caiu."""
         last = self._last_delivery(product.dedupe_key, channel)
+        return self._due(product, last, now, cooldown_days, drop_pct)
+
+    @staticmethod
+    def _due(product, last, now, cooldown_days, drop_pct):
         if last is None:
             return True
         last_price, sent_at = last
@@ -398,6 +402,49 @@ class SeenStore:
         if now - sent_at < timedelta(days=cooldown_days):
             return False
         return product.price <= last_price * (1 - drop_pct / 100)
+
+    def selection_batches(self, filtered, channels, settings, now):
+        """Lotes de chaves já deduplicadas, sem mudar reservas ou gravar estado."""
+        cutoff = (now - timedelta(days=settings.price_history_window_days)).isoformat()
+        while batch := list(islice(filtered, 250)):
+            keys = [p.dedupe_key for _, p in batch]
+            marks = ",".join("?" for _ in keys)
+            deliveries = {}
+            for key, channel, price, stamp in self.conn.execute(
+                    f"SELECT dedupe_key,channel,price,sent_at FROM deliveries WHERE dedupe_key IN ({marks})", keys):
+                deliveries.setdefault(key, {})[channel] = (stamp, price)
+            waiting = []
+            for rank, p in batch:
+                seen = deliveries.get(p.dedupe_key, {})
+                needed = []
+                for name in channels:
+                    alias = "telegram" if name.startswith("telegram:") else name
+                    if p.retry_channels and name not in p.retry_channels and alias not in p.retry_channels:
+                        continue
+                    last = seen.get(name)
+                    if not last:
+                        last = max((seen[k] for k in ("*", alias) if k in seen),
+                                   key=lambda value: value[0], default=None)
+                    delivery = (last[1], datetime.fromisoformat(last[0])) if last else None
+                    if self._due(p, delivery, now, settings.repost_cooldown_days, settings.repost_price_drop_pct):
+                        needed.append(name)
+                if needed:
+                    waiting.append((rank, p, needed))
+
+            prices = {}
+            if settings.price_history_filter and waiting:
+                values = ",".join("(?,?)" for _ in waiting)
+                params = [x for _, p, _ in waiting for x in
+                          (p.dedupe_key, p.fetched_at.astimezone(timezone.utc).isoformat())]
+                rows = self.conn.execute(f"""WITH w(k,b) AS (VALUES {values})
+                    SELECT h.dedupe_key,h.price FROM w JOIN price_history h
+                    ON h.dedupe_key=w.k AND h.seen_at>=? AND h.seen_at<w.b""", [*params, cutoff])
+                for key, price in rows:
+                    prices.setdefault(key, []).append(float(price))
+            for rank, p, needed in waiting:
+                sample = prices.get(p.dedupe_key, ())
+                median = statistics.median(sample) if len(sample) >= settings.price_history_min_points else None
+                yield rank, p, needed, median
 
     def mark_sent(self, product: Product, channel: str, now: datetime | None = None) -> None:
         with self.conn:

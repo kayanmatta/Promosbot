@@ -338,8 +338,7 @@ def pending_candidates(
     return _eligible(latest_observations(products, backlog, now), store, channel_names, settings, now)
 
 
-def _eligible(best, store, channel_names, settings, now):
-    candidates = []
+def _filtered(best, settings, now):
     for product in best.values():
         if not valid_product(product) or product.recheck_after:
             continue
@@ -362,26 +361,15 @@ def _eligible(best, store, channel_names, settings, now):
         except ITEM_ERRORS as exc:
             _item_error("ranking", product, exc)
             continue
-        needed = [
-            name
-            for name in channel_names
-            if (not product.retry_channels or name in product.retry_channels
-                or (name.startswith("telegram:") and "telegram" in product.retry_channels))
-            if store.needs_delivery(product, name, now=now,
-                                    cooldown_days=settings.repost_cooldown_days,
-                                    drop_pct=settings.repost_price_drop_pct)
-        ]
-        if not needed:
-            continue
+        yield rank, product
+
+
+def _eligible(best, store, channel_names, settings, now):
+    candidates = []
+    filtered = _filtered(best, settings, now)
+    for rank, product, needed, median in store.selection_batches(filtered, channel_names, settings, now):
         ctx: str | None = None
         if settings.price_history_filter:
-            median = store.price_median(
-                product.dedupe_key,
-                window_days=settings.price_history_window_days,
-                min_points=settings.price_history_min_points,
-                before=product.fetched_at,
-                now=now,
-            )
             if median is not None and median > 0:
                 if product.price > median * (1 - settings.price_history_drop_pct / 100) + 1e-9:
                     continue

@@ -304,3 +304,5 @@ A suíte usa bancos temporários ou em memória e serviços simulados. A [valida
 ### Ranking de promoções
 
 `RANKING_MODE=legacy` preserva SORT_BY e é a opção de retorno. Use `shadow` para comparar projeções sem mudar envios ou `intelligent` para priorizar por nota, confiança e diversidade após os filtros. Valores iniciais de RANKING_WEIGHTS em ordem de histórico, economia, condições comerciais, comparação, reputação e atualidade são 35,25,15,10,10,5. CONFIDENCE_LEVELS usa 45,75. Veja [fórmulas e limites](ARCHITECTURE.md#ranking-experimental). Calibrar com cliques, conversões, vendas e feedback reais antes de mudar o padrão.
+
+[Benchmark e simulação local](docs/BENCHMARKS.md#bloco-i--seleção-e-ranking) com dados fictícios e sem envio.
