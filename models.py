@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from categories import LABELS, classify
 from destinations import allowed_url
 
 
@@ -34,6 +35,12 @@ class Product:
 
     recheck_after: datetime | None = None
     unavailable: bool = False
+    source_category_id: str | None = None
+    category_key: str | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.category_key, str) or self.category_key not in LABELS:
+            self.category_key = classify(self.title, self.category)
 
     @property
     def discount_pct(self) -> float:

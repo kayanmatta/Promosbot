@@ -198,7 +198,7 @@ def valid_product(product: Product) -> bool:
         return False
     try:
         fields = (product.source, product.external_id, product.title, product.url, product.image_url,
-                  product.currency, product.note, product.affiliate_url, product.category, product.coupon,
+                  product.currency, product.note, product.affiliate_url, product.category, product.source_category_id, product.category_key, product.coupon,
                   product.coupon_note, product.price_context)
         for value in fields:
             if value is not None:
@@ -463,7 +463,8 @@ def run_cycle(
     for product, needed, link in ready:
         if not remaining or report.posted >= settings.max_posts_per_cycle:
             break
-        category = product.category or product.source
+        category = (product.category_key if product.category_key != "other"
+                    else (product.source, product.category or product.source_category_id))
         if per_category[category] >= settings.max_per_category_per_cycle:
             continue
         disclosure = settings.disclosure_text if link.tracked else ""

@@ -184,6 +184,8 @@ def _awin_product(
         original_price=original,
         image_url=row.get("aw_image_url") or row.get("merchant_image_url") or None,
         affiliate_url=affiliate_url,
+        category=_category(row.get("merchant_category") or row.get("category_name")),
+        source_category_id=_category(row.get("category_id")),
     )
 
 
@@ -362,6 +364,10 @@ def _brl(*records):
                for record in records for key in ("currency", "currency_id", "currency_code"))
 
 
+def _category(value):
+    return str(value).strip() or None if type(value) in (int, str) else None
+
+
 def _product_from_item(source: str, item: dict[str, Any], id_key: str, title_key: str,
                        url_key: str, price_key: str, original_key: str, image_key: str) -> Product | None:
     if not _brl(item) or item.get("available_quantity") == 0:
@@ -380,6 +386,8 @@ def _product_from_item(source: str, item: dict[str, Any], id_key: str, title_key
         original_price=parse_brl(item.get(original_key)),
         image_url=item.get(image_key) or None,
         sold_count=parse_sold(item.get("sold_quantity")),
+        category=_category(item.get("category_name") or item.get("category")),
+        source_category_id=_category(item.get("category_id")),
     )
 
 
@@ -468,6 +476,7 @@ def _shopee_product(
         affiliate_url=affiliate,
         rating=rating,
         category=category or None,
+        source_category_id=_category(row.get("global_category1_id")),
     )
 
 
@@ -664,6 +673,8 @@ class KabumCollector:
             price=final_price,
             original_price=parse_brl(attrs.get("price") or offer.get("price")),
             image_url=_photo_url(attrs),
+            category=_category(attrs.get("category_name") or attrs.get("category")),
+            source_category_id=_category(attrs.get("category_id")),
             note=f"Cupom: {stamp_title}" if stamp_title else None,
         )
 
