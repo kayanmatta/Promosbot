@@ -335,4 +335,4 @@ Os pesos representam preço, relevância, diferenciação, evidências, conteúd
 
 ### Próximas entregas
 
-O [roadmap](ROADMAP.md) prevê primeiro a [Landing institucional estática](PRODUCT_VISION.md) em K.7, seguida das [integrações comerciais](AFFILIATES.md) em L. A fundação web privada começa em M. Confira os [controles atuais e propostos](SECURITY.md).
+A [landing KW Promos](landing/README.md) está implementada localmente. Na raiz, execute `python -m http.server 8000 --bind 127.0.0.1 --directory landing` e abra http://127.0.0.1:8000/. Os convites aguardam autorização. O [roadmap](ROADMAP.md) prevê [integrações comerciais](AFFILIATES.md) em L. A fundação web privada começa em M. Confira os [controles atuais e propostos](SECURITY.md).

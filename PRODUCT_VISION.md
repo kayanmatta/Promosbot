@@ -32,15 +32,15 @@ A Engine privada já funciona localmente. Admin e Studio serão exclusivos dos d
 | Studio | Montar carrosséis semiautomáticos para TikTok e Instagram. Selecionar tema, loja, faixa de preço e quantidade. Aplicar templates e exportar slides, legendas e hashtags. |
 | Analytics | Associar campanhas e UTM a publicações, medir cliques, entradas confirmadas quando disponíveis, conversões, comissões e custos. Separar cliques em convites de adesões verificadas. |
 
-## K.7 — Landing institucional planejada
+## K.7 — KW Promos implementada localmente
 
-O MVP será uma página estática com identidade visual própria, moderna, responsiva e pensada primeiro para celulares. Apresentará o projeto, explicará a monetização por afiliados e oferecerá política de privacidade e contato comercial. Sem cadastro, login público ou formulários desnecessários. Um marketplace completo fica fora do MVP.
+PromosBot mantém o nome interno. A marca pública de Kayan e Wallace é KW Promos, com a assinatura “Promoções • Ofertas • Achadinhos”. O MVP é uma página estática com identidade visual própria, moderna, responsiva e pensada primeiro para celulares. Apresenta o projeto, explica a monetização por afiliados e inclui política preliminar. Contato comercial e revisão de privacidade aguardam os sócios. Sem cadastro, login público ou formulários desnecessários. Um marketplace completo fica fora do MVP.
 
 1. O visitante escolhe uma comunidade pelo nome, ícone e descrição do nicho.
-2. A página mostra apenas as plataformas com convite válido. Com uma opção, mostra só o botão correspondente. Sem convite, a comunidade fica fora da seleção.
+2. A página mostra apenas as plataformas com convite válido. Com uma opção, mostra só o botão correspondente. Sem convite, a comunidade visível aparece como “Em breve”.
 3. O botão abre diretamente o convite de WhatsApp ou Telegram validado para aquela comunidade.
 
-No K.7 a equipe revisará manualmente os dados públicos. A partir de M, o painel deverá controlar ordem, visibilidade e substituição dos convites. Em P, medir cliques por comunidade, plataforma e campanha. Adesão exige confirmação independente. A página poderá apresentar o projeto aos marketplaces, sem garantia de aprovação ou acesso técnico.
+No K.7 a equipe revisa manualmente os dados públicos. A partir de M, o painel deverá controlar ordem, visibilidade e substituição dos convites. Em P, medir cliques por comunidade, plataforma e campanha. Adesão exige confirmação independente. A página poderá apresentar o projeto aos marketplaces, sem garantia de aprovação ou acesso técnico.
 
 ## Fluxo editorial planejado
 

@@ -24,3 +24,6 @@ Usar o [OWASP ASVS](https://owasp.org/www-project-application-security-verificat
 | Infraestrutura | API administrativa sem exposição pública, segredos apenas no backend, ambientes separados, hardening, verificação de dependências e testes contínuos | Inspecionar artefato público e portas, ensaiar recuperação e incidentes |
 
 O acesso pela rede privada também exige autenticação e autorização da aplicação. Riscos e respostas estão no [modelo de ameaças](THREAT_MODEL.md), no [plano de implantação](DEPLOYMENT.md) e no [procedimento de incidentes](INCIDENT_RESPONSE.md).
+## KW Promos em K.7
+
+A [landing](landing/README.md) usa arquivos locais, texto via textContent, destinos restritos e links externos isolados. O pacote usa lista explícita e valida o JSON antes de gravar. O navegador consulta apenas a configuração na mesma origem. Cabeçalhos preparados em landing/_headers dependem da hospedagem. Verificar HTTPS, CSP e isolamento após implantação. A configuração e cada convite incluído são públicos. Revisar alterações com os dois sócios.

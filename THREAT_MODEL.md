@@ -10,7 +10,7 @@ Hoje, feeds e links externos entram na Engine. O SQLite contém histórico, deci
 | Credencial ou sessão copiada permite envio indevido | Redação de logs, isolamento do worker e permissões locais parciais | Restringir ACLs, rotacionar segredos e revogar dispositivos. Baileys continua sujeito a bloqueio |
 | Timeout após aceitação causa duplicata | Reserva, índice ativo e UNKNOWN manual | Testar pausa global e reconciliar com provedor. Falta de confirmação pode persistir |
 | Backup corrompido ou adulterado altera entregas | Validação estrutural, integridade, retenção serializada e cópia anterior | Autenticar origem, cifrar e testar restauração isolada. Dados falsos podem respeitar o schema |
-| Convite trocado ou texto malicioso desvia visitantes | Nova Landing de comunidades ainda planejada | Validar destinos e saída estática, CSP, revisão e revogação. Convites públicos podem ser copiados |
+| Convite trocado ou texto malicioso desvia visitantes | Lista de formatos HTTPS, textContent, configuração validada e pacote restrito em K.7 | Conferir titularidade, CSP no host e revogação. Um formato válido também pode apontar para o grupo errado. Convites públicos podem ser copiados |
 | Conta comprometida altera regras ou divulga relatórios | Painel e Studio ainda inexistentes | Rede privada, MFA, autorização por ação, trilha de auditoria e confirmação. Dispositivo autorizado pode ser comprometido |
 | Campanha atribui adesões ou receita indevidas | Separação conceitual de cliques e confirmações | Deduplicar eventos e exigir evidência do provedor. Lacunas de atribuição permanecem desconhecidas |
 

@@ -150,7 +150,7 @@ Implementação planejada dos blocos F a J concluída tecnicamente. Permanecem p
 | Bloco | Escopo | Estado |
 |---|---|---|
 | K | Auditoria corretiva local, segurança e documentação | Concluído localmente |
-| K.7 | Landing institucional estática com comunidades, convites, transparência, privacidade e contato | K.7.4 · Interface responsiva e cabeçalhos preparados |
+| K.7 | Landing institucional estática com comunidades, convites, transparência, privacidade e contato | [KW Promos](landing/README.md) implementada e testada localmente. Contato, convites e publicação pendentes |
 | L | Integrações comerciais e afiliados por permissão comprovada | Planejado |
 | M | Fundação web privada, autenticação, comunidades, grupos e integração com a Landing | Planejado |
 | N | Distribuição inteligente, estratégias e agendamentos | Planejado |

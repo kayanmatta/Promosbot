@@ -16,3 +16,6 @@ O motor local usa Python, SQLite e worker Node.js opcional. Os procedimentos de 
 - Cifrar backups, manter cópia independente com acesso restrito e registrar origem e integridade fora do arquivo. Definir com os sócios perda máxima aceitável e prazo de recuperação. Ensaiar restauração sem canais ativos, conferir schema, histórico, fila, UNKNOWN e cooldown.
 - Verificar bloqueio global, limites por destino, alertas e revogação de sessão. Fazer testes contínuos e revisão independente antes de liberar operação experimental com volume reduzido.
 - Se a validação falhar, suspender envios, preservar evidências e reverter para versão compatível. Reconciliar efeitos externos antes de retomar conforme o [plano de incidentes](INCIDENT_RESPONSE.md).
+## Artefato KW Promos disponível localmente
+
+Seguir o [manual de publicação](landing/README.md). Gerar com `node tools/package-landing.cjs ../kw-public-v1` em pasta nova. Somente essa saída pode seguir para o host estático, separada da rede privada. Validar HTTPS, cabeçalhos e revogação antes de divulgar. O Bloco M deverá manter a exportação unidirecional e aprovação dos campos públicos. Nenhum deploy foi realizado.

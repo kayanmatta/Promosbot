@@ -69,3 +69,6 @@ A revisão local verifica o domínio e a sintaxe do link final após a montagem,
 | Shopee | Preço e preço de venda do feed. Sem confirmação de estoque, frete ou elegibilidade pessoal. |
 | KaBuM | Preço com desconto e disponibilidade explícita quando presentes. O selo é texto da fonte. Não comprova PIX ou cupom. O adaptador não oficial permanece opcional. |
 | Amazon e JSON próprio | Não há consulta comercial oficial da Amazon no projeto. Uma integração própria autorizada pode fornecer os contratos opcionais descritos no README. A evidência depende da fonte. |
+## Apresentação pública
+
+A KW Promos explica a possível comissão sem custo adicional e encaminha a compra à loja responsável. A apresentação institucional pode apoiar a análise dos marketplaces. Não comprova aprovação, autorização de API ou atribuição. Revisar o contato e a transparência antes de divulgar.
