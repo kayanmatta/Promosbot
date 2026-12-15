@@ -135,6 +135,10 @@ Valores em BRL usam Decimal a partir da representação textual. Preço unitári
 
 Awin usa in_stock explícito, Mercado Livre usa available_quantity e KaBuM usa available. Shopee não confirma estoque no leitor atual. Cache mantém a hora de leitura e sinaliza falha de atualização separadamente. A idade decorre da coleta original e da última verificação, prevalecendo o limite mais curto. O JSON próprio aceita estado, origem, confiança, verificação, vencimento, região e variante por MPN. Ausência de sinal mantém o comportamento legado. Região sem confirmação, variante divergente, pré-venda e leitura vencida suspendem a seleção. Remoção ou indisponibilidade explícita encerra pendências. Os campos são opcionais no payload existente.
 
+### Comparação entre fontes observadas
+
+A consulta exige identidade canônica de confiança alta, associação exata da versão do anúncio e disponibilidade atual explícita. Lê vínculos em lotes de 200 e usa uma série canônica anterior à primeira leitura comparada. Duas fontes distintas são o mínimo. Registra o produto original, cálculo, alternativas, qualidade e exclusões. Divergência histórica não bloqueia o anúncio. Frete ausente ou subtotal restrito impede apontar o menor total do conjunto. As alternativas por forma de pagamento ficam separadas. Não há comparação global do mercado nem mudança no ranking ou na deduplicação.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.

@@ -78,6 +78,8 @@ Em `terms`, o JSON próprio pode declarar `origin`, `verified_at`, `cash`, `pix`
 
 A configuração `SOURCE_FRESHNESS_MINUTES={}` mantém os prazos atuais. Por exemplo, `{"mercadolivre":15}` limita essa fonte a 15 minutos. Aceita inteiros de 1 a 43.200 e nunca estende o prazo da fila. O JSON próprio admite `availability` conforme [Availability](commercial.py).
 
+Para comparar anúncios já associados, use `comparison.compare(store, canonical_id, produtos, settings, agora)`. Confira as exclusões e os empates. A consulta separa preços anunciados, totais confirmados, alternativas condicionais e avaliação histórica. Não publica resultados.
+
 ## Identidade local
 
 O JSON próprio pode fornecer `identity` com campos de [identity.py](identity.py). Envie EAN ou GTIN como texto, preservando zeros iniciais. Atributos ausentes são permitidos. A coleta não pressupõe campos novos das lojas.

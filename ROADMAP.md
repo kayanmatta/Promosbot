@@ -79,7 +79,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [ ] Equilibrar o ranking considerando a confiança nos dados.
 - [x] H.1 — Contrato de cupons e elegibilidade local.
 - [x] H.2 — Preço efetivo e memória de cálculo com condições explícitas.
-- [ ] Comparar preços entre lojas.
+- [x] H.4 — Comparar ofertas equivalentes observadas com escopo e exclusões.
 - [ ] Revalidar a oferta antes da publicação.
 
 ## Fase 3 — Grupos, painel administrativo inicial, site público e monetização
