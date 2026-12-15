@@ -117,3 +117,4 @@ node_modules/
 !landing/index.html
 !landing/privacy.html
 !landing/404.html
+/.telegram-lab/

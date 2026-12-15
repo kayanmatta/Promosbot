@@ -54,3 +54,53 @@ class Preview(unittest.TestCase):
     def test_unsafe_combination(self):
         with patch("argparse.ArgumentParser.error", side_effect=SystemExit), self.assertRaises(SystemExit):
             main.main(["--telegram-test", "--once"])
+
+    def send(self, offers, replies, result=None):
+        with patch("builtins.input", side_effect=replies), patch.object(lab.TelegramChannel, "send",
+                return_value=result or lab.SendResult(True, message_id="42")) as send:
+            counts = lab.deliver(main, self.store, offers, self.settings)
+        return counts, send
+
+    def test_confirmations_and_cooldown(self):
+        p = item(image_url="https://img.susercontent.com/fixture")
+        offers = self.preview([p])
+        for replies in [["PRIVADO 999"], ["PRIVADO 123456","ENVIAR 2"]]:
+            self.send(offers, replies)[1].assert_not_called()
+        counts, send = self.send(offers, ["PRIVADO 123456","ENVIAR 1"])
+        send.assert_called_once_with(offers[0].text, p.image_url)
+        self.assertEqual(counts["confirmadas"], 1)
+        self.assertFalse(self.preview([p]))
+
+    def test_untracked_requires_separate_permission(self):
+        p = item()
+        p.affiliate_url = None
+        self.assertFalse(self.preview([p]))
+        self.settings.require_affiliate = False
+        offers = self.preview([p])
+        self.send(offers, ["PRIVADO 123456","ENVIAR 1"])[1].assert_not_called()
+        self.send(offers, ["PRIVADO 123456","SEM COMISSAO","ENVIAR 1"])[1].assert_called_once()
+
+    def test_ambiguous_response_stops_batch_and_blocks_repeat(self):
+        counts, send = self.send(self.preview([item(),item(2)]), ["PRIVADO 123456","ENVIAR 2"],
+                                 lab.SendResult(True))
+        self.assertEqual(counts["incertas"], 1)
+        send.assert_called_once()
+        self.assertFalse(self.preview([item()]))
+        self.assertEqual(self.store.conn.execute("SELECT state FROM delivery_queue").fetchone()[0],"UNKNOWN")
+
+    def test_private_destination_only(self):
+        self.settings.telegram_chat_id = "-123"
+        with patch.object(Settings,"from_env",return_value=self.settings), patch.object(lab,"collect") as collect:
+            self.assertEqual(main.main(["--telegram-test"]),2)
+            collect.assert_not_called()
+
+    def test_lab_database_conflict(self):
+        self.settings.db_path = str(lab.LAB / "shopee.db")
+        with self.assertRaises(ValueError):
+            lab.lab_path(self.settings)
+
+    def test_foreign_image_and_invalid_affiliate(self):
+        self.assertIsNone(lab.image_for(item(image_url="https://shopee.com.br.invalid/img")))
+        p = item()
+        p.affiliate_url = "https://shope.ee.invalid/x"
+        self.assertFalse(self.preview([p]))

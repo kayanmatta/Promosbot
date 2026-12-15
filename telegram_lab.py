@@ -3,7 +3,11 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
+from pathlib import Path
 import re
+import stat
+import time
+from urllib.parse import urlsplit
 
 import find_collections
 import selection
@@ -11,6 +15,8 @@ from affiliate import AffiliateLinkBuilder, Link
 from categories import LABELS
 from collectors import ShopeeFeedCollector
 from config import Settings
+from availability import expires_at
+from notifiers import TelegramChannel, SendResult
 from formatter import format_html, MessageTooLong
 from limits import limits
 from models import Product
@@ -36,8 +42,17 @@ def destination(settings):
     return "telegram:" + sha256(settings.telegram_chat_id.encode()).hexdigest()
 
 
-def collect(settings):
-    source = ShopeeFeedCollector(
+LAB = Path(__file__).resolve().parent / ".telegram-lab"
+
+
+class LabFeed(ShopeeFeedCollector):
+    def _read(self, raw, stats):
+        self.digest = sha256(raw).hexdigest()
+        return super()._read(raw, stats)
+
+
+def collect(settings, store):
+    source = LabFeed(
         settings.shopee_feed_url, settings.search_queries,
         min_rating=settings.shopee_min_rating, refresh_minutes=settings.shopee_refresh_minutes,
         categories=settings.shopee_categories, exclude=settings.shopee_exclude)
@@ -49,19 +64,35 @@ def collect(settings):
         print("Leitura parcial pelos limites de coleta.")
     print("Categorias:", dict(Counter(p.category_key for p in products)))
     print("Descartes no CSV:", dict(source.drops))
-    return products + list(source.rejections.values())
+    rows = products + list(source.rejections.values())
+    # Um novo download do mesmo arquivo não é uma nova observação.
+    stamp = store.get_kv("csv:" + source.digest)
+    if stamp:
+        print("CSV repetido. Primeira leitura:", stamp)
+        return [replace(p, fetched_at=datetime.fromisoformat(stamp), cached=True) for p in rows]
+    if rows:
+        store.set_kv("csv:" + source.digest, min(p.fetched_at for p in rows).isoformat())
+    return rows
 
 
 def prepare(core, store, products, settings, mode, categories):
     checked = now()
     latest = core.latest_observations(products, [], checked)
-    selected = {k: p for k, p in latest.items() if p.source == "shopee"
+    name = destination(settings)
+    store.recover_queue(checked, settings.delivery_max_attempts)
+    blocked = {key for key, in store.conn.execute("""
+        SELECT dedupe_key FROM delivery_queue WHERE channel=? AND
+        (state='UNKNOWN' OR (state IN ('FAILED','EXPIRED') AND expires_at>=?)
+        OR (state='RETRY' AND next_attempt>?))""", (name, checked.isoformat(), checked.isoformat()))}
+    selected = {k: p for k, p in latest.items() if p.source == "shopee" and k not in blocked
                 and (not categories or p.category_key in categories)}
     rule = find_collections.policy(settings.finds_collection) if mode != "promocoes" else None
     thematic = []
     extra = [] if settings.ranking_mode == "intelligent" else None
     candidates = core._eligible(selected, store, [destination(settings)], settings, checked,
                                 theme=rule.theme if rule else None, finds=thematic, opportunities=extra)
+    store.record_prices(p for p in latest.values() if p.source == "shopee" and core.valid_product(p)
+                        and not p.cached and core.publishable(core.availability(p, settings, checked)))
     if extra:
         candidates.extend(selection.historical_opportunities(store.conn, extra, settings, checked))
     builder = AffiliateLinkBuilder(settings.affiliate_templates)
@@ -118,6 +149,86 @@ def prepare(core, store, products, settings, mode, categories):
     return offers
 
 
+def authorized(offers, settings):
+    if not offers:
+        return False
+    suffix = settings.telegram_chat_id[-3:]
+    print(f"Telegram • destino ***{suffix}. Confira pessoalmente o ID da conversa privada.")
+    if input("Confirme digitando PRIVADO seguido de espaço e do ID completo: ") != (
+            "PRIVADO " + settings.telegram_chat_id):
+        return False
+    if any(not o.link.tracked for o in offers):
+        if settings.require_affiliate or input("Para incluir links sem rastreamento, digite SEM COMISSAO: ") != "SEM COMISSAO":
+            return False
+    return input(f"Para enviar esta prévia, digite ENVIAR {len(offers)}: ") == f"ENVIAR {len(offers)}"
+
+
+def image_for(product):
+    if product.image_url and product.image_url.startswith("https://"):
+        try:
+            host = urlsplit(product.image_url).hostname or ""
+        except ValueError:
+            return None
+        if any(host == d or host.endswith("." + d) for d in (
+                "shopee.com.br", "shopee.com", "shopeemobile.com", "susercontent.com")):
+            return product.image_url
+    return None
+
+
+def deliver(core, store, offers, settings):
+    if not authorized(offers, settings):
+        print("Nenhum envio autorizado.")
+        return Counter()
+    name = destination(settings)
+    channel = TelegramChannel(settings.telegram_bot_token, settings.telegram_chat_id, secrets=settings.secrets())
+    results = Counter()
+    for i, offer in enumerate(offers):
+        if i:
+            time.sleep(settings.send_interval_seconds)
+        p = offer.product
+        stamp = now()
+        if not review(p, settings, offer.link, stamp).allowed:
+            results["suspensas"] += 1
+            continue
+        store.stage([(p, [name], expires_at(p, settings))], stamp)
+        job = store.claim(p, name, now())
+        if job is None:
+            results["suspensas"] += 1
+            continue
+        try:
+            result = channel.send(offer.text, image_for(p))
+            if not isinstance(result, SendResult) or result.dry_run or (result.ok and not result.message_id):
+                result = SendResult(False, uncertain=True)
+        except Exception:
+            result = SendResult(False, uncertain=True)
+        finished = now()
+        core.finish_attempt(store, job, result, finished, settings.delivery_max_attempts)
+        status = "incertas" if result.uncertain else "confirmadas" if result.ok else "falhas"
+        results[status] += 1
+        print(f"Oferta {i+1} • {status} • entrega local {job}")
+        if result.retry_after > 0:
+            store.pause_destination(name, finished, result.retry_after)
+        if result.uncertain or result.retry_after or not result.ok:
+            break
+    return results
+
+
+def lab_path(settings):
+    database = LAB / "shopee.db"
+    if LAB.is_symlink() or LAB.resolve() != LAB or Path(settings.db_path).resolve().parent == LAB:
+        raise ValueError("Conflito de isolamento")
+    LAB.mkdir(mode=0o700, exist_ok=True)
+    for suffix in ("", "-wal", "-shm", "-journal", ".lock"):
+        path = Path(str(database) + suffix)
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or path.resolve() != path:
+            raise ValueError("Arquivo inseguro")
+    return database
+
+
 def run(core, args):
     settings = Settings.from_env(read_only=True)
     if not settings.shopee_feed_url or not settings.telegram_configured:
@@ -137,10 +248,18 @@ def run(core, args):
     if settings.validate(dry_run=True):
         print("Configuração inválida. Confira os filtros, limites e regras comerciais.")
         return 2
+    database = lab_path(settings)
+    lock = core.InstanceLock(str(database) + ".lock")
+    if not lock.acquire():
+        print("Outro laboratório em execução.")
+        return 1
     token = limits.set(settings.downloads)
     try:
-        with SeenStore(":memory:") as store:
-            prepare(core, store, collect(settings), settings, args.strategy or "promocoes", categories)
-        return 0
+        with SeenStore(str(database)) as store:
+            products = collect(settings, store)
+            offers = prepare(core, store, products, settings, args.strategy or "promocoes", categories)
+            results = deliver(core, store, offers, settings)
+            return int(bool(results["falhas"] or results["incertas"] or results["suspensas"]))
     finally:
         limits.reset(token)
+        lock.release()
