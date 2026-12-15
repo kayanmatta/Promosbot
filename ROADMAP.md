@@ -116,3 +116,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [ ] Criar Studio com filtros, templates, revisão de direitos das fotos e revalidação de preços.
 - [ ] Exportar slides, legendas e hashtags para publicação manual no TikTok e Instagram.
 - [ ] Comparar campanhas por criativo, entradas confirmadas, conversões, comissões e custos quando disponíveis.
+
+## Bloco I — Ranking de promoções
+
+- [x] I.1 Pontuação explicável em seis dimensões. Pesos experimentais.

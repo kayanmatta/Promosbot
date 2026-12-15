@@ -47,6 +47,9 @@ class Product:
     cached: bool = field(default=False, compare=False)
     refresh_failed: bool = field(default=False, compare=False)
 
+    rating_count: int | None = None
+    seller_reputation_pct: float | None = None
+
     def __post_init__(self):
         if not isinstance(self.category_key, str) or self.category_key not in LABELS:
             self.category_key = classify(self.title, self.category)

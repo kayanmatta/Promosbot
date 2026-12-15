@@ -9,6 +9,7 @@ from typing import Mapping
 from affiliate import validate_templates
 from limits import Limits
 from availability import freshness
+from ranking import weights
 from collection_budget import Policy
 from discovery import configured
 
@@ -160,6 +161,7 @@ class Settings:
     db_path: str = "promos.db"
     log_level: str = "INFO"
     log_file: str = ""
+    ranking_weights: str = '35,25,15,10,10,5'
     freshness_minutes: str = "{}"
     category_queries: str = "{}"
     watchlist: str = "[]"
@@ -247,6 +249,7 @@ class Settings:
             log_level=_str(env, "LOG_LEVEL", "INFO").upper(),
             log_file=_str(env, "LOG_FILE"),
             downloads=Limits.from_env(env),
+            ranking_weights=_str(env, 'RANKING_WEIGHTS', '35,25,15,10,10,5'),
             freshness_minutes=_str(env, "SOURCE_FRESHNESS_MINUTES", "{}"),
             category_queries=_str(env, "CATEGORY_QUERIES", "{}"),
             watchlist=_str(env, "WATCHLIST", "[]"),
@@ -304,6 +307,10 @@ class Settings:
 
     def validate(self, dry_run: bool = False) -> list[str]:
         errors = self.downloads.errors() + self.collection.errors()
+        try:
+            weights(self.ranking_weights)
+        except ValueError:
+            errors.append('RANKING_WEIGHTS inválido')
         try:
             freshness(self.freshness_minutes)
         except (ValueError, RecursionError):
