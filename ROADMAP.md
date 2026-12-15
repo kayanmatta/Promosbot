@@ -66,14 +66,14 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [ ] Confirmar correspondências oficiais dos IDs do Mercado Livre e medir cobertura por página.
 - [ ] Validar paginação adicional e leitura por ID com permissão de cada fonte.
 - [x] G.1 — Identidades locais e migração transacional.
-- [ ] **Bloco G** — medir SQLite com 1.000, 10.000 e 50.000 produtos fictícios. Registrar tempo, memória, consultas e gravações. Comparar operações em lote, índices e carregamento da fila. Só otimizar após medir, preservando a infraestrutura até haver evidência para alterá-la.
+- [x] G.5 — [Benchmarks SQLite](docs/BENCHMARKS.md) e gravação em lotes de 250.
 - [ ] Corrigir viés do ranking por volume de vendas e dados ausentes. Avaliar achadinhos em ranking separado.
-- [ ] Evoluir o histórico por anúncio, definir retenção histórica e distinguir observações de cache de novas medições.
 
 - [ ] Estender descoberta a canais autorizados com proveniência e revalidação.
 - [x] G.2 — Associar anúncios por evidências estruturadas compatíveis. Ampliar cobertura depende de dados das fontes.
 - [x] G.3 — Histórico analítico por anúncio e produto com retenção e controle de cache.
-- [ ] Calcular os menores preços históricos.
+- [x] Consultar extremos observados por janela.
+- [ ] Avaliar estoque e preço efetivo antes de comparar condições comerciais.
 - [x] G.4 — Sinais explicáveis de desconto para revisão. Calibração comercial pendente.
 - [ ] Avaliar ofertas sem preço original.
 - [ ] Equilibrar o ranking considerando a confiança nos dados.
@@ -98,9 +98,9 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 ## Fase 4 — Escalabilidade e administração avançada
 
 - [ ] Otimizar o SQLite a partir de medições.
-- [ ] Agrupar consultas e escritas em lote.
+- [ ] Avaliar consultas em lote para seleção e histórico em cargas maiores.
 - [ ] Atualizar a fila de forma incremental.
-- [ ] Tornar as migrações atômicas e revisar índices.
+- [ ] Reavaliar índices de retenção e fila com cargas de longa duração.
 - [ ] Introduzir concorrência controlada.
 - [ ] Ampliar histórico e análise das métricas além dos 96 ciclos locais.
 - [ ] Configurar healthcheck, Docker Compose e reinicialização automática.

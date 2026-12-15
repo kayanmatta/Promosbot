@@ -4,7 +4,7 @@
 
 **Da descoberta de ofertas à publicação no Telegram e no WhatsApp**
 
-`Python 3.10+` · `SQLite · esquema 8` · `Node.js para Baileys` · `265 testes locais aprovados`
+`Python 3.10+` · `SQLite · esquema 8` · `Node.js para Baileys` · `296 testes locais aprovados`
 
 [Início rápido](#início-rápido) · [Fontes](#fontes) · [Telegram](#telegram) · [WhatsApp](#whatsapp) · [Testes](#testes) · [Roadmap](ROADMAP.md)
 
@@ -67,6 +67,8 @@ As fases de preparação e confiabilidade estão tecnicamente concluídas. A Fas
 | As regras e limitações comerciais | [Afiliados](AFFILIATES.md) |
 
 ---
+
+Os [benchmarks SQLite](docs/BENCHMARKS.md) usam banco temporário e dados fictícios. Execute `python benchmark_sqlite.py 1000 batch` para reproduzir a menor carga.
 
 ## Identidade local
 

@@ -119,6 +119,10 @@ A janela móvel inclui o início e exclui o instante avaliado. Agrupa preços pe
 
 Passe `Thresholds` a `assess` para ajustar as hipóteses iniciais. São sinais de possível desconto artificial uma referência da loja 40% acima da mediana, anúncio de 30% ou mais com preço a até 5% da mediana, preço final acima da mediana mesmo com desconto anunciado ou alta de 25% na última leitura em três dias frente à mediana de dias anteriores seguida de redução. Dados inválidos e divergência mediana de pelo menos 35% entre extremos de fontes no mesmo dia pedem revisão. Sem amostra suficiente, a qualidade fica indeterminada. Na ausência de sinais, queda histórica de 10% é favorável e as demais são comuns. A confiança só chega a alta com sete dias e cobertura de 50%. Os limites não foram validados comercialmente.
 
+### Gravação em lote
+
+`record_prices` consome até 250 leituras por transação. Cada lote confirma identidade, associação e séries de preços juntos. Uma falha desfaz o lote em curso e preserva os anteriores. A chave temporal torna a repetição da mesma leitura idempotente. A reserva e a confirmação de entregas continuam independentes. Consulte as [medições](docs/BENCHMARKS.md).
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.

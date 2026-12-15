@@ -447,9 +447,7 @@ def run_cycle(
     candidates = _eligible(latest, store, list(by_name), settings, now)
     report.candidates = len(candidates)
 
-    for product in products:
-        if valid_product(product):
-            store.record_price(product)
+    store.record_prices(filter(valid_product, products))
 
     ready = []
     for product, needed in candidates:

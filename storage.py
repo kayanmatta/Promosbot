@@ -8,20 +8,18 @@ Linhas com channel='*' vêm do schema antigo (tabela 'posted') e valem para todo
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import statistics
-import math
 from datetime import datetime, timedelta, timezone
+from itertools import islice
 from pathlib import Path
 
+import identity
+import matching
+import price_analysis
 from config import _restrict_permissions
 from models import Product
-
-import identity
-
-import matching
-
-import price_analysis
 
 SCHEMA_VERSION = 8
 PRICE_HEARTBEAT_HOURS = 24
@@ -193,6 +191,20 @@ class SeenStore:
         identity.schema(self.conn)
         matching.schema(self.conn, version)
         price_analysis.schema(self.conn)
+
+    def _batches(self, products, operation):
+        """Confirma o lote antes de expor seus resultados. A fila usa transações separadas."""
+        iterator = iter(products)
+        while batch := list(islice(iterator, 250)):
+            with self.conn:
+                result = [operation(p) for p in batch]
+            yield from result
+
+    def resolve_listings(self, products):
+        return self._batches(products, lambda p: identity.resolve(self.conn, p))
+
+    def record_prices(self, products):
+        return sum(self._batches(products, lambda p: self._record(p, p.fetched_at)))
 
     def resolve_listing(self, product):
         with self.conn:
