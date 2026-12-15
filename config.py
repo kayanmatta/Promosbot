@@ -162,6 +162,9 @@ class Settings:
     db_path: str = "promos.db"
     log_level: str = "INFO"
     log_file: str = ""
+    admission_mode: str = "disabled"
+    promo_admission: str = "50,35,40,40"
+    find_admission: str = "45,45,30,40"
     quality_weights: str = "20,20,15,25,10,10"
     ranking_mode: str = 'legacy'
     confidence_levels: str = '45,75'
@@ -259,6 +262,9 @@ class Settings:
             log_level=_str(env, "LOG_LEVEL", "INFO").upper(),
             log_file=_str(env, "LOG_FILE"),
             downloads=Limits.from_env(env),
+            admission_mode=_str(env, "ADMISSION_MODE", "disabled").lower(),
+            promo_admission=_str(env, "PROMO_ADMISSION", "50,35,40,40"),
+            find_admission=_str(env, "FIND_ADMISSION", "45,45,30,40"),
             quality_weights=_str(env, "QUALITY_WEIGHTS", "20,20,15,25,10,10"),
             ranking_mode=_str(env, 'RANKING_MODE', 'legacy').lower(),
             confidence_levels=_str(env, 'CONFIDENCE_LEVELS', '45,75'),
@@ -323,7 +329,15 @@ class Settings:
         return notes
 
     def validate(self, dry_run: bool = False) -> list[str]:
+        from admission import thresholds as admission_thresholds
         errors = self.downloads.errors() + self.collection.errors()
+        if self.admission_mode not in ("disabled", "shadow", "active"):
+            errors.append("ADMISSION_MODE inválido")
+        for key in ("promo_admission", "find_admission"):
+            try:
+                admission_thresholds(getattr(self, key))
+            except ValueError:
+                errors.append(key.upper() + " inválido")
         try:
             thresholds(self.confidence_levels)
         except ValueError:

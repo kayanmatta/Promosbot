@@ -185,3 +185,5 @@ Na primeira amostra real de 500 linhas relatada pelo proprietário, 445 listas d
 Estimativa documental independente implementada. Calibrar utilidade por público e verificar o esquema interno do feed antes de usar novos atributos.
 ### K.10.5
 Confiança revisada para repetição válida e diagnósticos históricos na prévia. Confirmação independente atual continua pendente.
+### K.10.6
+Política de admissão experimental e comparação sem publicação implementadas. Calibração, validação humana e interpretação dos atributos opacos permanecem pendentes. Nenhuma ativação automática.

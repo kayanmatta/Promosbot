@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 
 import find_collections
 import selection
+import admission
+import product_quality
 from ranking import observation_kind
 from affiliate import AffiliateLinkBuilder, Link
 from categories import LABELS
@@ -146,6 +148,11 @@ def explain(store, offers, settings, checked, find_scores):
         status = "link de afiliado reconhecido, comissão não comprovada" if offer.link.tracked else "sem rastreamento"
         print(f"\n{i}. {offer.strategy} • {p.category_key} • {status}")
         print(f"Score comercial {score:.1f}/100 • confiança heurística {trust:.1f}/100")
+        quality = product_quality.evaluate(p, settings)
+        print(f"Qualidade documental {quality.score:.1f} • cobertura {quality.coverage:.1f}% "
+              f"• relevância {quality.relevance} • família {quality.context[-2]}")
+        print("Sinais do anúncio", quality.positive, "• ausentes", quality.unknown,
+              "• negativos", quality.negative, "• conflitos", quality.conflicts)
         print("Observação", observation_kind(p, settings, checked), "• fontes históricas", history.sources,
               "• confirmação independente atual não verificada")
         print("Evidências", confidence.used, "• desconhecidas", confidence.unknown,
@@ -166,7 +173,7 @@ def explain(store, offers, settings, checked, find_scores):
         print("".join(c for c in safe if c.isprintable() or c == "\n"))
 
 
-def prepare(core, store, products, settings, mode, categories):
+def prepare(core, store, products, settings, mode, categories, *, compare=False):
     checked = now()
     latest = core.latest_observations(products, [], checked)
     name = destination(settings)
@@ -206,6 +213,22 @@ def prepare(core, store, products, settings, mode, categories):
         except ValueError:
             rejected[product.dedupe_key] = "link inválido"
 
+    def choose(cfg):
+        return select_batch(store, cfg, checked, mode, rule, thematic, candidates, ready,
+                            builder, latest, rejected.copy())
+
+    if not compare:
+        return choose(settings)
+    print("Seleção atual sem admissão")
+    baseline = choose(replace(settings, admission_mode="disabled"))
+    print("Seleção proposta com admissão")
+    proposed = choose(replace(settings, admission_mode="active"))
+    overlap = {o.product.dedupe_key for o in baseline} & {o.product.dedupe_key for o in proposed}
+    print(f"Comparação • atual {len(baseline)} • proposta {len(proposed)} • comuns {len(overlap)}")
+    return []
+
+
+def select_batch(store, settings, checked, mode, rule, thematic, candidates, ready, builder, latest, rejected):
     find_scores = {}
     featured = []
     consumed = set()
@@ -214,6 +237,8 @@ def prepare(core, store, products, settings, mode, categories):
             store.conn, thematic, candidates, ready, builder, rule, settings, checked, set())
         featured = [entries[item.product.dedupe_key] for item in collection.items]
         find_scores = {item.product.dedupe_key: item.score.total for item in collection.items}
+        if "admission" in collection.metrics:
+            print("Admissão temática", dict(collection.metrics["admission"]))
         print("Avaliação temática:", dict(collection.metrics["rejected"]))
         promotion_keys = {p.dedupe_key for p, _, _ in ready}
         for product, _, _ in thematic:
@@ -230,6 +255,14 @@ def prepare(core, store, products, settings, mode, categories):
     keys = {p.dedupe_key for p, _, _ in featured}
     promotions = [] if mode == "achadinhos" else [
         entry for entry in ready if entry[0].dedupe_key not in keys]
+    if settings.admission_mode != "disabled":
+        metrics = Counter()
+        promotions = admission.promotions(store.conn, promotions, settings, checked, set(), metrics)
+        print("Admissão de promoções", dict(metrics))
+        retained = {p.dedupe_key for p, _, _ in promotions}
+        for p, _, _ in ready:
+            if p.dedupe_key not in retained and p.dedupe_key not in keys:
+                rejected[p.dedupe_key] = "fora da admissão"
     eligible = keys.union(p.dedupe_key for p, _, _ in promotions)
     excluded = Counter(rejected.get(k, "cooldown ou destino") for k in latest if k not in eligible)
     print(f"Produtos únicos {len(latest)} • elegíveis {len(eligible)} • rejeitados {sum(excluded.values())}")
@@ -529,7 +562,12 @@ def run(core, args):
             except CollectorError as exc:
                 print("Falha na coleta Shopee •", feed_diagnostic(exc))
                 return 1
-            offers = prepare(core, store, products, settings, args.strategy or "promocoes", categories)
+            preview = getattr(args, "admission_preview", False)
+            offers = prepare(core, store, products, settings, args.strategy or "promocoes", categories,
+                             compare=preview)
+            if preview:
+                print("Simulação encerrada sem contato com o Telegram.")
+                return 0
             print(f"Processamento até a prévia: {time.monotonic()-started:.2f} s")
             results = deliver(core, store, offers, settings)
             print(f"Entregas confirmadas {results['confirmadas']} • falhas {results['falhas']} • "

@@ -420,7 +420,7 @@ Para comparar as primeiras linhas com o relatório anterior, execute `python mai
 python main.py --shopee-diagnose --sample-size 10000 --examples 3
 ```
 
-Escolha de 1 a 10.000 registros com --sample-size. O teto vale para linhas analisadas, incluindo duplicatas, sujeito ao prazo e aos limites de download e expansão. --examples aceita de 0 (padrão) a 5 exemplos por tipo. Estruturas mostram caminhos e tipos sem valores. Títulos desconhecidos são abreviados e filtrados. Revise os exemplos e nomes de categorias antes de compartilhar. Nunca envie o CSV, URLs privadas ou segredos.
+Escolha de 1 a 10.000 registros com --sample-size. O teto vale para linhas analisadas, incluindo duplicatas, sujeito ao prazo e aos limites de download e expansão. --examples aceita de 0 (padrão) a 5 exemplos por tipo. Estruturas mostram caminhos e tipos. Com exemplos habilitados, apenas termos de um vocabulário fechado podem aparecer como valores, sem interpretar IDs ou status. Títulos desconhecidos são abreviados e filtrados. Revise os exemplos e nomes de categorias antes de compartilhar. Nunca envie o CSV, URLs privadas ou segredos.
 
 Compare preenchimento com validade sintática. Uma lista JSON válida pode também constar como sem interpretação. Sem coluna direta significa apenas ausência daquele cabeçalho. A descrição truncada aproveitável conta como válida. O relatório separa rejeições atuais dos motivos do antigo isprintable. A distribuição das categorias dos desconhecidos ajuda a localizar lacunas de vocabulário. Sugestões não atestam qualidade ou autenticidade. Descontos do feed são anunciados, sem verificação histórica neste comando.
 
@@ -430,3 +430,16 @@ O diagnóstico também conta famílias por linha alinhada, antes de qualquer sel
 QUALITY_WEIGHTS aceita seis pesos não negativos somando 100. Padrão experimental 20,20,15,25,10,10 para identificação, especificações, variante, conteúdo, avaliações e classificação. Nenhuma marca garante autenticidade. Nota sem volume não pontua. O diagnóstico dos 10.000 registros relatados revelou 9.023 listas opacas. attr_id, status e campos mascarados continuam sem uso comercial.
 ### Confiança no feed
 A prévia distingue leitura direta, arquivo novo localmente, repetição válida, expiração e falha. Mostra evidências, observações, dias e fontes históricas. Uma repetição não renova a validade nem cria histórico. Cinco dias distintos são necessários para a referência de 30 dias. A economia anunciada pode continuar sem sustentação histórica.
+## Admissão comercial experimental (K.10.6)
+
+Para comparar as duas seleções no laboratório configurado, sem envio, use
+
+```powershell
+python main.py --telegram-test --admission-preview --strategy hibrido --limit 5
+```
+
+O comando consulta a Shopee e utiliza o histórico e os controles de fila do laboratório. Requer a configuração habitual do laboratório. A opção --admission-preview compara a mesma coleta com a política desligada e ativa, sem chamar o Telegram. Sem essa opção, --telegram-test mantém o fluxo com confirmação de envio.
+
+ADMISSION_MODE aceita disabled (padrão), shadow (mede sem mudar a seleção) e active (apenas APPROVED segue para seleção). Shadow na operação normal permite os envios habituais. PROMO_ADMISSION=50,35,40,40 e FIND_ADMISSION=45,45,30,40 são hipóteses configuráveis de mínimos para qualidade documental, oportunidade na estratégia, confiança e relevância, nessa ordem, de 0 a 100. O limite de vagas é um teto. REVIEW não cria uma fila de aprovação humana.
+
+Avalie em lotes de diferentes nichos e dias. Revise manualmente a correspondência entre preço e variante, conteúdo, necessidade do público e motivo da decisão. Meça aprovações indevidas e oportunidades perdidas antes de ativar. As 10.000 linhas relatadas concentram-se fora de tecnologia e não calibram os limiares.

@@ -150,6 +150,17 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIn("inválidos 1 • sem interpretação 1", report)
         self.assertIn("sold_count", report)
 
+    def test_limited_vocabulary(self):
+        obj = [{"attr_id": 999888, "attr_val_id": 123456, "attr_val": "Preto", "status": 2},
+               {"attr_val": "SECRET"}]
+        raw = self.csv([[json.dumps(obj)]], ["global_item_attributes"])
+        _, report = self.execute(raw, "--examples", "1")
+        self.assertIn("$[].attr_val preto", report)
+        self.assertNotIn("999888", report)
+        self.assertNotIn("123456", report)
+        self.assertNotIn("preto", self.execute(raw)[1])
+        self.assertFalse(enrich({"global_item_attributes": json.dumps(obj)})["explicit"])
+
     def test_sample_ceiling(self):
         _, report = self.execute(b"title\n" + b"Fone\n"*10001, "--sample-size", "10000")
         self.assertIn("'earphones': 10000", report)

@@ -1,4 +1,4 @@
-"""Agregados limitados. Os valores dos atributos nunca entram no relatório."""
+"""Agregados limitados. Somente exemplos de vocabulário público com opção explícita."""
 import re
 from collections import Counter
 
@@ -8,12 +8,17 @@ from shopee_evidence import field_name
 
 KEY_WORDS = set("""
 attribute attributes attr attrs item product global display original localized translation translated
+val vals enum option optionid optionname valueid valuename attrid attrname attrvalue
+normalized normal raw local en pt br lang language free custom typed text input selected
 name names label key id ids value values list unit units type data info options option input
 brand model specification specifications spec specs variation variations variant variants category
 is mandatory required custom multi select text string index order status group parent child children
 size color colour capacity voltage material dimension weight length width height sku description
 marca modelo tamanho cor capacidade voltagem nome valor atributo atributos lista unidade
 """.split())
+SAFE_VALUES = {"marca", "modelo", "brand", "model", "tamanho", "cor", "color", "size",
+               "material", "preto", "branco", "azul", "black", "white", "sim", "não",
+               "metal", "plástico", "algodão", "bivolt", "127v", "220v"}
 PRIVATE = re.compile(r"secret|token|password|senha|private|api.?key|whatsapp|https?|www|@|[=:?\\]|"
                      r"\w\.\w|\d(?:[\s().+-]*\d){6}|[a-z0-9]{24}", re.I)
 TYPES = {dict: "objeto", list: "lista", str: "texto", int: "inteiro", float: "decimal",
@@ -43,6 +48,7 @@ class Profile:
         self.paths = Counter()
         self.hints = Counter()
         self.structures = []
+        self.examples = []
         self.titles = []
         self.categories = [Counter(), Counter()]
         self.unknown = Counter()
@@ -80,6 +86,11 @@ class Profile:
                     if name == "?" and len(key) <= 80 and (key in self.masked or len(self.masked) < 64):
                         name = self.masked.setdefault(key, f"campo_{len(self.masked)+1}")
                     suffix = "." + name
+                    if (len(self.examples) < self.limit and isinstance(child, str)
+                            and child.lower() in SAFE_VALUES and name not in ("attr_id", "status")):
+                        pair = (path + suffix, child.lower())
+                        if pair not in self.examples:
+                            self.examples.append(pair)
                     if field_name(key):
                         hints.add(field_name(key))
                     if key.lower().endswith(("name", "label", "key")) and isinstance(child, str):
@@ -145,6 +156,8 @@ class Profile:
         print("Categorias entre desconhecidos (até 20)", dict(self.unknown_categories.most_common(20)))
         print("Motivos de família desconhecida", dict(self.unknown))
         print("Sugestões pela subcategoria entre desconhecidos", dict(self.suggestions))
+        for path, value in self.examples:
+            print("Exemplo de vocabulário sem mapeamento", path, value)
         for example in self.structures:
             print("Exemplo estrutural", example)
         for example in self.titles:

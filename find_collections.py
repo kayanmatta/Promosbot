@@ -3,6 +3,7 @@ import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
+import admission
 from availability import availability
 from content_readiness import Readiness, assess_content
 from finds import DEFAULT, Theme, identify, score_find, words
@@ -90,12 +91,16 @@ def compose(conn, ready, rule, settings, now, *, metadata=None, failed=(), _matc
     products = [item[0] for item in candidates.values()]
     for p, canonical, level, _ in associations(conn, products, now):
         groups[canonical or "missing:" + p.dedupe_key].append((p, canonical, level))
+    decisions = Counter()
     pool = []
     for group, hist in histories(conn, groups):
         for p, canonical, level in group:
             _, match, cost, content = candidates[p.dedupe_key]
             trust = confidence(p, hist, cost, availability(p, settings, now), level, settings, now)
             grade = score_find(p, match, settings, now, content=content.score)
+            if not admission.accept(p, grade, trust, hist, settings, decisions, match=match):
+                rejected["admissão"] += 1
+                continue
             if (grade.total < rule.min_score or trust.total < rule.min_confidence
                     or content.score < rule.min_content):
                 rejected["minimos"] += 1
@@ -124,6 +129,8 @@ def compose(conn, ready, rule, settings, now, *, metadata=None, failed=(), _matc
                    confidence=round(sum(x.trust.total for x in chosen)/n, 2) if n else None,
                    coverage=round(sum(x.trust.coverage for x in chosen)/n, 4) if n else None,
                    score=round(sum(x.score.total for x in chosen)/n, 2) if n else None)
+    if settings.admission_mode != "disabled":
+        metrics["admission"] = decisions
     return Collection(rule.theme.name, tuple(chosen), metrics)
 
 

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 import selection
+import admission
 import find_collections
 from finds import identify
 from destinations import allowed_url
@@ -64,6 +65,7 @@ class CycleReport:
     destinations: dict = field(default_factory=dict)
     finds: dict = field(default_factory=dict)
     ranking: dict = field(default_factory=dict)
+    admission: Counter = field(default_factory=Counter)
     reviews: Counter = field(default_factory=Counter)
     processing_errors: int = 0
     selected: int = 0
@@ -549,6 +551,13 @@ def run_cycle(
             report.finds = dict(mode=settings.finds_mode, error=True)
             logger.warning("Achadinhos indisponíveis erro=%s", type(exc).__name__)
 
+    if settings.admission_mode != "disabled":
+        failures = {p.dedupe_key for p, _, _ in promotions
+                    if p.source in failed_sources and p.dedupe_key not in fresh}
+        promotions = admission.promotions(store.conn, promotions, settings, now, failures, report.admission)
+        ready = featured + promotions
+        logger.info("Admissão %s promoções=%s achadinhos=%s", settings.admission_mode,
+                    dict(report.admission), report.finds.get("admission", {}))
     report.selected = len(ready)
     selected_keys = {item.dedupe_key for item, _, _ in ready}
     report.discarded = len(products) - len({p.dedupe_key for p in products
@@ -768,6 +777,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--collect-only", action="store_true", help="só coleta e lista os produtos")
     parser.add_argument("--limit", type=int, help="sobrescreve MAX_POSTS_PER_CYCLE")
     parser.add_argument("--verbose", action="store_true", help="log em DEBUG")
+    parser.add_argument("--admission-preview", action="store_true", help="compara admissões sem enviar")
     parser.add_argument("--telegram-test", action="store_true", help="laboratório Shopee e Telegram com destino confirmado")
     parser.add_argument("--strategy", choices=("promocoes", "achadinhos", "hibrido"))
     parser.add_argument("--categories", help="IDs de categorias separados por vírgula")
@@ -775,6 +785,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sample-size", type=int, help="amostra distribuída do diagnóstico Shopee (1 a 10000)")
     parser.add_argument("--examples", type=int, help="exemplos sanitizados por tipo no diagnóstico (0 a 5)")
     args = parser.parse_args(argv)
+    if args.admission_preview and not args.telegram_test:
+        parser.error("--admission-preview exige --telegram-test")
     if not args.shopee_diagnose and (args.sample_size is not None or args.examples is not None):
         parser.error("--sample-size e --examples exigem --shopee-diagnose")
     if args.shopee_diagnose:

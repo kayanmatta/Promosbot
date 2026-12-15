@@ -37,6 +37,8 @@ def evaluate(p, settings):
     facts = data.get("explicit", {})
     inferred = data.get("inferred", {})
     conflicts = set(data.get("ambiguous", ()))
+    if p.enrichment:
+        conflicts.update(enrich({"title": p.title})["ambiguous"])
     profile = identity.normalized(p)
     for key, value in data.get("normalized", {}).items():
         if key in profile and profile[key] != value:

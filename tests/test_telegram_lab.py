@@ -394,6 +394,15 @@ class LabCommand(TelegramMocks):
         self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1"), (0,2))
         self.send.assert_called_once()
 
+    def test_admission_preview_never_contacts_telegram(self):
+        with patch.object(lab, "deliver") as deliver:
+            self.assertEqual(self.execute(args=("--admission-preview", "--strategy", "hibrido")), (0, 0))
+            deliver.assert_not_called()
+        self.send.assert_not_called()
+        self.lookup.assert_not_called()
+        self.fetch.assert_called_once()
+        self.assertIn("atual 1 • proposta 0", self.output.getvalue())
+
     def test_unknown_is_persistent(self):
         self.send.side_effect = TimeoutError("test-secret")
         self.assertEqual(self.execute("PRIVADO 123456","ENVIAR 1"), (1,2))
