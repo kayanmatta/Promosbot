@@ -12,6 +12,7 @@ from models import Product
 from product_quality import evaluate
 from shopee_cache import Cache, identity, rows
 from shopee_discovery import Routes
+from shopee_merge import Comparison
 
 
 def consolidate(files, budget):
@@ -51,13 +52,11 @@ class MultiFeed(ShopeeFeedCollector):
             return
         if len(self.rejections) >= 10000 or len(key) > 8192:
             self.partial = True
+            self.veto_limited = True
             return
         self.rejections[key] = Product(self.source, key, "", "", 0)
 
-    def candidates(self, files, owners, shared, conflicts):
-        from shopee_diagnostic import header
-
-        compared = {}
+    def resolved(self, files, owners, differences):
         seen = set()
         for name, snap in sorted(files.items()):
             start = self.budget.clock()
@@ -65,50 +64,60 @@ class MultiFeed(ShopeeFeedCollector):
                 raw, key = identity(data)
                 if not raw:
                     continue
-                if key in conflicts:
-                    self.veto(raw)
-                    values = {k: sha256(v.strip().encode()).digest()[:16] for k, v in data.items() if v.strip()}
-                    if key not in compared:
-                        if len(compared) < 4096 and len(values) <= 64:
-                            compared[key] = (values, set())
-                        else:
-                            self.fields_limited = True
-                        continue
-                    original, counted = compared[key]
-                    for k in original.keys() | values.keys():
-                        if original.get(k) != values.get(k) and k not in counted:
-                            label = header(k, 0)
-                            self.fields[label if label == k else "outros"] += 1
-                            counted.add(k)
+                if key in differences:
+                    self.comparison.add(key, data)
+                    if key in self.comparison.blocked:
+                        self.veto(raw)
                     continue
                 if name != owners[key] or key in seen:
                     continue
                 seen.add(key)
-                origins = shared.get(key, [name])
-                with _normalize_item(self.source, n):
-                    common = _shopee_rejection(data, [], self.min_rating)
-                    if not _brl(data):
-                        common = "moeda diferente de BRL"
-                    routes, reason = self.routes.classify(data, common, self.queries)
-                    if reason:
-                        if common or reason == "exclusão global":
-                            self.veto(raw)
-                        self.drops[reason] += 1
-                        continue
-                    p = _shopee_product(data, [], self.min_rating)
-                    if not p:
-                        continue
-                    p.enrichment.update(routes=routes, catalogs=[
-                        {"part": src, "observed": files[src].stamp.isoformat()} for src in origins])
-                    quality = evaluate(p, self.routes.settings)
-                    rank = (self.routes.shadow and routes == ["achadinhos"],
-                            not p.is_valid() or bool(quality.conflicts),
-                            -quality.score, -quality.relevance, p.dedupe_key)
-                    for src in origins:
-                        self.cache.report[src]["candidates"] += 1
-                    self.last_stats["candidatos"] += 1
-                    yield rank, key, p
+                yield key, n, data
             self.cache.report[name]["seconds"] += round(self.budget.clock() - start, 4)
+
+        self.comparison.finish(self.budget.check)
+        self.fields_limited = self.comparison.limited
+        self.partial |= self.fields_limited
+        self.last_stats["conflitos"] = len(self.comparison.blocked)
+        self.last_stats["divergencias_informativas"] = len(differences - self.comparison.blocked)
+        for key, data in self.comparison.pending.items():
+            self.budget.check()
+            raw, _ = identity(data)
+            if key in self.comparison.blocked:
+                self.veto(raw)
+                continue
+            if files[owners[key]].index[key] is None:
+                # Duas representações compatíveis na mesma parte.
+                self.signatures[key] = sha256(repr(sorted(data.items())).encode()).digest()
+            yield key, 0, data
+
+    def candidates(self, files, owners, shared, differences):
+        for key, n, data in self.resolved(files, owners, differences):
+            raw, _ = identity(data)
+            origins = shared.get(key, [owners[key]])
+            with _normalize_item(self.source, n):
+                common = _shopee_rejection(data, [], self.min_rating)
+                if not _brl(data):
+                    common = "moeda diferente de BRL"
+                routes, reason = self.routes.classify(data, common, self.queries)
+                if reason:
+                    if common or reason == "exclusão global":
+                        self.veto(raw)
+                    self.drops[reason] += 1
+                    continue
+                p = _shopee_product(data, [], self.min_rating)
+                if not p:
+                    continue
+                p.enrichment.update(routes=routes, catalogs=[
+                    {"part": src, "observed": files[src].stamp.isoformat()} for src in origins])
+                quality = evaluate(p, self.routes.settings)
+                rank = (self.routes.shadow and routes == ["achadinhos"],
+                        not p.is_valid() or bool(quality.conflicts),
+                        -quality.score, -quality.relevance, p.dedupe_key)
+                for src in origins:
+                    self.cache.report[src]["candidates"] += 1
+                self.last_stats["candidatos"] += 1
+                yield rank, key, p
 
     @bounded
     def collect(self):
@@ -124,8 +133,11 @@ class MultiFeed(ShopeeFeedCollector):
             return [replace(p, cached=True) for p in self.memo[1] if self.current(p.fetched_at)
                     and self.budget.accept(p.external_id)]
         self.memo = None
-        self.fields = Counter()
+        self.signatures = {}
+        self.comparison = Comparison()
+        self.fields = self.comparison.conflicts
         self.fields_limited = False
+        self.veto_limited = False
         self.rejections = {}
         self.last_stats = Counter()
         self.drops.clear()
@@ -134,10 +146,14 @@ class MultiFeed(ShopeeFeedCollector):
         self.partial = any(i["state"] not in ("unchanged", "updated") for i in report.values())
         owners, shared, conflicts = consolidate(files, self.budget)
         self.rows_read = sum(s.count for s in files.values())
-        self.last_stats.update(lidas=self.rows_read, unicos=len(owners), conflitos=len(conflicts),
+        self.last_stats.update(lidas=self.rows_read, unicos=len(owners),
                                duplicados=sum(s.identified for s in files.values()) - len(owners))
-        selected = nsmallest(max(1, capacity), self.candidates(files, owners, shared, conflicts),
-                             key=lambda entry: entry[0])[:capacity]
+        try:
+            selected = nsmallest(max(1, capacity), self.candidates(files, owners, shared, conflicts),
+                                 key=lambda entry: entry[0])[:capacity]
+        finally:
+            self.comparison.pending.clear()
+            self.comparison.counted.clear()
         self.budget.check()
         if self.checkpoint:
             self.previous = json.loads(self.checkpoint.get_kv("shopee:selection") or "{}")
@@ -147,7 +163,7 @@ class MultiFeed(ShopeeFeedCollector):
             stamp = min(files[s].stamp for s in sources)
             failed = all("reason" in report[s] for s in sources)
             cached = any(report[s]["cache"] for s in sources)
-            signature = files[owners[key]].index[key].hex()
+            signature = (files[owners[key]].index[key] or self.signatures[key]).hex()
             prior = self.previous.get(key.hex())
             if prior and prior[0] == signature:
                 stamp = min(stamp, datetime.fromisoformat(prior[1]))
@@ -164,6 +180,8 @@ class MultiFeed(ShopeeFeedCollector):
         self.last_stats["vencidos"] = len(selected) - len(products)
         self.last_stats["fora_do_corte"] = self.last_stats["candidatos"] - len(selected)
         self.budget.truncated |= bool(self.last_stats["fora_do_corte"])
+        # O wrapper bounded ainda sinaliza corte ao fluxo de proteção do backlog.
+        self.operational_partial = self.partial
         if not self.partial:
             self.memo = versions, products, {k: v["candidates"] for k, v in report.items()}
         return products

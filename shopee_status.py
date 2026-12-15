@@ -23,8 +23,18 @@ def inspect_sources(source):
     for name, report in reports.items():
         report["selected"] = sum(any(x["part"] == name for x in p.enrichment["catalogs"]) for p in products)
         report["seconds"] = round(report["seconds"], 4)
-    status = "failed" if error or not healthy else "partial" if source.partial else "complete"
+    status = "failed" if error or not healthy else "partial" if source.operational_partial else "complete"
+    reasons = []
+    if healthy < len(reports):
+        reasons.append("source")
+    if source.fields_limited:
+        reasons.append("comparison_limit")
+    if source.veto_limited:
+        reasons.append("veto_limit")
     return dict(status=status, error=error, sources=reports, stats=source.last_stats,
+                operational_issues=reasons,
+                candidate_limit_reached=bool(source.last_stats["fora_do_corte"]), admission_evaluated=False,
+                differences_by_reason=source.comparison.info,
                 conflicts_by_field=source.fields, field_sample_limited=source.fields_limited,
                 seconds=round(time.monotonic() - start, 4), selection="candidatos antes da admissão")
 

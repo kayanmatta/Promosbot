@@ -218,4 +218,11 @@ Operação e laboratório compartilham a seleção multifeed. Divergências susp
 ### K.10.11.2.4 — Diagnóstico
 `--shopee-sources` gera JSON UTF-8 sem persistência nem envio. A cobertura local já escrevia bytes UTF-8. Conversão pelo shell ou leitor do relatório anterior permanece hipótese.
 ### K.10.11.2.5 — Validação simulada
-Benchmark de 110.000 linhas e testes de compatibilidade, cache, limites, sigilo e conflitos. Pendente validar as duas URLs autorizadas, renovação, metadados HTTP, divergências reais e orçamento em operação. Sem aprovação automática adicional.
+Benchmark de 110.000 linhas e testes de compatibilidade, cache, limites, sigilo e conflitos. Primeira coleta das duas URLs realizada pelo proprietário. Renovação, metadados HTTP e orçamento em operação contínua permanecem pendentes. Sem aprovação automática adicional.
+### K.10.11.3 — Validação local da consolidação
+
+Os dois CSVs autorizados apresentaram 476 IDs compartilhados e nenhuma divergência nos campos comuns. A comparação passou a distinguir cobertura, representação e conflito. O diagnóstico separa o corte pré-admissão da integridade operacional.
+
+**Obrigatório antes da hospedagem definitiva** — persistir por parte o último arquivo válido e os validadores HTTP entre reinicializações. Prever permissões privadas, troca atômica, verificação de integridade, vínculo com a fonte, limites de disco, expiração, recuperação e testes de reinício. Hoje o KV guarda marcadores e o processo perde os arquivos e validadores ao encerrar.
+
+Avaliar a perda de diversidade do corte em 500 com amostras estratificadas dentro e fora do corte por tema, família e fonte. A avaliação humana deve medir oportunidades úteis excluídas antes de decidir sobre uma etapa semântica. Sem alteração de limite, admissão ou integração externa.

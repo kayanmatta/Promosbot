@@ -60,7 +60,10 @@ def rows(file, budget):
 
 def modified(header, now):
     try:
-        stamp = parsedate_to_datetime(header).astimezone(timezone.utc)
+        parsed = parsedate_to_datetime(header)
+        if parsed.tzinfo is None:
+            return None
+        stamp = parsed.astimezone(timezone.utc)
         return stamp if stamp <= now else None
     except (ValueError, TypeError, OverflowError, IndexError, OSError):
         return None
@@ -152,10 +155,16 @@ class Cache:
                 file = TemporaryFile()
                 try:
                     digest = expand(raw, file, caps[1], budget, info)
+                    origin = modified(validators.get("If-Modified-Since", ""), now)
                     if old and old.digest == digest:
+                        if origin and origin < old.stamp:
+                            old.stamp = origin
+                            if checkpoint is not None:
+                                checkpoint.set_kv("shopee:version:" + digest, origin.isoformat())
+                        if origin and (not old.origin or origin > old.origin):
+                            old.origin = origin
                         old.validators = validators
                         return old, True
-                    origin = modified(validators.get("If-Modified-Since", ""), now)
                     if old and old.origin and origin and origin < old.origin:
                         raise _ShopeeFormat("older_version")
                     valid = False
