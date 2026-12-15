@@ -2,19 +2,16 @@
 import csv
 import gzip
 import hashlib
-import io
 import json
 import math
-import os
-import stat
+import sys
 import time
 import zlib
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 from itertools import combinations
-from pathlib import Path
 
 import admission
 import finds
@@ -25,6 +22,7 @@ import ranking
 from affiliate import AffiliateLinkBuilder
 from collectors import _norm_key, _shopee_product, excluded_word
 from config import Settings
+from coverage_stream import Budget, Limit, LocalLimits, Scan, safe_name
 from content_readiness import assess_content, image_reference
 from price_analysis import summarize
 from pricing import calculate
@@ -32,7 +30,6 @@ from revalidation import review
 from shopee_profile import count, label, preview_title
 from utils import redact
 
-MB = 1 << 20
 BANDS = ("até 50", "50 a 200", "200 a 1000", "1000 ou mais")
 THEMES = (
     finds.Theme("Organização", ("organizador", "caixa organizadora", "porta temperos")),
@@ -42,57 +39,6 @@ THEMES = (
     finds.Theme("Pets", ("comedouro", "arranhador", "cama pet")),
     finds.Theme("Ferramentas", ("furadeira", "parafusadeira")),
 )
-
-
-class Limit(ValueError):
-    pass
-
-
-@dataclass
-class Budget:
-    raw: int = 128 * MB
-    expanded: int = 192 * MB
-    rows: int = 100000
-    deadline: float = field(default_factory=lambda: time.monotonic() + 300)
-
-    def check(self, end):
-        if time.monotonic() >= min(end, self.deadline):
-            raise Limit
-
-
-def local_data(name, budget, end):
-    name = os.fspath(name)
-    if (name.startswith(("//", "\\\\")) or ":" in os.path.splitdrive(name)[1]
-            or not name.lower().endswith((".csv", ".csv.gz"))):
-        raise ValueError
-    path = Path(name).absolute()
-    for component in (*reversed(path.parents), path):
-        info = component.lstat()
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-            raise ValueError
-    if not stat.S_ISREG(info.st_mode) or info.st_size > min(64 * MB, budget.raw):
-        raise Limit
-    with path.open("rb") as stream:
-        raw = stream.read(info.st_size + 1)
-    budget.raw -= len(raw)
-    if len(raw) != info.st_size:
-        raise ValueError
-    data = io.BytesIO()
-    source = io.BytesIO(raw)
-    if raw.startswith(b"\x1f\x8b"):
-        source = gzip.GzipFile(fileobj=source)
-    with source:
-        while True:
-            budget.check(end)
-            part = source.read(min(65536, max(0, budget.expanded) + 1))
-            if not part:
-                break
-            budget.expanded -= len(part)
-            if budget.expanded < 0 or data.tell() + len(part) > 96 * MB:
-                raise Limit
-            data.write(part)
-    data.seek(0)
-    return data
 
 
 def fingerprint(text):
@@ -186,64 +132,61 @@ def measure(row, cfg, themes, now, history, stats):
     return status, sample
 
 
-def bounded_lines(stream, budget, end):
-    while True:
-        budget.check(end)
-        line = stream.readline(262145)
-        if not line:
-            break
-        if len(line) > 262144 or line.count(",") > 4096:
-            raise Limit
-        yield line
-
-
-def inspect_file(path, budget, cfg, themes, now, history):
-    end = time.monotonic() + 90
-    data = local_data(path, budget, end)
+def inspect_file(path, scan, cfg, themes, now, history, progress):
     stats = defaultdict(Counter)
     ids = {}
     samples = {}
-    total = missing = 0
-    with io.TextIOWrapper(data, encoding="utf-8-sig", newline="") as stream:
-        reader = csv.reader(bounded_lines(stream, budget, end), strict=True)
-        fields = [_norm_key(k) for k in next(reader, [])]
-        if (len(fields) > 128 or len(set(fields)) != len(fields)
-                or not {"title", "price", "product_link"} <= set(fields)):
-            raise ValueError
-        for values in reader:
-            budget.check(end)
-            if not values:
-                continue
-            total += 1
-            budget.rows -= 1
-            if total > 50000 or budget.rows < 0:
-                raise Limit
-            row = dict(zip(fields, (v.strip() for v in values)))
-            external = row.get("itemid") or row.get("product_link")
-            if not external:
-                missing += 1
-                continue
-            key = fingerprint(external)
-            signature = fingerprint(json.dumps(row, sort_keys=True))
-            if key in ids:
-                if ids[key][0] != signature:
-                    ids[key] = (None, "REJECTED")
-                continue
-            try:
-                if len(values) != len(fields):
-                    raise ValueError
-                status, sample = measure(row, cfg, themes, now, history, stats)
-            except (ValueError, TypeError, ArithmeticError, LookupError):
-                stats["motivos"]["dados_inválidos"] += 1
-                status = "REJECTED"
-            else:
-                group = sample["família"], sample["tema"], sample["faixa"]
-                if group not in samples or key < samples[group][0]:
-                    samples[group] = key, sample
-            ids[key] = (signature, status)
-    budget.check(end)
-    if not total:
-        raise ValueError
+    missing = 0
+    problem = None
+    try:
+        with scan.text(path) as stream:
+            reader = csv.reader(scan.lines(stream), strict=True)
+            fields = [_norm_key(k) for k in next(reader, [])]
+            if (len(fields) > 128 or len(set(fields)) != len(fields)
+                    or not {"title", "price", "product_link"} <= set(fields)):
+                raise csv.Error("header")
+            for values in reader:
+                if not values:
+                    continue
+                scan.record()
+                if scan.total % 5000 == 0:
+                    progress()
+                row = dict(zip(fields, (v.strip() for v in values)))
+                external = row.get("itemid") or row.get("product_link")
+                if not external:
+                    missing += 1
+                    continue
+                key = fingerprint(external)
+                signature = fingerprint(json.dumps(row, sort_keys=True))
+                if key in ids:
+                    if ids[key][0] != signature:
+                        ids[key] = (None, "REJECTED")
+                    continue
+                try:
+                    scan.reserve()
+                except Limit:
+                    scan.total -= 1
+                    raise
+                try:
+                    if len(values) != len(fields):
+                        raise ValueError
+                    status, sample = measure(row, cfg, themes, now, history, stats)
+                except (ValueError, TypeError, ArithmeticError, LookupError):
+                    stats["motivos"]["dados_inválidos"] += 1
+                    status = "REJECTED"
+                else:
+                    group = sample["família"], sample["tema"], sample["faixa"]
+                    if group not in samples or key < samples[group][0]:
+                        samples[group] = key, sample
+                ids[key] = (signature, status)
+            scan.check()
+    except Limit as exc:
+        if not scan.total or exc.detail["código"] == "razao_gzip":
+            raise
+        problem = exc.detail
+    if not scan.total:
+        raise csv.Error("empty")
+    total = scan.total
     coverage = stats["evidências"]
     accumulated = coverage.pop("soma_cobertura", 0)
     coverage["cobertura_média_pct"] = (round(accumulated / coverage["analisados"], 2)
@@ -252,28 +195,55 @@ def inspect_file(path, budget, cfg, themes, now, history):
     summary = dict(registros=total, únicos=len(ids), sem_identificador=missing,
                    duplicados=total-missing-len(ids), conflitos=conflicts,
                    decisões=Counter(status for _, status in ids.values()), distribuição=dict(stats))
+    summary["estado"] = "parcial" if problem else "completa"
+    if problem:
+        summary.update(erro=problem["código"], detalhe=problem)
     return summary, ids, samples
 
 
-def analyze(paths, examples=8, *, themes=THEMES, budget=None):
+def analyze(paths, examples=8, *, themes=THEMES, budget=None, limits=None, progress=None):
     if not 1 <= len(paths) <= 8 or not 0 <= examples <= 40 or not 1 <= len(themes) <= 12:
         raise ValueError
-    budget = budget or Budget()
+    limits = limits or LocalLimits()
+    budget = budget or Budget.for_run(limits)
     cfg = Settings(admission_mode="active")
     now = datetime.now(timezone.utc)
     history = summarize([], now, 30, 5, None, "BRL")
     files, sets, unique, samples = {}, {}, {}, {}
     for index, path in enumerate(paths, 1):
         alias = f"F{index}"
+        scan = Scan(limits, budget)
+        filename = safe_name(path, alias)
+
+        def notify():
+            if progress:
+                progress(f"{alias} {filename} • {scan.total} registros • {scan.raw} bytes lidos")
+
+        notify()
+        summary = {"estado": "malsucedida"}
         try:
-            summary, ids, groups = inspect_file(path, budget, cfg, themes, now, history)
-        except Limit:
-            files[alias] = {"erro": "limite de tamanho, tempo ou registros"}
-            continue
-        except (OSError, ValueError, csv.Error, EOFError, zlib.error, OverflowError):
-            files[alias] = {"erro": "arquivo local inacessível ou CSV inválido"}
-            continue
+            summary, ids, groups = inspect_file(path, scan, cfg, themes, now, history, notify)
+        except Limit as exc:
+            summary.update(erro=exc.detail["código"], detalhe=exc.detail)
+        except MemoryError:
+            summary["erro"] = "memoria_insuficiente"
+        except UnicodeDecodeError:
+            summary["erro"] = "codificacao_utf8"
+        except csv.Error:
+            summary["erro"] = "parsing_csv"
+        except (gzip.BadGzipFile, EOFError, zlib.error):
+            summary["erro"] = "gzip_invalido"
+        except (OSError, ValueError, OverflowError):
+            summary["erro"] = "arquivo_inacessivel_ou_invalido"
+        summary.update(nome=filename, tamanho_bytes=scan.size, bytes_lidos=scan.raw,
+                       bytes_expandidos=scan.expanded, registros_lidos=scan.total,
+                       segundos=round(time.monotonic()-scan.start, 3))
         files[alias] = summary
+        if progress:
+            progress(f"{alias} {filename} • {summary['estado']} • {scan.total} registros "
+                     f"• {summary.get('erro', 'OK')}")
+        if summary["estado"] == "malsucedida":
+            continue
         sets[alias] = set(ids)
         for key, entry in ids.items():
             if key in unique and unique[key] != entry:
@@ -294,7 +264,9 @@ def analyze(paths, examples=8, *, themes=THEMES, budget=None):
         represented.update(enumerate(group))
         key, sample = pool.pop(group)
         selected.append(dict(sample, arquivos=[alias for alias in sets if key in sets[alias]]))
-    return dict(arquivos=files, interseções=overlap, únicos=len(unique),
+    state = ("malsucedida" if not sets else "parcial" if any("erro" in f for f in files.values())
+             else "completa")
+    return dict(estado=state, arquivos=files, interseções=overlap, únicos=len(unique),
                 registros=sum(report.get("registros", 0) for report in files.values()),
                 fontes_independentes=int(bool(unique)),
                 repetidos_entre_arquivos=sum(map(len, sets.values()))-len(unique),
@@ -303,7 +275,18 @@ def analyze(paths, examples=8, *, themes=THEMES, budget=None):
                 escopo="Shopee local. Sem histórico, verificação de estoque, imagens ou preço atual. Sem publicação.")
 
 
-def run(paths, examples):
-    result = analyze(paths, examples)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    return int(any("erro" in report for report in result["arquivos"].values()))
+def run(paths, examples, limits=None):
+    def progress(message):
+        if hasattr(sys.stderr, "buffer"):
+            sys.stderr.buffer.write((message + "\n").encode("utf-8"))
+            sys.stderr.buffer.flush()
+        else:
+            print(message, file=sys.stderr, flush=True)
+
+    result = analyze(paths, examples, limits=limits, progress=progress)
+    payload = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    if hasattr(sys.stdout, "buffer"):
+        sys.stdout.buffer.write(payload.encode("utf-8"))
+    else:
+        sys.stdout.write(payload)
+    return int(result["estado"] != "completa")

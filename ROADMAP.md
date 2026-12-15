@@ -195,3 +195,17 @@ Diversidade comercial em lote e diagnóstico da prévia implementados. Validar m
 Separados leitura, corte documental e publicação. Corrigidos diagnósticos temáticos, reconhecimento de hífens e apresentação de avaliações. Confirmar a cobertura após novo teste do proprietário.
 ### K.10.11
 Cobertura diagnóstica de múltiplos arquivos locais Shopee e amostragem para revisão humana implementadas. Permanecem pendentes validação com arquivos autorizados reais, calibração por nicho e eventual integração operacional de múltiplos feeds. A coleta normal mantém uma URL Shopee.
+### K.10.11.1 — Diagnóstico de feeds grandes
+
+Leitura local em fluxo, limites próprios e resultados parciais implementados. O arquivo informado de 198.213.822 bytes excedia o teto de entrada de 64 MiB antes do parser. Validar os dois arquivos reais com o proprietário.
+
+### Casos de regressão reservados para K.10.9
+
+| Título ou referência observada | Erro reportado | Comportamento a verificar futuramente |
+| --- | --- | --- |
+| Mouse feet | Mouse | Distinguir os pés deslizantes do periférico |
+| Forma de silicone para air fryer | Air fryer | Distinguir o acessório da fritadeira |
+| Copo de reposição | Liquidificador | Reconhecer peça de reposição |
+| Brinquedo Fidget | Teclado | Distinguir brinquedo de periférico e abster-se quando ambíguo |
+
+Os quatro casos são pendências semânticas. A validação de leitura de arquivos não corrige essas classificações.

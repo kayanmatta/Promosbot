@@ -795,10 +795,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strategy", choices=("promocoes", "achadinhos", "hibrido"))
     parser.add_argument("--categories", help="IDs de categorias separados por vírgula")
     parser.add_argument("--shopee-coverage", nargs="+", metavar="CSV", help="cobertura local de até oito feeds")
+    local_options = ("mib", "expanded_mib", "rows", "seconds", "index_mib")
+    for option in local_options:
+        parser.add_argument("--coverage-" + option.replace("_", "-"), type=int,
+                            help="limite exclusivo da cobertura local")
     parser.add_argument("--shopee-diagnose", action="store_true", help="perfil sanitizado do CSV Shopee")
     parser.add_argument("--sample-size", type=int, help="amostra distribuída do diagnóstico Shopee (1 a 10000)")
     parser.add_argument("--examples", type=int, help="exemplos sanitizados (0 a 5 no feed, 0 a 40 na cobertura local)")
     args = parser.parse_args(argv)
+    local = {key: vars(args).pop("coverage_" + key) for key in local_options}
+    local = {key: value for key, value in local.items() if value is not None}
+    if local and args.shopee_coverage is None:
+        parser.error("Limites locais exigem --shopee-coverage")
     if args.shopee_coverage is not None:
         if any(v is not False and v is not None for k, v in vars(args).items()
                if k not in ("shopee_coverage", "examples")):
@@ -807,7 +815,12 @@ def main(argv: list[str] | None = None) -> int:
         if len(args.shopee_coverage) > 8 or not 0 <= examples <= 40:
             parser.error("Máximo de 8 arquivos e de 40 exemplos")
         from shopee_coverage import run
-        return run(args.shopee_coverage, examples)
+        from coverage_stream import LocalLimits
+        try:
+            coverage_limits = LocalLimits(**local)
+        except ValueError as exc:
+            parser.error(str(exc))
+        return run(args.shopee_coverage, examples, coverage_limits)
     if args.admission_preview and not args.telegram_test:
         parser.error("--admission-preview exige --telegram-test")
     if not args.shopee_diagnose and (args.sample_size is not None or args.examples is not None):

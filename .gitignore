@@ -118,3 +118,5 @@ node_modules/
 !landing/privacy.html
 !landing/404.html
 /.telegram-lab/
+# Feeds autorizados e relatórios locais de cobertura
+/feeds/

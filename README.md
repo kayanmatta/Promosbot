@@ -491,8 +491,41 @@ Para guardar um novo relatório JSON no PowerShell sem substituir um arquivo exi
 python -X utf8 main.py --shopee-coverage "C:\Feeds\casa.csv" "C:\Feeds\tecnologia.csv.gz" --examples 20 | Out-File -Encoding utf8 -NoClobber -FilePath "C:\Feeds\revisao.json"
 ```
 
-O comando não carrega .env, não usa rede, banco, APIs de mensagens ou imagens. Os arquivos configuram apenas esta execução. SHOPEE_FEED_URL continua sendo a única URL de coleta normal. --examples aceita 0 a 40 (padrão 8). Código de saída 1 indica pelo menos um arquivo com erro. Os resultados válidos continuam disponíveis.
+O comando não carrega .env, não usa rede, banco, APIs de mensagens ou imagens. Os arquivos configuram apenas esta execução. SHOPEE_FEED_URL continua sendo a única URL de coleta normal. --examples aceita 0 a 40 (padrão 8). Código de saída 1 indica cobertura incompleta. Os resultados válidos continuam disponíveis.
 
 Para Kayan e Wallace, revisem separadamente cada amostra, anotando utilidade para o nicho, clareza da variante, evidência que falta, atratividade e se recomendariam a compra. Comparem divergências antes de ajustar critérios. A amostragem busca variedade entre famílias, temas e faixas, sem estimar a proporção de produtos desejáveis. Confiram os títulos sanitizados antes de compartilhar. Referência de imagem não indica qualidade visual.
 
 A simulação usa padrões locais e temas de exemplo, sem restringir a pesquisa a tecnologia. Considera o primeiro tema aplicável, ou promoção quando nenhum se aplica. Não confere validade atual, estoque remoto, histórico, cooldown ou comissão. O relatório não autoriza envio. Uma eventual aprovação sem atualidade verificada fica em REVIEW.
+### K.10.11.1 — Arquivos grandes
+
+Com os dois CSVs autorizados em `feeds` na raiz do projeto, execute no PowerShell. A seleção abaixo usa os tamanhos informados e ordena Brasil antes de Oficial BR. Se os arquivos forem substituídos, informe os novos caminhos diretamente.
+
+```powershell
+$arquivos = @(Get-ChildItem -LiteralPath .\feeds -File -Filter '*.csv' | Where-Object { $_.Length -in 22249357,198213822 } | Sort-Object Length | Select-Object -ExpandProperty FullName)
+if ($arquivos.Count -ne 2) { throw "Confira os dois CSVs autorizados." }
+python -X utf8 main.py --shopee-coverage @arquivos --examples 20
+```
+
+O progresso (início, a cada 5.000 registros e término) vai para stderr. O stdout é um único JSON em UTF-8. Não combine os dois fluxos. Para guardar uma nova cópia no Windows PowerShell, use o mesmo array de caminhos e o bloco abaixo. O ajuste de codificação é temporário.
+
+```powershell
+$anterior = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    python -X utf8 main.py --shopee-coverage @arquivos --examples 20 | Out-File -Encoding utf8 -NoClobber -FilePath .\feeds\cobertura.json
+} finally {
+    [Console]::OutputEncoding = $anterior
+}
+```
+
+| Opção exclusiva do diagnóstico local | Padrão | Máximo |
+| --- | ---: | ---: |
+| --coverage-mib (entrada por arquivo) | 256 | 512 |
+| --coverage-expanded-mib (após expansão por arquivo) | 384 | 768 |
+| --coverage-rows (registros por arquivo) | 250000 | 500000 |
+| --coverage-seconds (segundos por arquivo) | 600 | 1800 |
+| --coverage-index-mib (estimativa global do índice) | 192 | 384 |
+
+Valores inteiros positivos. Os orçamentos globais de entrada, expansão, registros e tempo são o dobro do limite individual de cada recurso. O índice é compartilhado. Os limites não alteram downloads ou o bot.
+
+Leia `estado` no relatório e em cada arquivo. Uma execução completa retorna 0. Uma execução parcial ou malsucedida retorna 1. O código `erro` identifica o recurso ou problema de leitura. Para limites, confira `detalhe`, com valor observado, limite e unidade. Uma análise parcial pode incluir somente um prefixo, ou apenas os arquivos concluídos quando outro falhou. Compare a sobreposição definitiva somente quando ambos estiverem completos. O nome apresentado conserva apenas termos conhecidos. Use F1, F2 etc. para distinguir arquivos com nomes iguais.
