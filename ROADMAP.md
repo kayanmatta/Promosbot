@@ -141,3 +141,4 @@ Implementação planejada dos blocos F a J concluída tecnicamente. Permanecem p
 - [x] K.2 Revisão comercial e mínimos confirmados compartilhados.
 - [x] K.3 Retenção determinística sob empate e retrocesso do relógio, com bloqueio entre escritores.
 - [x] K.4 Disponibilidade estrita opcional e métricas de projeção, reserva e confirmação.
+- [x] K.5 Revisão local direcionada e rejeição de snapshots incompatíveis antes da restauração.

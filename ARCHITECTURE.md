@@ -272,3 +272,5 @@ Backups usam bloqueio local por origem na pasta de saída (.lock persistente, se
 AVAILABILITY_POLICY=standard mantém estoque desconhecido elegível, sem confirmar disponibilidade. strict exige available ou limited explícito e válido na seleção, nos achadinhos e na revalidação local. Mantém a observação histórica separada dessa decisão. Uma entrega UNKNOWN depende de intervenção manual em ambas as políticas.
 
 ranking.simulated_selected e finds.simulated_selected são projeções em shadow. selected no ciclo conta itens preparados para fila. effective_selected conta produtos com ao menos uma reserva, send_attempts conta tentativas por destino e confirmed_publications conta produtos com ao menos um retorno positivo fora de dry-run. Retorno do canal não comprova leitura. Prévia local é contabilizada em simulated_attempts. A projeção não prevê falhas ou pausas.
+
+A validação de snapshots também rejeita gatilhos e views, verifica chaves estrangeiras e compara a definição do índice parcial queue_active com o schema local. Bancos customizados podem ser recusados. Esses controles não autenticam a origem de uma cópia. Restaurar somente arquivos confiáveis.

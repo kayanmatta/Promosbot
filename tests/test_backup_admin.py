@@ -86,3 +86,29 @@ class Backup(unittest.TestCase):
             restore(self.db, self.archive, self.folder, "RESTORE")
         self.assertEqual(self.read(), "after")
         self.assertEqual(len(list(self.folder.glob("previous-*"))), 1)
+
+    def reject_changed_archive(self, statements):
+        import contextlib
+        with contextlib.closing(sqlite3.connect(self.archive)) as conn:
+            conn.executescript(statements)
+        with self.assertRaises(ValueError):
+            restore(self.db, self.archive, self.folder, "RESTORE")
+        self.assertEqual(self.read(), "after")
+        self.assertFalse(list(self.folder.glob("previous-*")))
+
+    def test_unexpected_trigger(self):
+        self.reject_changed_archive("CREATE TRIGGER extra AFTER INSERT ON deliveries BEGIN SELECT 1; END")
+
+    def test_unexpected_view(self):
+        self.reject_changed_archive("CREATE VIEW extra AS SELECT 1")
+
+    def test_incorrect_unique_key(self):
+        self.reject_changed_archive("DROP INDEX queue_active; CREATE UNIQUE INDEX queue_active ON delivery_queue(id)")
+
+    def test_incorrect_predicate(self):
+        self.reject_changed_archive("""DROP INDEX queue_active;
+            CREATE UNIQUE INDEX queue_active ON delivery_queue(dedupe_key,channel) WHERE state='PENDING'""")
+
+    def test_orphan(self):
+        self.reject_changed_archive("""PRAGMA foreign_keys=OFF;
+            INSERT INTO observations VALUES (123,'BRL','2026-01-01',10,NULL)""")

@@ -23,6 +23,11 @@ def existing(path):
 def validate(conn):
     if conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
         raise ValueError("versão incompatível")
+    conn.execute("PRAGMA trusted_schema=OFF")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1").fetchone():
+        raise ValueError("objetos não previstos")
+    if conn.execute("PRAGMA foreign_key_check").fetchone():
+        raise ValueError("referências inválidas")
     if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
         raise ValueError("integridade inválida")
     with SeenStore(":memory:") as reference:
@@ -32,9 +37,11 @@ def validate(conn):
             query = f"PRAGMA table_info({table})"
             if conn.execute(query).fetchall() != reference.conn.execute(query).fetchall():
                 raise ValueError("estrutura incompatível")
-    if not any(row[1] == "queue_active" and row[2] for row in conn.execute(
-            "PRAGMA index_list(delivery_queue)")):
-        raise ValueError("índice ausente")
+        index_sql = "SELECT sql FROM sqlite_master WHERE type='index' AND name='queue_active'"
+        expected = reference.conn.execute(index_sql).fetchone()
+        actual = conn.execute(index_sql).fetchone()
+        if not actual or not actual[0] or actual[0].split() != expected[0].split():
+            raise ValueError("índice de entregas incompatível")
 
 
 def copy_database(source, target):
