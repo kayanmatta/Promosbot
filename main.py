@@ -32,6 +32,7 @@ from collectors import (
     excluded_word,
 )
 from collection_budget import Budget
+from discovery import Planner, configured
 from config import Settings, _restrict_permissions
 from utils import oauth_tokens, redact
 from fixtures import demo_products
@@ -144,8 +145,10 @@ def build_collectors(settings: Settings, token_store=None, *, diagnostic: bool =
         collectors.append(KabumCollector(settings.kabum_categories, pause=settings.kabum_pause_seconds))
     for source, url in settings.generic_api_urls.items():
         collectors.append(GenericJsonCollector(source, url, settings.search_queries))
+    groups, watches = configured(settings.category_queries, settings.watchlist)
     for collector in collectors:
         collector.policy = settings.collection
+        collector.planner = Planner(collector.source, groups, watches)
     return collectors
 
 
@@ -245,6 +248,7 @@ def collect_products(collectors: list, stats=None) -> tuple[list[Product], list[
                     got = collector.collect(budget=budget)
                 finally:
                     info["requests"] = budget.requests - start_count
+                    info["strategies"] = dict(collector.planner.metrics)
             else:
                 got = collector.collect()
             if not isinstance(got, list):
@@ -254,6 +258,8 @@ def collect_products(collectors: list, stats=None) -> tuple[list[Product], list[
             errors.append(reason)
             logger.error("Falha na coleta %s", reason)
             continue
+        if "planner" in vars(collector):
+            info.update(collector.planner.summarize(filter(valid_product, got)))
         logger.info("%s: %d produtos", collector.source, len(got))
         stale = getattr(collector, "stale_seconds", 0)
         info.update(status="stale" if stale else "partial" if getattr(collector, "partial", False)

@@ -14,6 +14,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import wraps
+from discovery import Planner
 from collection_budget import Budget, Policy, active, Exhausted
 from typing import Any, Callable
 
@@ -49,6 +50,9 @@ def bounded(method):
                                   getattr(self, "_sleep", time.sleep))
         budget.policy = replace(budget.policy, interval=max(budget.policy.interval, getattr(self, "pause", 0)))
         self.budget = budget
+        if not hasattr(self, "planner"):
+            self.planner = Planner(self.source)
+        self.planner.begin()
         self.partial = False
         budget.resume = max(budget.resume, getattr(self, "resume", 0))
         token = active.set(budget)
@@ -262,6 +266,7 @@ class AwinFeedCollector:
     @bounded
     def collect(self) -> list[Product]:
         self.rejections = {}
+        self.planner.metrics["feed"] += 1
         self.stale_seconds = 0
         now = self._clock()
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
@@ -279,7 +284,8 @@ class AwinFeedCollector:
             stats: dict[str, int] = {"lidas": len(rows)}
             drops: Counter = Counter()
             products = []
-            for number, row in enumerate(rows, 1):
+            ordered = self.planner.prioritize(rows, "aw_product_id", self.budget.policy.products, self.budget)
+            for number, row in enumerate(ordered, 1):
                 if self.budget.clock() >= self.budget.end:
                     raise CollectorError("Prazo do feed")
                 with _normalize_item(self.source, number):
@@ -357,7 +363,7 @@ class MercadoLivreCollector:
     @bounded
     def collect(self) -> list[Product]:
         # A busca MLB existente só confirma q, limit e condition.
-        return _pages(self, self.queries, [1], "results")
+        return _pages(self, self.planner.queries(self.queries), [1], "results")
 
     def page(self, query, number):
         params = urllib.parse.urlencode({"q": query, "limit": self.limit, "condition": "new"})
@@ -382,14 +388,15 @@ def _pages(collector, queries, pages, field):
     stopped = set()
     error = None
     for page in pages:
-        for query in queries:
+        for index, query in enumerate(queries):
             if query in stopped:
                 continue
             if len(budget.keys) >= budget.policy.products or budget.requests >= budget.policy.requests:
                 budget.truncated = True
                 break
             try:
-                data = collector.page(query, page)
+                collector.planner.metrics[query.strategy] += 1
+                data = collector.page(query.term, page)
                 rows = data.get(field) if isinstance(data, dict) else None
                 if not isinstance(rows, list):
                     raise InvalidContent("Página inválida")
@@ -408,7 +415,17 @@ def _pages(collector, queries, pages, field):
                 stopped.add(query)
                 continue
             fingerprint = set()
-            for number, item in enumerate(rows, 1):
+            # Reserva parte dos produtos para as próximas consultas possíveis.
+            remaining = budget.policy.products - len(budget.keys)
+            slots = min(len(queries) - index, budget.policy.requests - budget.requests + 1)
+            share = (remaining + slots - 1) // slots
+            ceiling = len(budget.keys) + share
+            ordered = collector.planner.prioritize(rows, "id", share, budget)
+            for number, item in enumerate(ordered, 1):
+                if len(budget.keys) >= ceiling and (not isinstance(item, dict)
+                                                    or str(item.get("id")) not in budget.keys):
+                    collector.partial = True
+                    break
                 if budget.clock() >= budget.end:
                     budget.truncated = True
                     break
@@ -649,6 +666,7 @@ class ShopeeFeedCollector:
     @bounded
     def collect(self) -> list[Product]:
         self.rejections = {}
+        self.planner.metrics["feed"] += 1
         self.stale_seconds = 0
         now = self._clock()
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
@@ -704,7 +722,7 @@ class KabumCollector:
         start = self._next_page
         end = min(start + self.budget.policy.pages, self.max_page + 1)
         self._next_page = end if end <= self.max_page else 1
-        return _pages(self, self.categories, range(start, end), "data")
+        return _pages(self, self.planner.queries(self.categories, popular=True), range(start, end), "data")
 
     def page(self, category, number):
         params = urllib.parse.urlencode(
@@ -780,12 +798,14 @@ class GenericJsonCollector:
     def collect(self) -> list[Product]:
         self.rejections = {}
         try:
+            self.planner.metrics["keyword"] += 1
             data = _request(self, self.api_url)
         except FETCH_ERRORS as exc:
             raise CollectorError(f"endpoint falhou: {type(exc).__name__}") from None
         items = data if isinstance(data, list) else (data.get("results") or data.get("items") or [])
         products: list[Product] = []
-        for number, item in enumerate(items, 1):
+        ordered = self.planner.prioritize(items, "id", self.budget.policy.products, self.budget)
+        for number, item in enumerate(ordered, 1):
             if self.budget.clock() >= self.budget.end:
                 self.partial = True
                 break

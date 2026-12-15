@@ -58,6 +58,8 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 
 ## Fase 2 — Inteligência de promoções e achadinhos
 
+- [x] F.3 — Rotação e watchlist nas respostas recebidas. Busca direta por ID depende de autorização. 265 testes aprovados.
+
 - [x] F.2 — Orçamentos por fonte e paginação KaBuM. Mercado Livre limitado à primeira página por consulta. 256 testes aprovados.
 
 - [x] F.1 — Taxonomia local e preservação de metadados. 247 testes aprovados.
