@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Callable
 
 import selection
+import find_collections
+from finds import identify
 from destinations import allowed_url
 from affiliate import AffiliateLinkBuilder, Link
 
@@ -60,6 +62,7 @@ logger = logging.getLogger("promos")
 @dataclass
 class CycleReport:
     destinations: dict = field(default_factory=dict)
+    finds: dict = field(default_factory=dict)
     ranking: dict = field(default_factory=dict)
     reviews: Counter = field(default_factory=Counter)
     processing_errors: int = 0
@@ -338,14 +341,19 @@ def pending_candidates(
     return _eligible(latest_observations(products, backlog, now), store, channel_names, settings, now)
 
 
-def _filtered(best, settings, now):
+def _filtered(best, settings, now, theme=None, matches=None):
     for product in best.values():
         if not valid_product(product) or product.recheck_after:
             continue
         try:
             if not publishable(availability(product, settings, now)):
                 continue
-            if not settings.min_discount_pct <= product.discount_pct <= settings.max_discount_pct:
+            if product.discount_pct > settings.max_discount_pct:
+                continue
+            match = identify(product, theme, settings, now) if theme else None
+            if match:
+                matches[product.dedupe_key] = match
+            elif product.discount_pct < settings.min_discount_pct:
                 continue
             if settings.exclude_words and excluded_word(product.title, settings.exclude_words):
                 continue
@@ -364,10 +372,15 @@ def _filtered(best, settings, now):
         yield rank, product
 
 
-def _eligible(best, store, channel_names, settings, now):
+def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=None):
     candidates = []
-    filtered = _filtered(best, settings, now)
+    matches = {}
+    filtered = _filtered(best, settings, now, theme, matches)
     for rank, product, needed, median in store.selection_batches(filtered, channel_names, settings, now):
+        if finds is not None and product.dedupe_key in matches:
+            finds.append((replace(product, price_context=None), needed, matches.pop(product.dedupe_key)))
+        if product.discount_pct < settings.min_discount_pct:
+            continue
         ctx: str | None = None
         if settings.price_history_filter:
             if median is not None and median > 0:
@@ -442,10 +455,15 @@ def run_cycle(
         state = availability(observation, settings, now) if valid_product(observation) else None
         if observation.unavailable or state in ("removed", "unavailable"):
             retired.add(prior.dedupe_key)
-        elif not publishable(state):
+        elif not publishable(state) or (
+                settings.finds_mode == "active" and observation.cached and observation.refresh_failed):
             blocked.add(prior.dedupe_key)
             held.append(replace(prior, recheck_after=observation.fetched_at))
-    candidates = _eligible(latest, store, list(by_name), settings, now)
+    rule = (find_collections.policy(settings.finds_collection)
+            if settings.finds_mode != "disabled" else None)
+    thematic = [] if rule else None
+    candidates = _eligible(latest, store, list(by_name), settings, now,
+                           theme=rule.theme if rule else None, finds=thematic)
     report.candidates = len(candidates)
 
     store.record_prices(p for p in products if valid_product(p) and not p.cached
@@ -467,6 +485,25 @@ def run_cycle(
             continue
         ready.append((product, needed, link))
 
+    featured = []
+    finds_only = set()
+    promotions = ready
+    if rule:
+        try:
+            failed = {p.dedupe_key for p, _, _ in thematic if p.source in failed_sources and p.dedupe_key not in fresh}
+            collection, entries = find_collections.plan(
+                store.conn, thematic, candidates, ready, builder, rule, settings, now, failed)
+            report.finds = dict(collection.metrics, mode=settings.finds_mode)
+            if settings.finds_mode == "active":
+                featured = [entries[row.product.dedupe_key] for row in collection.items]
+                keys = {p.dedupe_key for p, _, _ in featured}
+                finds_only = keys.difference(p.dedupe_key for p, _, _ in ready)
+                promotions = [entry for entry in ready if entry[0].dedupe_key not in keys]
+                ready = featured + promotions
+        except ITEM_ERRORS as exc:
+            report.finds = dict(mode=settings.finds_mode, error=True)
+            logger.warning("Achadinhos indisponíveis erro=%s", type(exc).__name__)
+
     report.selected = len(ready)
     selected_keys = {item.dedupe_key for item, _, _ in ready}
     report.discarded = len(products) - len({p.dedupe_key for p in products
@@ -480,17 +517,19 @@ def run_cycle(
     last_attempt = store.destination_order()
     per_category: Counter = Counter()
     consumed = set()
-    ordered = ready
+    ordered = promotions
     if settings.ranking_mode != "legacy":
-        failed_keys = {p.dedupe_key for p, _, _ in ready if p.source in failed_sources and p.dedupe_key not in fresh}
+        failed_keys = {p.dedupe_key for p, _, _ in promotions if p.source in failed_sources and p.dedupe_key not in fresh}
         report.ranking.update(mode=settings.ranking_mode, filtered=len(latest) - len(ready))
         try:
-            ordered = selection.ordered(store.conn, ready, settings, now, report.ranking, consumed, failed_keys)
+            ordered = selection.ordered(store.conn, promotions, settings, now, report.ranking, consumed, failed_keys)
         except ITEM_ERRORS as exc:
             logger.warning("Ranking indisponível erro=%s", type(exc).__name__)
             report.ranking["error"] = True
             if settings.ranking_mode == "intelligent":
                 ordered = []
+    if featured:
+        ordered = find_collections.merge(store.conn, featured, ordered, promotions, collection, consumed, now)
     for product, needed, link in ordered:
         if not remaining or report.posted >= settings.max_posts_per_cycle:
             break
@@ -516,7 +555,9 @@ def run_cycle(
                 if not decision.allowed:
                     continue
                 formatter = format_html if channel.kind == "html" else format_plain
-                text = formatter(product, link.url, disclosure, calculation=decision.cost)
+                display = (replace(product, original_price=None) if product.dedupe_key in finds_only
+                           else product)
+                text = formatter(display, link.url, disclosure, calculation=decision.cost)
                 if not isinstance(text, str) or not text.strip():
                     raise ValueError("mensagem")
                 text.encode("utf-8")

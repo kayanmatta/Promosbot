@@ -57,7 +57,7 @@ flowchart LR
 
 ## Estado do projeto
 
-As fases de preparação e confiabilidade estão tecnicamente concluídas. A Fase 2 está em andamento. Ainda estão previstos comparação entre lojas, revalidação antes do envio e um ranking separado para achadinhos. Painel administrativo, site público, estúdio de carrosséis e análise de campanhas estão planejados.
+A implementação planejada das fases 0 a 2 está tecnicamente concluída, incluindo comparação local, revalidação e ranking de achadinhos. Auditoria independente da Fase 2, validação comercial e operação em produção permanecem pendentes. Painel administrativo, site público, estúdio de carrosséis e análise de campanhas estão planejados.
 
 | Quero entender… | Onde consultar |
 | --- | --- |
@@ -306,3 +306,25 @@ A suíte usa bancos temporários ou em memória e serviços simulados. A [valida
 `RANKING_MODE=legacy` preserva SORT_BY e é a opção de retorno. Use `shadow` para comparar projeções sem mudar envios ou `intelligent` para priorizar por nota, confiança e diversidade após os filtros. Valores iniciais de RANKING_WEIGHTS em ordem de histórico, economia, condições comerciais, comparação, reputação e atualidade são 35,25,15,10,10,5. CONFIDENCE_LEVELS usa 45,75. Veja [fórmulas e limites](ARCHITECTURE.md#ranking-experimental). Calibrar com cliques, conversões, vendas e feedback reais antes de mudar o padrão.
 
 [Benchmark e simulação local](docs/BENCHMARKS.md#bloco-i--seleção-e-ranking) com dados fictícios e sem envio.
+
+### Achadinhos
+
+Uma luminária de mesa pode interessar pelo tema e pelo preço atual mesmo sem preço original. A seleção de promoções mantém seus filtros de desconto. Os dois motores usam a mesma coleta e fila.
+
+| FINDS_MODE | Efeito |
+|---|---|
+| `disabled` | Padrão. Somente promoções. |
+| `shadow` | Calcula a coleção e métricas sem alterar a publicação. |
+| `active` | Prioriza a coleção e depois as demais promoções conforme RANKING_MODE, que continua legacy por padrão. |
+
+Exemplo de configuração local para uma coleção de acessórios
+
+```dotenv
+FINDS_MODE=shadow
+FINDS_WEIGHTS=25,25,15,15,15,5
+FINDS_COLLECTION={"theme":{"name":"Setup gamer","keywords":["mouse pad","hub USB"],"categories":["peripherals","electronics","other"],"minimum":10,"maximum":100},"quantity":4,"per_term":2,"min_score":40,"min_confidence":30,"min_content":25,"marketplace":""}
+```
+
+Com `{}`, a regra padrão usa termos de casa, organização, cozinha, presentes e acessórios de `finds.DEFAULT`, sem restrição de loja ou categoria, até R$ 100. Seleciona até 5 itens, no máximo 2 por termo. Mínimos de nota, confiança e conteúdo são 35, 25 e 25. Defina `theme.name` e `theme.keywords` para trocar o tema. Categorias usam IDs de categories.py. O orçamento é por item, com preço anunciado e frete à parte. A lista pode sair incompleta.
+
+Os pesos representam preço, relevância, diferenciação, evidências, conteúdo e atualidade. Consulte [critérios e limites](ARCHITECTURE.md#achadinhos) e [simulação](docs/BENCHMARKS.md#bloco-j). Avalie primeiro em shadow. Para voltar ao fluxo de promoções, use disabled. Shadow continua permitindo os envios normais de promoções.

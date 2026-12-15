@@ -2,6 +2,7 @@
 import math
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from availability import availability, expires_at, lifetime, publishable
 from ranking import Score, bound, weights
@@ -48,6 +49,12 @@ class Match:
     reasons: tuple
 
 
+@lru_cache(maxsize=128)
+def _keyword(text):
+    term = words(text)
+    return term, re.compile(rf" (?:sem|exceto|nao inclui|compativel com|refil para|capa para) {term} ")
+
+
 def identify(p, theme, settings, now):
     if (not p.is_valid() or not p.source or not math.isfinite(p.price)
             or not theme.minimum <= p.price <= theme.maximum or p.recheck_after
@@ -57,10 +64,9 @@ def identify(p, theme, settings, now):
         return None
     title = " " + words(p.title) + " "
     matches = []
-    for term in theme.keywords:
-        term = words(term)
-        if f" {term} " in title and not re.search(
-                rf" (?:sem|exceto|nao inclui|compativel com|refil para|capa para) {term} ", title):
+    for text in theme.keywords:
+        term, excluded = _keyword(text)
+        if f" {term} " in title and not excluded.search(title):
             matches.append(term)
     if not matches:
         return None

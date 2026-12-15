@@ -9,6 +9,7 @@ from typing import Mapping
 from affiliate import validate_templates
 from limits import Limits
 from availability import freshness
+from find_collections import policy as finds_policy
 from ranking import thresholds, weights
 from collection_budget import Policy
 from discovery import configured
@@ -163,6 +164,8 @@ class Settings:
     log_file: str = ""
     ranking_mode: str = 'legacy'
     confidence_levels: str = '45,75'
+    finds_mode: str = "disabled"
+    finds_collection: str = "{}"
     finds_weights: str = '25,25,15,15,15,5'
     ranking_weights: str = '35,25,15,10,10,5'
     freshness_minutes: str = "{}"
@@ -254,6 +257,8 @@ class Settings:
             downloads=Limits.from_env(env),
             ranking_mode=_str(env, 'RANKING_MODE', 'legacy').lower(),
             confidence_levels=_str(env, 'CONFIDENCE_LEVELS', '45,75'),
+            finds_mode=_str(env, "FINDS_MODE", "disabled").lower(),
+            finds_collection=_str(env, "FINDS_COLLECTION", "{}"),
             finds_weights=_str(env, 'FINDS_WEIGHTS', '25,25,15,15,15,5'),
             ranking_weights=_str(env, 'RANKING_WEIGHTS', '35,25,15,10,10,5'),
             freshness_minutes=_str(env, "SOURCE_FRESHNESS_MINUTES", "{}"),
@@ -348,6 +353,12 @@ class Settings:
                 errors.append("WHATSAPP_ENABLED=true exige WHATSAPP_API_URL, WHATSAPP_INSTANCE e WHATSAPP_TARGETS")
         if self.whatsapp_mode not in {"evolution", "baileys"}:
             errors.append(f"WHATSAPP_MODE inválido: {self.whatsapp_mode}")
+        if self.finds_mode not in ("disabled", "shadow", "active"):
+            errors.append("FINDS_MODE inválido")
+        try:
+            finds_policy(self.finds_collection)
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            errors.append("FINDS_COLLECTION inválida")
         if self.ranking_mode not in ('legacy', 'shadow', 'intelligent'):
             errors.append('RANKING_MODE inválido')
         if self.sort_by not in {"score", "vendas"}:

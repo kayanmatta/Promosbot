@@ -110,3 +110,29 @@ Duas leituras a cada 250 chaves reduziram as consultas em 99,6%. O tempo variou 
 | Dados vencidos | filtrado | filtrado | — | — |
 
 A diversidade por faixa de preço favoreceu o item abaixo de R$ 50 na segunda posição. Evidência confiável também pode sustentar um diagnóstico desfavorável. Estes exemplos verificam regras e não demonstram conversão ou qualidade comercial. Calibrar com cliques, vendas, conversões e feedback real.
+
+## Bloco J
+
+`python benchmark_finds.py` usa Python 3.12.10, SQLite 3.49.1 em memória, Windows AMD64, relógio fixo, links de teste e canal simulado. Nenhuma chamada externa. Na simulação de oito anúncios, o filtro de promoções selecionou o produto popular caro e o item elegível nos dois motores. A coleção pediu dez e retornou cinco.
+
+| Cenário | Nota de achadinho | Confiança |
+|---|---:|---:|
+| Cupom de primeira compra, estoque informado | 53 | 30 |
+| URL de imagem sem metadados | 50,75 | 33 |
+| Uma das duas lojas equivalentes | 48,5 | 44 |
+| Item elegível nos dois motores | 48,5 | 33 |
+| Item útil pelo tema sem desconto | 48,5 | 33 |
+
+Preço elevado ficou fora da faixa temática. O item diferenciado indisponível ficou fora de ambos. A referência de imagem contribuiu apenas pela URL. O cupom permaneceu condicional. Não houve preenchimento artificial nem avaliação estética.
+
+### Ciclo de 1.000 anúncios
+
+Uma execução por modo, banco novo, uma categoria, metade dos anúncios com desconto, coleção de até dez, limite de dois envios simulados por categoria. Inclui gravação de observações, fila, seleção e entregas. O rastreamento contabiliza todas as instruções SQL, inclusive transações. A medição do Bloco I isolava apenas seleção e ranking.
+
+| Modo | Segundos | Instruções SQL | Envios simulados |
+|---|---:|---:|---:|
+| disabled | 0,1474 | 7.548 | 2 |
+| shadow | 0,2826 | 7.564 | 2 |
+| active | 0,2820 | 7.586 | 2 |
+
+Ambos os modos opcionais selecionaram dez, quatro também elegíveis para promoção. A leitura de associações e históricos foi agrupada. O custo adicional observado foi cerca de 135 ms por ciclo. Tempos locais não estabelecem capacidade em produção nem validam a eficácia comercial.

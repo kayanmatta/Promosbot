@@ -34,3 +34,8 @@ Hipóteses futuras relacionadas à [visão do produto](PRODUCT_VISION.md). Cada 
 
 - Testar criação semiautomática de carrosséis para TikTok e Instagram com templates editáveis e seleção de tema, loja, preço e quantidade. Gerar legendas, hashtags e páginas públicas por publicação. Usar os experimentos de calendário e campanhas da tabela.
 - Avaliar ferramentas públicas gratuitas para gerar mensagens e carrosséis, converter links afiliados, calcular comissões e preços com cupons e comparar preços. A hipótese de SaaS continua condicionada à validação comercial.
+
+## Depois da implementação local dos achadinhos
+
+- Validar palavras ambíguas, limites de preço por categoria e diversidade com amostras revisadas. Comparar cliques, conversões, vendas e feedback por tema antes de alterar pesos ou padrões.
+- Avaliar no Admin a revisão de coleções incompletas e permissões de mídia. Public e Studio poderão consumir a seleção aprovada com procedência e nova conferência dos preços.

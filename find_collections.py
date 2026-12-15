@@ -61,7 +61,7 @@ class Collection:
     metrics: dict
 
 
-def compose(conn, ready, rule, settings, now, *, metadata=None, failed=()):
+def compose(conn, ready, rule, settings, now, *, metadata=None, failed=(), _matches=None):
     # O ciclo já selecionou a observação mais recente. Não recuperar uma versão anterior.
     latest = {}
     for p, _, link in ready:
@@ -73,7 +73,7 @@ def compose(conn, ready, rule, settings, now, *, metadata=None, failed=()):
         if rule.marketplace and p.source != rule.marketplace:
             continue
         try:
-            match = identify(p, rule.theme, settings, now)
+            match = _matches[key] if _matches is not None else identify(p, rule.theme, settings, now)
             if not match:
                 continue
             check = review(p, settings, link, now, failed=key in failed)
@@ -125,3 +125,39 @@ def compose(conn, ready, rule, settings, now, *, metadata=None, failed=()):
                    coverage=round(sum(x.trust.coverage for x in chosen)/n, 4) if n else None,
                    score=round(sum(x.score.total for x in chosen)/n, 2) if n else None)
     return Collection(rule.theme.name, tuple(chosen), metrics)
+
+
+def plan(conn, thematic, candidates, ready, builder, rule, settings, now, failed):
+    attempted = {p.dedupe_key for p, _ in candidates}
+    promotions = {entry[0].dedupe_key: entry for entry in ready}
+    entries = {}
+    matches = {}
+    for p, names, match in thematic:
+        matches[p.dedupe_key] = match
+        key = p.dedupe_key
+        if key in attempted:
+            if key in promotions:
+                entries[key] = promotions[key]
+            continue
+        try:
+            link = builder.build(p)
+        except (ValueError, TypeError, LookupError, AttributeError, ArithmeticError, RuntimeError):
+            continue
+        entries[key] = (p, names, link)
+    collection = compose(conn, entries.values(), rule, settings, now, failed=failed, _matches=matches)
+    collection.metrics["overlap"] = sum(x.product.dedupe_key in promotions for x in collection.items)
+    return collection, entries
+
+
+def merge(conn, featured, ordered, promotions, collection, consumed, now):
+    yield from featured
+    used = {row.canonical for row in collection.items
+            if row.canonical and row.product.dedupe_key in consumed}
+    duplicates = set()
+    if used:
+        products = [entry[0] for entry in promotions]
+        duplicates = {p.dedupe_key for p, canonical, _, _ in associations(conn, products, now)
+                      if canonical in used}
+    for entry in ordered:
+        if entry[0].dedupe_key not in duplicates:
+            yield entry

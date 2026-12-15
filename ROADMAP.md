@@ -3,7 +3,7 @@
 Referência antes da documentação: commit `b2b4ffa`, com 151 de 151 testes aprovados no Windows.
 Marque uma tarefa como concluída após validar o resultado.
 
-A [visão do produto](PRODUCT_VISION.md) orienta as fases. [Ideias](IDEAS.md) são hipóteses. As fases 0 e 1 estão tecnicamente concluídas. A Fase 2 está em andamento. As fases 3 a 5 são propostas.
+A [visão do produto](PRODUCT_VISION.md) orienta as fases. [Ideias](IDEAS.md) são hipóteses. As fases 0 a 2 estão tecnicamente concluídas no escopo local planejado. As fases 3 a 5 são propostas.
 
 ## Fase 0 — Preparação
 
@@ -74,7 +74,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] G.3 — Histórico analítico por anúncio e produto com retenção e controle de cache.
 - [x] Consultar extremos observados por janela.
 - [x] G.4 — Sinais explicáveis de desconto para revisão. Calibração comercial pendente.
-- [ ] Avaliar ofertas sem preço original.
+- [x] Avaliar ofertas sem preço original pelo motor de achadinhos.
 - [x] Incorporar confiança ao ranking inteligente opcional.
 - [x] H.1 — Contrato de cupons e elegibilidade local.
 - [x] H.2 — Preço efetivo e memória de cálculo com condições explícitas.
@@ -131,3 +131,6 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] J.2 Ranking independente de achadinhos, com pesos validados.
 - [x] J.3 Indicadores locais de conteúdo e metadados opcionais para curadoria.
 - [x] J.4 Coleções temáticas ordenadas com limites, diversidade e procedência.
+- [x] J.5 Integração opcional, simulação e validação local com 403 testes. Schema 8 mantido.
+
+Implementação planejada dos blocos F a J concluída tecnicamente. Permanecem pendentes a auditoria independente da Fase 2, validação comercial das heurísticas e integrações, e operação em produção. Extensões dependentes de fontes autorizadas seguem no backlog.
