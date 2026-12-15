@@ -187,3 +187,5 @@ Estimativa documental independente implementada. Calibrar utilidade por público
 Confiança revisada para repetição válida e diagnósticos históricos na prévia. Confirmação independente atual continua pendente.
 ### K.10.6
 Política de admissão experimental e comparação sem publicação implementadas. Calibração, validação humana e interpretação dos atributos opacos permanecem pendentes. Nenhuma ativação automática.
+### K.10.7
+Descoberta Shopee em dois funis implementada. Medir a cobertura por perfil no feed real e acompanhar o efeito da ordem do CSV sob o orçamento compartilhado.

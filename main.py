@@ -21,6 +21,7 @@ from typing import Callable
 
 import selection
 import admission
+from shopee_discovery import Routes
 import find_collections
 from finds import identify
 from destinations import allowed_url
@@ -155,6 +156,8 @@ def build_collectors(settings: Settings, token_store=None, *, diagnostic: bool =
                 exclude=settings.shopee_exclude,
             )
         )
+        route_mode = "hibrido" if settings.finds_mode != "disabled" else "promocoes"
+        collectors[-1].routes = Routes(settings, route_mode, shadow=settings.finds_mode == "shadow")
     if settings.kabum_unofficial:
         collectors.append(KabumCollector(settings.kabum_categories, pause=settings.kabum_pause_seconds))
     for source, url in settings.generic_api_urls.items():
@@ -362,7 +365,9 @@ def _filtered(best, settings, now, theme=None, matches=None, explore=False, reje
                 if rejected is not None:
                     rejected[product.dedupe_key] = "desconto acima do máximo"
                 continue
-            match = identify(product, theme, settings, now) if theme else None
+            routes = product.enrichment.get("routes")
+            can_find = routes is None or "achadinhos" in routes
+            match = identify(product, theme, settings, now) if theme and can_find else None
             if match:
                 matches[product.dedupe_key] = match
             elif not explore and product.discount_pct < settings.min_discount_pct:
@@ -401,6 +406,11 @@ def _eligible(best, store, channel_names, settings, now, *, theme=None, finds=No
     for rank, product, needed, median in store.selection_batches(filtered, channel_names, settings, now):
         if finds is not None and product.dedupe_key in matches:
             finds.append((replace(product, price_context=None), needed, matches.pop(product.dedupe_key)))
+        routes = product.enrichment.get("routes")
+        if routes is not None and "promocoes" not in routes:
+            if rejected is not None:
+                rejected[product.dedupe_key] = "fora da descoberta de promoções"
+            continue
         ctx: str | None = None
         if settings.price_history_filter:
             if median is not None and median > 0:

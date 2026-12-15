@@ -55,6 +55,16 @@ def _keyword(text):
     return term, re.compile(rf" (?:sem|exceto|nao inclui|compativel com|refil para|capa para) {term} ")
 
 
+def title_terms(text, theme):
+    title = " " + words(text) + " "
+    matches = []
+    for text in theme.keywords:
+        term, excluded = _keyword(text)
+        if f" {term} " in title and not excluded.search(title):
+            matches.append(term)
+    return matches
+
+
 def identify(p, theme, settings, now):
     if (not p.is_valid() or not p.source or not math.isfinite(p.price)
             or not theme.minimum <= p.price <= theme.maximum or p.recheck_after
@@ -62,12 +72,7 @@ def identify(p, theme, settings, now):
             or not publishable(availability(p, settings, now), settings.availability_policy)
             or theme.categories and p.category_key not in theme.categories):
         return None
-    title = " " + words(p.title) + " "
-    matches = []
-    for text in theme.keywords:
-        term, excluded = _keyword(text)
-        if f" {term} " in title and not excluded.search(title):
-            matches.append(term)
+    matches = title_terms(p.title, theme)
     if not matches:
         return None
     reasons = ["faixa_anunciada", "termo_no_titulo"]

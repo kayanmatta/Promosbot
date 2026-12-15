@@ -143,7 +143,7 @@ python main.py --telegram-test --strategy promocoes --limit 10
 python main.py --telegram-test --strategy achadinhos --categories home,electronics --limit 3
 ```
 
-Cada comando faz uma nova leitura externa de SHOPEE_FEED_URL. Escolha um por vez e respeite os limites do provedor. O padrão é promocoes e MAX_POSTS_PER_CYCLE limitado a dez. A opção --limit substitui essa quantidade entre 1 e 10. Permanecem os limites de tentativas, categoria, coleta e coleção. O modo híbrido prioriza a coleção de achadinhos e complementa com promoções distintas. Continuam valendo SEARCH_QUERIES, SHOPEE_CATEGORIES, SHOPEE_MIN_RATING, exclusões, FINDS_COLLECTION, RANKING_MODE e demais filtros. O mapeamento atual não informa vendas nem estoque confirmado. Exigir esses dados pode excluir todo o feed.
+Cada comando faz uma nova leitura externa de SHOPEE_FEED_URL. Escolha um por vez e respeite os limites do provedor. O padrão é promocoes e MAX_POSTS_PER_CYCLE limitado a dez. A opção --limit substitui essa quantidade entre 1 e 10. Permanecem os limites de tentativas, categoria, coleta e coleção. O modo híbrido prioriza a coleção de achadinhos e complementa com promoções distintas. Os filtros por estratégia estão descritos em Descoberta independente no CSV Shopee. O mapeamento atual não informa vendas nem estoque confirmado. Exigir esses dados pode excluir todo o feed.
 
 O filtro opcional --categories restringe as categorias normalizadas, após os filtros do CSV. Use IDs separados por vírgula conforme a prévia ou [categories.py](categories.py). Sem esse filtro, todos os nichos que passaram pela coleta podem concorrer.
 
@@ -443,3 +443,25 @@ O comando consulta a Shopee e utiliza o histórico e os controles de fila do lab
 ADMISSION_MODE aceita disabled (padrão), shadow (mede sem mudar a seleção) e active (apenas APPROVED segue para seleção). Shadow na operação normal permite os envios habituais. PROMO_ADMISSION=50,35,40,40 e FIND_ADMISSION=45,45,30,40 são hipóteses configuráveis de mínimos para qualidade documental, oportunidade na estratégia, confiança e relevância, nessa ordem, de 0 a 100. O limite de vagas é um teto. REVIEW não cria uma fila de aprovação humana.
 
 Avalie em lotes de diferentes nichos e dias. Revise manualmente a correspondência entre preço e variante, conteúdo, necessidade do público e motivo da decisão. Meça aprovações indevidas e oportunidades perdidas antes de ativar. As 10.000 linhas relatadas concentram-se fora de tecnologia e não calibram os limiares.
+## Descoberta independente no CSV Shopee
+
+O laboratório permite testar uma estratégia por execução com uma única leitura do feed. Estes comandos usam o banco isolado e encerram antes de contatar o Telegram.
+
+```powershell
+python main.py --telegram-test --admission-preview --strategy promocoes --limit 5
+python main.py --telegram-test --admission-preview --strategy achadinhos --limit 5
+python main.py --telegram-test --admission-preview --strategy hibrido --limit 5
+```
+
+Na operação normal FINDS_MODE permanece disabled por padrão. Em active as rotas compartilham o orçamento. Em shadow as vagas de coleta para promoções têm precedência. SHOPEE_MIN_RATING, SHOPEE_EXCLUDE e EXCLUDE_WORDS são comuns. Para restringir só uma estratégia, use SHOPEE_PROMO_EXCLUDE ou SHOPEE_FIND_EXCLUDE. As listas adicionais são opcionais e separadas por vírgula.
+
+- Promoções usam SEARCH_QUERIES, SHOPEE_CATEGORIES e SHOPEE_SUBCATEGORIES.
+- Achadinhos usam o tema de FINDS_COLLECTION. SHOPEE_FIND_QUERIES é um refinamento opcional, independente das consultas tradicionais. SHOPEE_FIND_CATEGORIES e SHOPEE_FIND_SUBCATEGORIES começam sem restrição. Os filtros de cada nível aceitam nomes ou IDs do feed. As categorias internas do tema permanecem separadas.
+
+Exemplo de perfil configurável para casa e utilidades, sem inventar IDs
+
+```dotenv
+FINDS_COLLECTION={"theme":{"name":"Organização doméstica","keywords":["organizador","caixa organizadora","porta temperos"],"maximum":100}}
+```
+
+Troque nome e termos para explorar decoração, iluminação, cozinha, escritório e setup, animais ou ferramentas. Nenhuma marca é exigida. O funil conta linhas por estratégia e anúncios únicos após o orçamento compartilhado. Uma linha pode atender às duas estratégias.

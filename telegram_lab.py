@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import find_collections
 import selection
 import admission
+from shopee_discovery import Routes
 import product_quality
 from ranking import observation_kind
 from affiliate import AffiliateLinkBuilder, Link
@@ -95,17 +96,21 @@ class LabFeed(ShopeeFeedCollector):
         return super()._read(raw, stats)
 
 
-def collect(settings, store):
+def collect(settings, store, mode="promocoes"):
     source = LabFeed(
         settings.shopee_feed_url, settings.search_queries,
         min_rating=settings.shopee_min_rating, refresh_minutes=settings.shopee_refresh_minutes,
         categories=settings.shopee_categories, exclude=settings.shopee_exclude)
     source.policy = settings.collection
+    source.routes = Routes(settings, mode)
     products = source.collect()
     print(f"Shopee • {source.rows_read} linhas lidas, {len(products)} produtos coletados")
     print(f"Leitura local {now().isoformat(timespec='seconds')} • atualização na origem desconhecida")
     if source.partial:
         print("Leitura parcial pelos limites de coleta.")
+    for strategy, counters in source.routes.funnel.items():
+        unique = sum(strategy in p.enrichment["routes"] for p in products)
+        print(f"Funil CSV {strategy} • únicas {unique}", dict(counters))
     print("Categorias:", dict(Counter(p.category_key for p in products)))
     print("Descartes no CSV:", dict(source.drops))
     # Descartes exclusivos do CSV já foram contabilizados. Manter o veto
@@ -558,7 +563,7 @@ def run(core, args):
     try:
         with SeenStore(str(database)) as store:
             try:
-                products = collect(settings, store)
+                products = collect(settings, store, args.strategy or "promocoes")
             except CollectorError as exc:
                 print("Falha na coleta Shopee •", feed_diagnostic(exc))
                 return 1

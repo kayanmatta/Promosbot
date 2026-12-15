@@ -655,6 +655,7 @@ class ShopeeFeedCollector:
         fetch: Callable[..., bytes] = fetch_bytes,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self.routes = None
         self.feed_url = feed_url
         self.queries = list(queries)
         self.min_rating = min_rating
@@ -676,9 +677,13 @@ class ShopeeFeedCollector:
         reader = csv.DictReader(io.StringIO(text), strict=True)
         if not {"title", "price", "product_link"} <= {_norm_key(k) for k in reader.fieldnames or []}:
             raise _ShopeeFormat("header")
-        products = []
+        products = {}
+        deferred = {}
         drops: Counter = Counter()
         total = 0
+        if self.routes:
+            for funnel in self.routes.funnel.values():
+                funnel.clear()
         for number, row in enumerate(reader, 1):
             if self.budget.clock() >= self.budget.end:
                 raise CollectorError("Prazo do feed", reason="csv_timeout")
@@ -686,13 +691,21 @@ class ShopeeFeedCollector:
                 total += 1
                 _bump(stats, "lidas")
                 normalized = {_norm_key(k): (v or "") for k, v in row.items() if k}
-                reason = _shopee_rejection(normalized, self.queries, self.min_rating,
-                                           self.categories, self.exclude)
+                routes = []
+                reason = _shopee_rejection(normalized, [] if self.routes else self.queries, self.min_rating,
+                                           None if self.routes else self.categories,
+                                           None if self.routes else self.exclude)
                 if not _brl(normalized):
                     reason = "moeda diferente de BRL"
+                common = reason
+                if self.routes:
+                    routes, reason = self.routes.classify(normalized, common, self.queries)
                 if reason is not None:
-                    if not reason.startswith(("fora", "categoria", "palavra")):
-                        _reject(self, normalized.get("itemid") or normalized.get("product_link"))
+                    key = (normalized.get("itemid") or normalized.get("product_link") or "").strip()
+                    deferred.pop(key, None)
+                    veto = common if self.routes else not reason.startswith(("fora", "categoria", "palavra"))
+                    if veto or key in products:
+                        _reject(self, key)
                     drops[reason] += 1
                     _bump(stats, reason)
                     if reason == "palavra de SHOPEE_EXCLUDE" and self.exclude:
@@ -700,18 +713,31 @@ class ShopeeFeedCollector:
                         if word is not None:
                             _bump(stats, f"excluido:{word}")
                     continue
-                product = _shopee_product(normalized, self.queries, self.min_rating,
-                                          self.categories, self.exclude)
+                product = _shopee_product(normalized, [], self.min_rating)
                 if product:
+                    if self.routes:
+                        product.enrichment["routes"] = routes
+                        deferred.pop(product.external_id, None)
+                        if self.routes.shadow and routes == ["achadinhos"]:
+                            products.pop(product.external_id, None)
+                            if len(deferred) < self.budget.policy.products:
+                                deferred[product.external_id] = product
+                            continue
                     if not self.budget.accept(product.external_id):
                         break
-                    products.append(product)
+                    products[product.external_id] = product
                     _bump(stats, "aceitos")
+        for key, product in deferred.items():
+            if len(self.budget.keys) >= self.budget.policy.products:
+                break
+            if self.budget.accept(key):
+                products[key] = product
+                _bump(stats, "aceitos")
         self.drops = drops
         if not total:
             raise _ShopeeFormat("rows")
         self.rows_read = total
-        return products
+        return list(products.values())
 
     @bounded
     def collect(self) -> list[Product]:
