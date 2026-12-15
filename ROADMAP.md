@@ -181,3 +181,5 @@ Classificação local e distribuição no diagnóstico implementadas. Cobertura 
 ### K.10.3.1 — Interpretação do feed
 
 Na primeira amostra real de 500 linhas relatada pelo proprietário, 445 listas de objetos não geraram atributos reconhecidos, 420 títulos ficaram sem família e só 20 das 499 descrições preenchidas passaram no teste antigo. O diagnóstico ampliado mede esses casos. Aguardar caminhos, tipos, rótulos e distribuição reais antes de mapear estruturas proprietárias ou rever a taxonomia. Vendas e reputação seguem sem confirmação. K.10.4 permanece pendente.
+### K.10.4
+Estimativa documental independente implementada. Calibrar utilidade por público e verificar o esquema interno do feed antes de usar novos atributos.

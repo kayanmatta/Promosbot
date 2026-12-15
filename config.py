@@ -162,6 +162,7 @@ class Settings:
     db_path: str = "promos.db"
     log_level: str = "INFO"
     log_file: str = ""
+    quality_weights: str = "20,20,15,25,10,10"
     ranking_mode: str = 'legacy'
     confidence_levels: str = '45,75'
     availability_policy: str = 'standard'
@@ -258,6 +259,7 @@ class Settings:
             log_level=_str(env, "LOG_LEVEL", "INFO").upper(),
             log_file=_str(env, "LOG_FILE"),
             downloads=Limits.from_env(env),
+            quality_weights=_str(env, "QUALITY_WEIGHTS", "20,20,15,25,10,10"),
             ranking_mode=_str(env, 'RANKING_MODE', 'legacy').lower(),
             confidence_levels=_str(env, 'CONFIDENCE_LEVELS', '45,75'),
             availability_policy=_str(env, 'AVAILABILITY_POLICY', 'standard').lower(),
@@ -326,6 +328,10 @@ class Settings:
             thresholds(self.confidence_levels)
         except ValueError:
             errors.append('CONFIDENCE_LEVELS inválido')
+        try:
+            weights(self.quality_weights)
+        except ValueError:
+            errors.append("QUALITY_WEIGHTS inválido")
         try:
             weights(self.finds_weights)
         except ValueError:
