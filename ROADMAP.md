@@ -138,3 +138,4 @@ Implementação planejada dos blocos F a J concluída tecnicamente. Permanecem p
 ## Bloco K — Auditoria corretiva
 
 - [x] K.1 Via histórica conservadora em intelligent e projeção em shadow.
+- [x] K.2 Revisão comercial e mínimos confirmados compartilhados.

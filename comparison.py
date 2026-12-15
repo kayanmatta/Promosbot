@@ -4,12 +4,12 @@ from dataclasses import dataclass, field
 
 import identity
 import matching
-from availability import availability, lifetime
-from commercial import instant
+from availability import availability
+from revalidation import commercial_review
 from discount_quality import Assessment, assess
 from main import latest_observations, valid_product
 from models import Product
-from pricing import Calculation, calculate
+from pricing import Calculation, calculate, lowest_confirmed
 
 
 @dataclass(frozen=True)
@@ -70,21 +70,25 @@ def compare(store, canonical_id, products, settings, now):
         if state not in ("available", "limited"):
             result.excluded[key] = f"Disponibilidade sem confirmação atual ({state})."
             continue
-        if any(data and data.verified_at and not now - lifetime(p, settings) <= instant(data.verified_at) <= now
-               for data in (p.terms, p.promotion)):
-            result.excluded[key] = "Verificação comercial fora da validade."
+        try:
+            check = commercial_review(p, settings, now)
+        except (ValueError, ArithmeticError, TypeError):
+            result.excluded[key] = "Condições inválidas."
             continue
-        candidates[identity.key(p)[0]] = (p, state)
+        if not check.allowed:
+            result.excluded[key] = check.reason
+            continue
+        candidates[identity.key(p)[0]] = (p, state, check.cost)
     members = _members(store.conn, canonical_id, list(candidates))
     if members:
         cutoff = min(candidates[k][0].fetched_at for k in members)
         history = store.history(canonical_id=canonical_id, before=cutoff)
-    for lookup, (p, state) in candidates.items():
+    for lookup, (p, state, reviewed) in candidates.items():
         if lookup not in members:
             result.excluded[p.dedupe_key] = "Anúncio ou variante sem associação compatível."
             continue
         try:
-            cost = calculate(p, now)
+            cost = reviewed or calculate(p, now)
             alternatives = tuple(calculate(p, now, payment=mode)
                                  for mode in ("cash", "pix", "installment_total")
                                  if cost.terms_verified and getattr(p.terms, mode) is not None)
@@ -96,7 +100,7 @@ def compare(store, canonical_id, products, settings, now):
         result.explanation = "Menos de duas fontes comparáveis."
         return result
     result.lowest_advertised = _minima(result.offers, "announced")
-    result.lowest_total = _minima(result.offers, "confirmed_total")
+    result.lowest_total = lowest_confirmed((k, v.cost) for k, v in result.offers.items())
     if not result.lowest_total:
         result.explanation = "Somente preços anunciados. Há frete desconhecido ou condição específica."
     else:

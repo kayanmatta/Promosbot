@@ -26,6 +26,12 @@ def review(product, settings, link, now, *, previous=None, failed=False):
             or settings.require_affiliate and not link.tracked
             or not allowed_url(product.source, link.url, affiliate=link.tracked)):
         return Review("invalid", "destination_or_product")
+    return commercial_review(product, settings, now, previous=previous)
+
+
+def commercial_review(product, settings, now, *, previous=None):
+    if product.refresh_failed:
+        return Review("temporary_failure", "source")
     state = availability(product, settings, now)
     if state in ("unavailable", "removed"):
         return Review("invalid", state)

@@ -10,7 +10,7 @@ import matching
 import ranking
 from availability import availability
 from price_analysis import summarize
-from pricing import calculate
+from pricing import calculate, lowest_confirmed
 from priority import Candidate, category, prioritize
 from revalidation import review
 
@@ -62,12 +62,14 @@ def evaluate(conn, ready, settings, now, metrics, failed=()):
     sales = defaultdict(list)
     reasons = Counter()
     products = []
+    costs = {}
     for p, _, link in ready:
         try:
             result = review(p, settings, link, now, failed=p.dedupe_key in failed)
             if not result.allowed:
                 reasons[result.status] += 1
                 continue
+            costs[p.dedupe_key] = result.cost or calculate(p, now)
             products.append(p)
             if p.sold_count is not None:
                 sales[p.source].append(p.sold_count)
@@ -76,29 +78,23 @@ def evaluate(conn, ready, settings, now, metrics, failed=()):
     for values in sales.values():
         values.sort()
     for p, canonical, level, recent in associations(conn, products, now):
-        try:
-            cost = calculate(p, now)
-        except (ValueError, ArithmeticError, TypeError):
-            reasons["calculo_invalido"] += 1
-            continue
+        cost = costs[p.dedupe_key]
         # Chave sintética só para agrupar isoladamente anúncios ainda sem vínculo.
         groups[canonical or "missing:" + p.dedupe_key].append(
             (p, canonical, level, recent, cost, availability(p, settings, now)))
     rows = []
     coverage = 0
     for group, hist in histories(conn, groups):
-        totals = [cost.confirmed_total for _, _, level, _, cost, stock in group
-                  if level == "alta" and stock in ("available", "limited")]
-        comparable = (len(totals) == len(group) and None not in totals
-                      and len({p.source for p, *_ in group}) > 1)
-        low = min(totals) if comparable else None
+        comparable = {p.dedupe_key: cost for p, _, level, _, cost, stock in group
+                      if level == "alta" and stock in ("available", "limited")}
+        winners = set(lowest_confirmed(comparable.items()))
         for p, canonical, level, recent, cost, stock in group:
             popularity = comparison = None
             values = sales[p.source]
             if p.sold_count is not None and len(values) > 1 and values[0] != values[-1]:
                 popularity = 100 * bisect_left(values, p.sold_count) / (len(values) - 1)
-            if comparable:
-                comparison = 100 if low == cost.confirmed_total else 25
+            if winners and p.dedupe_key in comparable:
+                comparison = 100 if p.dedupe_key in winners else 25
             grade = ranking.score(p, hist, cost, stock, settings, now,
                                   comparison=comparison, popularity=popularity)
             trust = ranking.confidence(p, hist, cost, stock, level, settings, now)

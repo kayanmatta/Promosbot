@@ -71,3 +71,13 @@ def calculate(product, now, *, payment=None, quantity=1, region=None):
     return Calculation(product.source, product.currency, price, reference, terms, verified, coupon,
                        status, payment, quantity, base, discount, subtotal, shipping, cashback,
                        None if conditional else total, total if conditional else None, conditional)
+
+
+def lowest_confirmed(entries):
+    """Entradas equivalentes previamente validadas com estoque explícito."""
+    costs = dict(entries)
+    if len({cost.source for cost in costs.values()}) < 2 or any(
+            cost.conditional or cost.confirmed_total is None for cost in costs.values()):
+        return ()
+    minimum = min(cost.confirmed_total for cost in costs.values())
+    return tuple(sorted(k for k, cost in costs.items() if cost.confirmed_total == minimum))
