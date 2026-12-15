@@ -47,6 +47,10 @@ def history(conn, *, before, listing_id=None, canonical_id=None, currency="BRL",
         JOIN observations o ON o.listing_id=l.id WHERE {field}=? AND o.currency=?
         AND o.observed_at>=? AND o.observed_at<? ORDER BY o.observed_at,l.id""",
                         (value, currency, start.isoformat(), end.isoformat()))
+    return summarize(rows, end, days, min_days, current, currency)
+
+
+def summarize(rows, end, days, min_days, current, currency):
     groups = defaultdict(list)
     low = high = latest = first = last = None
     count = 0

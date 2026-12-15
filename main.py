@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+import selection
 from destinations import allowed_url
 from affiliate import AffiliateLinkBuilder, Link
 
@@ -59,6 +60,7 @@ logger = logging.getLogger("promos")
 @dataclass
 class CycleReport:
     destinations: dict = field(default_factory=dict)
+    ranking: dict = field(default_factory=dict)
     reviews: Counter = field(default_factory=Counter)
     processing_errors: int = 0
     selected: int = 0
@@ -489,7 +491,19 @@ def run_cycle(
     remaining = settings.delivery_attempts_per_cycle
     last_attempt = store.destination_order()
     per_category: Counter = Counter()
-    for product, needed, link in ready:
+    consumed = set()
+    ordered = ready
+    if settings.ranking_mode != "legacy":
+        failed_keys = {p.dedupe_key for p, _, _ in ready if p.source in failed_sources and p.dedupe_key not in fresh}
+        report.ranking.update(mode=settings.ranking_mode, filtered=len(latest) - len(ready))
+        try:
+            ordered = selection.ordered(store.conn, ready, settings, now, report.ranking, consumed, failed_keys)
+        except ITEM_ERRORS as exc:
+            logger.warning("Ranking indisponível erro=%s", type(exc).__name__)
+            report.ranking["error"] = True
+            if settings.ranking_mode == "intelligent":
+                ordered = []
+    for product, needed, link in ordered:
         if not remaining or report.posted >= settings.max_posts_per_cycle:
             break
         category = (product.category_key if product.category_key != "other"
@@ -553,6 +567,8 @@ def run_cycle(
             finish_attempt(store, job, result, completed, settings.delivery_max_attempts)
             status = "unknown" if result.uncertain else "sent" if result.ok else "failed"
             report.destinations[label(name)][status] += 1
+            if result.uncertain or result.ok:
+                consumed.add(product.dedupe_key)
             if result.uncertain:
                 report.uncertain_sends += 1
                 logger.warning("Entrega incerta id=%d. Verifique antes de reenviar.", job)

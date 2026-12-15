@@ -161,6 +161,7 @@ class Settings:
     db_path: str = "promos.db"
     log_level: str = "INFO"
     log_file: str = ""
+    ranking_mode: str = 'legacy'
     confidence_levels: str = '45,75'
     ranking_weights: str = '35,25,15,10,10,5'
     freshness_minutes: str = "{}"
@@ -250,6 +251,7 @@ class Settings:
             log_level=_str(env, "LOG_LEVEL", "INFO").upper(),
             log_file=_str(env, "LOG_FILE"),
             downloads=Limits.from_env(env),
+            ranking_mode=_str(env, 'RANKING_MODE', 'legacy').lower(),
             confidence_levels=_str(env, 'CONFIDENCE_LEVELS', '45,75'),
             ranking_weights=_str(env, 'RANKING_WEIGHTS', '35,25,15,10,10,5'),
             freshness_minutes=_str(env, "SOURCE_FRESHNESS_MINUTES", "{}"),
@@ -340,6 +342,8 @@ class Settings:
                 errors.append("WHATSAPP_ENABLED=true exige WHATSAPP_API_URL, WHATSAPP_INSTANCE e WHATSAPP_TARGETS")
         if self.whatsapp_mode not in {"evolution", "baileys"}:
             errors.append(f"WHATSAPP_MODE inválido: {self.whatsapp_mode}")
+        if self.ranking_mode not in ('legacy', 'shadow', 'intelligent'):
+            errors.append('RANKING_MODE inválido')
         if self.sort_by not in {"score", "vendas"}:
             errors.append(f"SORT_BY inválido: {self.sort_by} (use score ou vendas)")
         if self.log_level not in {"DEBUG", "INFO", "WARNING", "ERROR"}:

@@ -122,3 +122,4 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] I.1 Pontuação explicável em seis dimensões. Pesos experimentais.
 - [x] I.2 Confiança independente e cobertura das evidências.
 - [x] I.3 Prioridade, diversidade e equivalência por rodada.
+- [x] I.4 Modos legacy, shadow e intelligent. Calibração comercial pendente. Motor de achadinhos separado no Bloco J.
