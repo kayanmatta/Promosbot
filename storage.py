@@ -12,7 +12,7 @@ import math
 import sqlite3
 import statistics
 from dataclasses import asdict
-from commercial import Coupon, Terms
+from commercial import Availability, Coupon, Terms
 from datetime import datetime, timedelta, timezone
 from itertools import islice
 from pathlib import Path
@@ -49,6 +49,9 @@ def _serialize_product(product: Product) -> str:
             "source_category_id": product.source_category_id,
             "category_key": product.category_key,
             "identity": identity.attributes(product.identity),
+            "availability": asdict(product.availability) if product.availability else None,
+            "cached": product.cached,
+            "refresh_failed": product.refresh_failed,
             "terms": asdict(product.terms) if product.terms else None,
             "promotion": asdict(product.promotion) if product.promotion else None,
             "seller": product.seller,
@@ -86,6 +89,9 @@ def _deserialize_product(raw: str) -> Product | None:
             source_category_id=data.get("source_category_id"),
             category_key=data.get("category_key"),
             identity=identity.attributes(data.get("identity")),
+            availability=Availability(**data["availability"]) if data.get("availability") is not None else None,
+            cached=data.get("cached", False),
+            refresh_failed=data.get("refresh_failed", False),
             terms=Terms(**data["terms"]) if data.get("terms") is not None else None,
             promotion=Coupon(**data["promotion"]) if data.get("promotion") is not None else None,
             seller=data.get("seller"),

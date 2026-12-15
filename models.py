@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from commercial import Coupon, Terms
+from commercial import Availability, Coupon, Terms
 from categories import LABELS, classify
 from destinations import allowed_url
 
@@ -43,6 +43,9 @@ class Product:
     terms: Terms | None = None
     seller: str | None = None
     commercial_error: bool = False
+    availability: Availability | None = None
+    cached: bool = field(default=False, compare=False)
+    refresh_failed: bool = field(default=False, compare=False)
 
     def __post_init__(self):
         if not isinstance(self.category_key, str) or self.category_key not in LABELS:

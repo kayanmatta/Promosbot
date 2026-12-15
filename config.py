@@ -8,6 +8,7 @@ from typing import Mapping
 
 from affiliate import validate_templates
 from limits import Limits
+from availability import freshness
 from collection_budget import Policy
 from discovery import configured
 
@@ -159,6 +160,7 @@ class Settings:
     db_path: str = "promos.db"
     log_level: str = "INFO"
     log_file: str = ""
+    freshness_minutes: str = "{}"
     category_queries: str = "{}"
     watchlist: str = "[]"
     collection: Policy = field(default_factory=Policy)
@@ -245,6 +247,7 @@ class Settings:
             log_level=_str(env, "LOG_LEVEL", "INFO").upper(),
             log_file=_str(env, "LOG_FILE"),
             downloads=Limits.from_env(env),
+            freshness_minutes=_str(env, "SOURCE_FRESHNESS_MINUTES", "{}"),
             category_queries=_str(env, "CATEGORY_QUERIES", "{}"),
             watchlist=_str(env, "WATCHLIST", "[]"),
             collection=Policy(
@@ -301,6 +304,10 @@ class Settings:
 
     def validate(self, dry_run: bool = False) -> list[str]:
         errors = self.downloads.errors() + self.collection.errors()
+        try:
+            freshness(self.freshness_minutes)
+        except (ValueError, RecursionError):
+            errors.append("SOURCE_FRESHNESS_MINUTES inválida")
         try:
             configured(self.category_queries, self.watchlist)
         except (TypeError, ValueError, OverflowError, RecursionError):

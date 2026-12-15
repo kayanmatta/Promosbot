@@ -31,6 +31,7 @@ from collectors import (
     ShopeeFeedCollector,
     excluded_word,
 )
+from availability import availability, expires_at, publishable
 from collection_budget import Budget
 from discovery import Planner, configured
 from config import Settings, _restrict_permissions
@@ -290,12 +291,6 @@ def discount_breakdown(products: list[Product], settings: Settings) -> Counter:
     return counts
 
 
-def expires_at(product: Product, settings: Settings) -> datetime:
-    feed = product.source in settings.awin_feeds or (product.source == "shopee" and settings.shopee_feed_url)
-    minutes = settings.feed_max_age_minutes if feed else settings.backlog_max_age_minutes
-    return product.fetched_at + timedelta(minutes=minutes)
-
-
 def identifiable(item):
     if not isinstance(item, Product):
         return False
@@ -341,7 +336,7 @@ def _eligible(best, store, channel_names, settings, now):
         if not valid_product(product) or product.recheck_after:
             continue
         try:
-            if now > expires_at(product, settings):
+            if not publishable(availability(product, settings, now)):
                 continue
             if not settings.min_discount_pct <= product.discount_pct <= settings.max_discount_pct:
                 continue
@@ -440,14 +435,21 @@ def run_cycle(
     saved.extend(item for item in backlog if valid_product(item) and item.dedupe_key not in known)
     latest = latest_observations(products, saved, now)
     held = []
+    blocked = set()
+    retired = set()
     for prior in saved:
         observation = latest[prior.dedupe_key]
-        if not valid_product(observation) and not observation.unavailable:
+        state = availability(observation, settings, now) if valid_product(observation) else None
+        if observation.unavailable or state in ("removed", "unavailable"):
+            retired.add(prior.dedupe_key)
+        elif not publishable(state):
+            blocked.add(prior.dedupe_key)
             held.append(replace(prior, recheck_after=observation.fetched_at))
     candidates = _eligible(latest, store, list(by_name), settings, now)
     report.candidates = len(candidates)
 
-    store.record_prices(filter(valid_product, products))
+    store.record_prices(p for p in products if valid_product(p) and not p.cached
+                        and (not p.availability or publishable(availability(p, settings, now))))
 
     ready = []
     for product, needed in candidates:
@@ -472,7 +474,7 @@ def run_cycle(
     refreshed = {p.dedupe_key for p in products if valid_product(p)
                  and p.dedupe_key in known and latest[p.dedupe_key] is p}
     store.stage(((p, names, expires_at(p, settings)) for p, names, _ in ready), now,
-                superseded=(refreshed - selected_keys) | {k for k in known if latest[k].unavailable},
+                superseded=(refreshed - selected_keys - blocked) | retired,
                 held=held)
     remaining = settings.delivery_attempts_per_cycle
     last_attempt = store.destination_order()

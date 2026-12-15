@@ -140,9 +140,35 @@ class Terms:
                 raise ValueError("Preço inválido")
 
 
+@dataclass(frozen=True)
+class Availability:
+    state: str
+    origin: str
+    checked_at: str | None = None
+    expires: str | None = None
+    variant: str | None = None
+    region: str | None = None
+    confidence: str = "reported"
+
+    def __post_init__(self):
+        if self.state not in ("available", "unavailable", "limited", "presale", "unknown", "removed", "stale"):
+            raise ValueError("Disponibilidade inválida")
+        if self.confidence not in ("reported", "verified", "unknown"):
+            raise ValueError("Confiança inválida")
+        label(self.origin)
+        for text in (self.variant, self.region):
+            if text is not None:
+                label(text)
+        for stamp in (self.checked_at, self.expires):
+            if stamp is not None:
+                instant(stamp)
+
+
 def attach(product, item):
     """Um erro de contrato não deve liberar um preço anterior da fila."""
     try:
+        if item.get("availability") is not None:
+            product.availability = Availability(**item["availability"])
         if item.get("terms") is not None:
             product.terms = Terms(**item["terms"])
         if item.get("seller") is not None:

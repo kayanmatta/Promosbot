@@ -76,6 +76,8 @@ O JSON próprio autorizado aceita `seller` e `promotion` conforme [Coupon](comme
 
 Em `terms`, o JSON próprio pode declarar `origin`, `verified_at`, `cash`, `pix`, `installment_total`, `shipping`, `shipping_region`, `cashback` e `included_coupon`. Use valores decimais com ponto. Só informe parcelamento pelo total. Consulte `pricing.calculate(produto, instante)` para o detalhamento. Frete ausente deixa o total indefinido.
 
+A configuração `SOURCE_FRESHNESS_MINUTES={}` mantém os prazos atuais. Por exemplo, `{"mercadolivre":15}` limita essa fonte a 15 minutos. Aceita inteiros de 1 a 43.200 e nunca estende o prazo da fila. O JSON próprio admite `availability` conforme [Availability](commercial.py).
+
 ## Identidade local
 
 O JSON próprio pode fornecer `identity` com campos de [identity.py](identity.py). Envie EAN ou GTIN como texto, preservando zeros iniciais. Atributos ausentes são permitidos. A coleta não pressupõe campos novos das lojas.

@@ -73,7 +73,7 @@ A integração na branch `main` preservou a página existente em `docs/index.htm
 - [x] G.2 — Associar anúncios por evidências estruturadas compatíveis. Ampliar cobertura depende de dados das fontes.
 - [x] G.3 — Histórico analítico por anúncio e produto com retenção e controle de cache.
 - [x] Consultar extremos observados por janela.
-- [ ] Avaliar estoque e preço efetivo antes de comparar condições comerciais.
+- [x] H.3 — Disponibilidade, cache e validade por fonte.
 - [x] G.4 — Sinais explicáveis de desconto para revisão. Calibração comercial pendente.
 - [ ] Avaliar ofertas sem preço original.
 - [ ] Equilibrar o ranking considerando a confiança nos dados.

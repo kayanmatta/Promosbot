@@ -131,6 +131,10 @@ A fila armazena os campos opcionais no JSON do schema 8. A fonte autorizada info
 
 Valores em BRL usam Decimal a partir da representação textual. Preço unitário, frete e abatimento são arredondados para centavos com ROUND_HALF_UP. Multiplica-se o preço unitário pela quantidade e aplica-se no máximo um cupom, limitado ao subtotal e ao teto informado. O mínimo deve ser atendido. Uma modalidade alternativa exige evidência de combinação para acumular cupom. Cupom já incluído não incide novamente. O frete informado vale para uma unidade e a região indicada. Cashback é mostrado à parte. Sem frete conhecido há apenas subtotal. Modalidades específicas e benefícios restritos são condicionais. A memória não altera o histórico anunciado.
 
+### Estoque e atualidade
+
+Awin usa in_stock explícito, Mercado Livre usa available_quantity e KaBuM usa available. Shopee não confirma estoque no leitor atual. Cache mantém a hora de leitura e sinaliza falha de atualização separadamente. A idade decorre da coleta original e da última verificação, prevalecendo o limite mais curto. O JSON próprio aceita estado, origem, confiança, verificação, vencimento, região e variante por MPN. Ausência de sinal mantém o comportamento legado. Região sem confirmação, variante divergente, pré-venda e leitura vencida suspendem a seleção. Remoção ou indisponibilidade explícita encerra pendências. Os campos são opcionais no payload existente.
+
 ## Arquitetura pretendida
 
 A [visão](PRODUCT_VISION.md) propõe módulos lógicos. Engine e motor de achadinhos compartilhariam observações com rankings distintos. Admin controlaria regras de destino e a fila pela API autenticada. Public consumiria apenas dados publicados. Studio usaria seleções revisadas e imagens autorizadas. Analytics associaria eventos à publicação e à campanha, preservando a origem de cada confirmação.

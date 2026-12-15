@@ -14,7 +14,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import wraps
-from commercial import attach
+from commercial import Availability, attach
 from discovery import Planner
 from identity import attributes
 from collection_budget import Budget, Policy, active, Exhausted
@@ -236,6 +236,7 @@ def _awin_product(
         original_price=original,
         image_url=row.get("aw_image_url") or row.get("merchant_image_url") or None,
         affiliate_url=affiliate_url,
+        availability=Availability("available", "awin") if row.get("in_stock", "").lower() in ("1", "yes", "true") else None,
         category=_category(row.get("merchant_category") or row.get("category_name")),
         source_category_id=_category(row.get("category_id")),
     )
@@ -271,6 +272,7 @@ class AwinFeedCollector:
         self.planner.metrics["feed"] += 1
         self.stale_seconds = 0
         now = self._clock()
+        refreshed = False
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
             try:
                 raw = _request(self, self.feed_url)
@@ -282,7 +284,7 @@ class AwinFeedCollector:
                 if self._cache is None:
                     raise CollectorError(f"feed da Awin falhou: {type(exc).__name__}") from None
                 logger.warning("%s: feed falhou, usando cache anterior (%s)", self.source, type(exc).__name__)
-                return self._as_fresh(self._cache)
+                return self._as_fresh(self._cache, True, True)
             stats: dict[str, int] = {"lidas": len(rows)}
             drops: Counter = Counter()
             products = []
@@ -309,19 +311,20 @@ class AwinFeedCollector:
             self.last_stats = stats
             self.drops = drops
             self._cache_partial = self.budget.truncated
+            refreshed = True
             self._cache = products
             self._cached_at = now
             logger.info(
                 "%s: %d linhas no feed, %d aceitas. Descartes: %s",
                 self.source, len(rows), len(products), _format_drops(drops),
             )
-        return self._as_fresh(self._cache)
+        return self._as_fresh(self._cache, not refreshed)
 
     @staticmethod
-    def _as_fresh(products: list[Product]) -> list[Product]:
+    def _as_fresh(products: list[Product], cached=False, failed=False) -> list[Product]:
         # Cópia com o fetched_at ORIGINAL (hora da leitura do feed): dado em cache
         # não "rejuvenesce" a cada ciclo. Quem limita a idade é FEED_MAX_AGE_MINUTES.
-        return [replace(p) for p in products]
+        return [replace(p, cached=cached, refresh_failed=failed) for p in products]
 
 
 # ---------------------------------------------------------------- Mercado Livre
@@ -497,6 +500,8 @@ def _product_from_item(source: str, item: dict[str, Any], id_key: str, title_key
         original_price=parse_brl(item.get(original_key)),
         image_url=item.get(image_key) or None,
         sold_count=parse_sold(item.get("sold_quantity")),
+        availability=Availability("available", source) if type(item.get("available_quantity")) is int
+        and item["available_quantity"] > 0 else None,
         category=_category(item.get("category_name") or item.get("category")),
         source_category_id=_category(item.get("category_id")),
     )
@@ -671,6 +676,7 @@ class ShopeeFeedCollector:
         self.planner.metrics["feed"] += 1
         self.stale_seconds = 0
         now = self._clock()
+        refreshed = False
         if self._cache is None or now - self._cached_at >= self.refresh_seconds:
             try:
                 stats: dict[str, int] = {}
@@ -680,16 +686,17 @@ class ShopeeFeedCollector:
                 if self._cache is None:
                     raise CollectorError(f"feed da Shopee falhou: {type(exc).__name__}") from None
                 logger.warning("Shopee: feed falhou, usando cache anterior (%s)", type(exc).__name__)
-                return AwinFeedCollector._as_fresh(self._cache)
+                return AwinFeedCollector._as_fresh(self._cache, True, True)
             self.last_stats = stats
             self._cache_partial = self.budget.truncated
+            refreshed = True
             self._cache = products
             self._cached_at = now
             logger.info(
                 "Shopee: %d linhas no feed, %d passaram nos filtros. Descartes: %s",
                 self.rows_read, len(products), _format_drops(self.drops),
             )
-        return AwinFeedCollector._as_fresh(self._cache)
+        return AwinFeedCollector._as_fresh(self._cache, not refreshed)
 
 
 # ---------------------------------------------------------------- KaBuM (API interna, NÃO oficial)
@@ -771,6 +778,7 @@ class KabumCollector:
             price=final_price,
             original_price=parse_brl(attrs.get("price") or offer.get("price")),
             image_url=_photo_url(attrs),
+            availability=Availability("available", "kabum") if attrs.get("available") is True else None,
             category=_category(attrs.get("category_name") or attrs.get("category")),
             source_category_id=_category(attrs.get("category_id")),
             note=f"Cupom: {stamp_title}" if stamp_title else None,
@@ -819,7 +827,7 @@ class GenericJsonCollector:
                     "original_price", "image_url",
                 )
                 if not product:
-                    _reject(self, item.get("id") or item.get("url"))
+                    _reject(self, item.get("id") or item.get("url"), unavailable=item.get("available_quantity") == 0)
                 if product and matches_queries(product.title, self.queries):
                     product.identity = attributes(item.get('identity'))
                     attach(product, item)
