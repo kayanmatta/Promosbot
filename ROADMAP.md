@@ -175,3 +175,6 @@ A partir de M, entregar cada funcionalidade com banco, API, interface, seguranç
 ### K.10.2 — Diagnóstico e enriquecimento Shopee
 
 Diagnóstico agregado e evidências locais implementados com fixtures. Confirmar o formato real de global_item_attributes e a disponibilidade de contagens e variantes antes de ampliar mapeamentos ou usar esses sinais na seleção.
+### K.10.3 — Famílias comerciais
+
+Classificação local e distribuição no diagnóstico implementadas. Cobertura inicial de áudio pessoal, vestíveis, armazenamento, periféricos, games, iluminação, organização, decoração, cozinha, eletrodomésticos, ferramentas e pets. Medir cobertura e erros em amostra revisada antes de considerar grupos para diversidade. Ranking e política de publicação permanecem independentes.

@@ -87,3 +87,8 @@ class DiagnosticTests(unittest.TestCase):
     def test_exclusive(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             main(["--shopee-diagnose", "--telegram-test"])
+
+    def test_family_report(self):
+        code, report = self.execute(b"title,price\nFone SECRET,10\nFone XYZ,20\n")
+        self.assertEqual(code, 0)
+        self.assertIn("'earphones': 2", report)

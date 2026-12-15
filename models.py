@@ -56,6 +56,11 @@ class Product:
             self.category_key = classify(self.title, self.category)
 
     @property
+    def commercial_family(self):
+        from families import classify_family
+        return classify_family(self.title, self.category)
+
+    @property
     def discount_pct(self) -> float:
         if not self.original_price or self.original_price <= self.price:
             return 0.0

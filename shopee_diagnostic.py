@@ -9,6 +9,7 @@ from collectors import CollectorError, ShopeeFeedCollector, _norm_key, _ShopeeFo
 from config import Settings
 from content_readiness import image_reference
 from destinations import allowed_url
+from families import classify_family
 from limits import feed_content, limits
 from outbound import parse_url
 from shopee_evidence import ATTRIBUTE, CATEGORY_IDS, enrich, field_name, scalar
@@ -70,6 +71,7 @@ class Diagnostic(ShopeeFeedCollector):
             raise _ShopeeFormat("header")
         types = {k: Counter() for k in keys}
         valid = Counter()
+        families = Counter()
         conflicts = Counter()
         attributes = Counter()
         malformed = 0
@@ -85,6 +87,7 @@ class Diagnostic(ShopeeFeedCollector):
                 malformed += 1
                 continue
             row = dict(zip(keys, (v.strip() for v in values)))
+            families[classify_family(row.get('title')).family] += 1
             evidence = enrich(row)
             conflicts.update(evidence["ambiguous"])
             attributes.update(k for k, v in evidence["explicit"].items()
@@ -104,6 +107,7 @@ class Diagnostic(ShopeeFeedCollector):
                   f"• válidos {valid[key]} • tipos {dict(types[key])}")
         print("Atributos estruturados reconhecidos", dict(attributes))
         print("Ambiguidades", dict(conflicts))
+        print("Famílias comerciais", dict(families))
         return []
 
 
