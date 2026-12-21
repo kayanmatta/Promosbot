@@ -159,7 +159,8 @@ class Diagnostic(Fixture):
         buffer = io.BytesIO()
         with patch("shopee_status.Settings.from_env", return_value=self.cfg), patch("sys.stdout") as out:
             out.buffer = buffer
-            code = main(["--shopee-sources"])
+            from shopee_status import run
+            code = run()
         text = buffer.getvalue().decode("utf-8")
         for private in ("secret", "example.org", "token", "https://"):
             self.assertNotIn(private, text)
@@ -220,7 +221,10 @@ class Safety(Fixture):
         cfg = Settings.from_env({"SHOPEE_FEEDS": """[{"id":"br","parts":[
             "https://example.org/a","https://example.org/b"]}]""", "COLLECT_INTERVAL":"0",
             "SHOPEE_FEED_URL":"https://example.org/c", "FINDS_MODE":"active"}, dotenv=None)
-        source, = [s for s in build_collectors(cfg, diagnostic=True) if s.source == "shopee"]
+        from shopee_multi import MultiFeed
+        for diagnostic in (True, False):
+            self.assertFalse(any(s.source == "shopee" for s in build_collectors(cfg, diagnostic=diagnostic)))
+        source = MultiFeed(cfg, "hibrido")  # somente diagnóstico explícito
         self.addCleanup(source.close)
         self.http.side_effect = [response(self.item), response(row(2, "Organizador de cozinha"))]
         self.assertEqual(len(source.collect()), 2)
@@ -261,5 +265,6 @@ class Safety(Fixture):
         cfg = Settings.from_env({"SHOPEE_FEED_URL":"https://example.org/a"}, dotenv=None)
         self.http.return_value = response(self.item)
         with patch("shopee_status.Settings.from_env", return_value=cfg), patch("sys.stdout", io.StringIO()) as out:
-            self.assertEqual(main(["--shopee-sources"]), 0)
+            from shopee_status import run
+            self.assertEqual(run(), 0)
             self.assertIn("legacy.1", out.getvalue())

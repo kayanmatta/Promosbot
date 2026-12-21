@@ -1,0 +1,10 @@
+{
+  "intervalo_minutos": 1,
+  "hora_inicio": 8,
+  "hora_fim": 22,
+  "desconto_min": 20,
+  "nota_min": 4.3,
+  "vendidos_min": 20,
+  "exigir_qualidade": true,
+  "limite_dia": 0
+}

@@ -1,0 +1,23 @@
+.automation-refresh{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;background:white;padding:10px 14px;font-weight:600;cursor:pointer}
+.automation-note{display:flex;align-items:center;gap:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:white;margin:18px 0;color:var(--muted)}
+.automation-note b{color:var(--ink)}
+.automation-note p{margin:4px 0 0;font-size:13px}
+.automation-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.automation-panel{padding:22px}
+.automation-panel h2{font-size:18px;margin-bottom:6px}
+.automation-panel>p{font-size:13px;margin-bottom:12px;color:var(--muted)}
+.automation-row{display:flex;justify-content:space-between;gap:16px;align-items:center;border-top:1px solid var(--line);padding:13px 0;font-size:14px}
+.automation-row span:last-child{text-align:right}
+@media(max-width:760px){.automation-grid{grid-template-columns:1fr}.automation-panel{padding:16px}.automation-refresh{padding:8px}.automation-metrics .metric{min-width:0}}
+
+.automation-preview{margin-top:16px}.automation-offer{border-top:1px solid var(--line);padding:12px 0}.automation-offer summary{cursor:pointer;overflow-wrap:anywhere}.automation-offer summary span{margin-left:12px;color:var(--muted)}.automation-offer pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f7f6fa;border-radius:8px;padding:12px}.automation-url{overflow-wrap:anywhere;font-size:13px}
+
+.kw-botoes{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+.kw-botoes button{border:1px solid var(--line);border-radius:10px;background:white;padding:10px 14px;font-weight:600;cursor:pointer}
+.kw-botoes button:disabled{opacity:.45;cursor:wait}
+.kw-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px}
+.kw-grade label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.kw-grade input,.kw-grade select{border:1px solid var(--line);border-radius:8px;padding:9px;background:white;color:var(--ink)}
+.kw-oferta{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:12px 0;font-size:14px}
+.kw-oferta img{object-fit:cover;border-radius:8px}
+.kw-log{background:#f7f6fa;border-radius:8px;padding:12px;height:230px;overflow:auto;white-space:pre-wrap;font-size:13px}

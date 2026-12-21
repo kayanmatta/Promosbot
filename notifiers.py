@@ -26,6 +26,58 @@ from utils import HttpError, open_url, redact, retry_after
 logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent
+SESSION_LEASE_PATH = ROOT / "whatsapp-test" / "session.lease"
+
+
+class _SessionLease:
+    """Cross-process lease for the single paired WhatsApp session."""
+
+    def __init__(self, timeout: float):
+        self.timeout = timeout
+        self.file = None
+
+    def acquire(self) -> None:
+        self.file = SESSION_LEASE_PATH.open("a+b")
+        if os.name == "nt":
+            import msvcrt
+            if SESSION_LEASE_PATH.stat().st_size == 0:
+                self.file.write(b"0")
+                self.file.flush()
+            operation = msvcrt.LK_NBLCK
+        else:
+            import fcntl
+            operation = fcntl.LOCK_EX | fcntl.LOCK_NB
+
+        deadline = time.monotonic() + self.timeout
+        while True:
+            try:
+                self.file.seek(0)
+                if os.name == "nt":
+                    msvcrt.locking(self.file.fileno(), operation, 1)
+                else:
+                    fcntl.flock(self.file.fileno(), operation)
+                return
+            except (OSError, BlockingIOError):
+                if time.monotonic() >= deadline:
+                    self.release()
+                    raise TimeoutError("WhatsApp está ocupado por outra operação")
+                time.sleep(0.1)
+
+    def release(self) -> None:
+        if self.file is None:
+            return
+        try:
+            self.file.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(self.file.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.file.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        self.file.close()
+        self.file = None
 
 
 @dataclass(frozen=True)
@@ -212,11 +264,15 @@ def worker_environment() -> dict[str, str]:
     return env
 
 
-class BaileysWorker:
-    """Mantém UMA conexão Baileys aberta (whatsapp-test/worker.mjs) e envia pedidos por JSON linha a linha.
+class BaileysWorkerLocal:
+    """Worker LOCAL (dono da sessao): mantem UMA conexao Baileys aberta
+    (whatsapp-test/worker.mjs) e envia pedidos por JSON linha a linha.
 
-    Antes, cada mensagem abria uma conexão nova. Isso aumenta o risco de o WhatsApp
-    desconfiar do número. Aqui a conexão é reaproveitada e reiniciada só quando cai.
+    Quem deve criar este e so o servico unico do admin
+    (kw_whatsapp_service) ou, sem servico, um processo sozinho com o
+    lease. Todo o resto usa BaileysWorker(), que vira cliente do
+    servico quando ele esta de pe — postagem e captura na mesma
+    sessao, sem um processo substituir a conexao do outro.
     """
 
     def __init__(
@@ -224,19 +280,28 @@ class BaileysWorker:
         workdir: Path | None = None,
         *,
         command: list[str] | None = None,
+        allowed_targets: list[str] | None = None,
         ready_timeout: float = 120.0,
         request_timeout: float = 120.0,
+        lease_timeout: float = 15.0,
         secrets: list[str] | None = None,
+        allowed_coupon_groups: list[str] | None = None,
+        diag_log=None,
     ) -> None:
         self.workdir = Path(workdir or ROOT / "whatsapp-test")
         self.command = command or ["node", "worker.mjs"]
+        self.allowed_targets = tuple(allowed_targets or ())
         self.ready_timeout = ready_timeout
         self.request_timeout = request_timeout
+        self.lease_timeout = lease_timeout
         self.secrets = list(secrets or [])
+        self.allowed_coupon_groups = tuple(allowed_coupon_groups or ())
+        self._session_lease: _SessionLease | None = None
         self._proc: subprocess.Popen | None = None
         self._lines: queue.Queue | None = None
         self._next_id = 0
         self._lock = threading.Lock()
+        self._diag_log = diag_log
 
     # -- processo ------------------------------------------------------
     def _alive(self) -> bool:
@@ -249,15 +314,29 @@ class BaileysWorker:
 
     def _stderr_reader(self, proc: subprocess.Popen) -> None:
         for line in proc.stderr:  # type: ignore[union-attr]
-            if line.strip():
-                logger.debug("Baileys escreveu em stderr")
+            texto = line.strip()
+            if texto:
+                # Diag do worker ([worker] ...) era descartado: sem
+                # ele, morte do node virava "encerrou" sem causa.
+                if self._diag_log is not None:
+                    try:
+                        self._diag_log(f"WhatsApp worker: {texto[:200]}")
+                    except Exception:
+                        pass
+                else:
+                    logger.info("Baileys stderr: %s", texto[:200])
 
     def _start(self) -> None:
         self.close()
+        lease = _SessionLease(self.lease_timeout)
+        lease.acquire()
+        self._session_lease = lease
         proc = subprocess.Popen(
             self.command,
             cwd=self.workdir,
-            env=worker_environment(),
+            env={**worker_environment(),
+                 "PROMO_ALLOWED_TARGETS": json.dumps(self.allowed_targets),
+                 "PROMO_COUPON_ALLOWED_GROUPS": json.dumps(self.allowed_coupon_groups)},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -280,7 +359,12 @@ class BaileysWorker:
                 logger.info("WhatsApp (Baileys) conectado")
                 return
             if message.get("event") == "error":
-                raise RuntimeError(message.get("error", "erro ao iniciar o WhatsApp"))
+                # worker.mjs emite category (session_missing,
+                # session_logged_out, session_replaced...): preservar
+                # para o servico/captador distinguirem a causa.
+                raise RuntimeError(message.get("category")
+                                   or message.get("error")
+                                   or "erro ao iniciar o WhatsApp")
 
     def _next_message(self, deadline: float) -> dict:
         remaining = deadline - time.monotonic()
@@ -291,7 +375,9 @@ class BaileysWorker:
         except queue.Empty as exc:
             raise TimeoutError("WhatsApp não respondeu a tempo") from exc
         if line is None:
-            raise RuntimeError("worker do WhatsApp encerrou")
+            raise RuntimeError(
+                "worker do WhatsApp encerrou "
+                f"(codigo {self._proc.poll() if self._proc else '?'})")
         if not line:
             return {}
         try:
@@ -329,6 +415,9 @@ class BaileysWorker:
         self._proc = None
         self._lines = None
         if proc is None:
+            if self._session_lease is not None:
+                self._session_lease.release()
+                self._session_lease = None
             return
         try:
             if proc.stdin and proc.poll() is None:
@@ -347,6 +436,40 @@ class BaileysWorker:
                 except OSError:
                     pass
         self._threads = []
+        if self._session_lease is not None:
+            self._session_lease.release()
+            self._session_lease = None
+
+
+def BaileysWorker(workdir: Path | None = None, **kwargs):
+    """Compativel com o uso antigo, mas cliente do servico unico.
+
+    Com o admin aberto, devolve WhatsAppServiceClient (request/close/
+    _alive iguais; close nao mata o worker do dono). Sem servico
+    (admin fechado, CLI manual, service.json velho) ou com
+    KW_WA_OWNER=1/comando customizado, devolve o worker local com
+    lease, o comportamento antigo. Se o servico cair antes do
+    despacho, o cliente cai para o local sozinho.
+    """
+    if os.environ.get("KW_WA_OWNER") != "1" and not kwargs.get("command"):
+        try:
+            from kw_whatsapp_service import cliente_se_disponivel
+            service_file = (Path(workdir) / "service.json"
+                            if workdir else None)
+            cliente = cliente_se_disponivel(
+                service_file=service_file,
+                allowed_targets=kwargs.get("allowed_targets"),
+                allowed_coupon_groups=kwargs.get("allowed_coupon_groups"),
+                request_timeout=kwargs.get("request_timeout", 120.0),
+                secrets=kwargs.get("secrets"),
+                local_factory=lambda: BaileysWorkerLocal(workdir, **kwargs),
+            )
+            if cliente is not None:
+                return cliente
+        except Exception:
+            logger.debug("Servico unico do WhatsApp indisponivel; "
+                         "usando worker local")
+    return BaileysWorkerLocal(workdir, **kwargs)
 
 
 class BaileysWhatsAppChannel:
@@ -357,7 +480,7 @@ class BaileysWhatsAppChannel:
         target: str,
         *,
         dry_run: bool = False,
-        worker: BaileysWorker | None = None,
+        worker=None,  # BaileysWorkerLocal ou cliente do servico
         secrets: list[str] | None = None,
     ) -> None:
         self.target = target
@@ -373,12 +496,36 @@ class BaileysWhatsAppChannel:
             return SendResult(ok=True, dry_run=True)
         if self.worker is None:
             return SendResult(False, "worker do WhatsApp não configurado")
-        response = self.worker.request(
-            {"cmd": "send", "to": self.target, "text": text, "imageUrl": image_url or "",
-             "imageLimit": limits.get().image_bytes, "imageSeconds": min(45, limits.get().timeout_seconds)}
-        )
+        pedido = {"cmd": "send", "to": self.target, "text": text,
+                  "imageUrl": image_url or "",
+                  "imageLimit": limits.get().image_bytes,
+                  "imageSeconds": min(45, limits.get().timeout_seconds)}
+        response = self.worker.request(pedido)
+        # "Ocupado" (lease de outro processo, ex.: captador com worker
+        # local) nao e recusa final: nada foi despachado, entao espera
+        # e tenta de novo com teto. Incerto NUNCA repete (duplicaria).
+        for espera in (5, 15, 30):
+            erro = str(response.get("error") or "").lower()
+            if (response.get("ok") is True or response.get("uncertain")
+                    or response.get("permanent")
+                    or ("ocupado" not in erro and "lease" not in erro)):
+                break
+            logger.info("WhatsApp ocupado; postagem aguarda %ss e "
+                        "tenta de novo", espera)
+            time.sleep(espera)
+            # Servico unico pode ter subido nesse meio-tempo: prefere
+            # ele ao worker local que disputava o lease.
+            try:
+                from kw_whatsapp_service import cliente_se_disponivel
+                cliente = cliente_se_disponivel(
+                    allowed_targets=[self.target], secrets=self.secrets)
+            except Exception:
+                cliente = None
+            if cliente is not None:
+                self.worker = cliente
+            response = self.worker.request(pedido)
         identifier = _message_id(response.get("message_id"))
-        if response.get("ok") is True and not response.get("uncertain"):
+        if identifier and response.get("ok") is True and not response.get("uncertain"):
             return SendResult(True, message_id=identifier)
         error = redact(str(response.get("error", "erro desconhecido")), self.secrets)
         return SendResult(False, error, permanent=bool(response.get("permanent")),

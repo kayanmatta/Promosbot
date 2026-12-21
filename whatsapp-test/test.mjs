@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+﻿import { existsSync, readFileSync } from 'node:fs'
 import { protectSession } from './session.mjs'
 import { downloadImage } from './image.mjs'
 
@@ -38,11 +38,25 @@ async function connect() {
     printQRInTerminal: false,
   })
   sock.ev.on('creds.update', saveCreds)
+  let pairingRequested = false
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Timeout esperando o QR ser escaneado (2 min). Rode de novo.')), 120000)
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update
-      if (qr) {
+      if (qr && process.env.WA_PAIR_PHONE && !state.creds.registered) {
+        if (!pairingRequested) {
+          pairingRequested = true
+          try {
+            const phone = process.env.WA_PAIR_PHONE.replace(/\D/g, '')
+            const code = await sock.requestPairingCode(phone)
+            console.log('\nCodigo de pareamento: ' + code)
+            console.log('Digite o codigo no WhatsApp do celular.')
+          } catch (error) {
+            clearTimeout(timer)
+            reject(new Error('Falha ao solicitar codigo de pareamento.'))
+          }
+        }
+      } else if (qr) {
         console.clear()
         console.log('\nEscaneie o QR abaixo DENTRO do WhatsApp (nao com a camera/scanner do celular):\n')
         qrcode.generate(qr, { small: true })
@@ -147,5 +161,8 @@ async function main() {
 
 main().catch((err) => {
   console.error(`\n[erro] falha no teste do WhatsApp`)
+  console.error('Detalhes:', err?.message ?? 'Erro desconhecido')
   process.exit(1)
 })
+
+

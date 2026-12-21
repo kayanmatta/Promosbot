@@ -90,12 +90,21 @@ class BaileysChannelTests(unittest.TestCase):
             return self.response
 
     def test_sends_through_worker_with_image(self):
-        worker = self.FakeWorker({"ok": True})
+        worker = self.FakeWorker({"ok": True, "message_id": "test-id"})
         channel = BaileysWhatsAppChannel("1@g.us", worker=worker)
         result = channel.send("texto", "https://img/x.jpg")
         self.assertTrue(result.ok)
+        self.assertEqual(result.message_id, "test-id")
         self.assertEqual(worker.calls[0]["imageUrl"], "https://img/x.jpg")
         self.assertEqual(worker.calls[0]["to"], "1@g.us")
+
+    def test_missing_message_id_is_uncertain(self):
+        for identifier in (None, "", " ", [], "x" * 257):
+            worker = self.FakeWorker({"ok": True, "message_id": identifier})
+            result = BaileysWhatsAppChannel("1@g.us", worker=worker).send("texto")
+            self.assertFalse(result.ok)
+            self.assertTrue(result.uncertain)
+            self.assertEqual(len(worker.calls), 1)
 
     def test_error_is_redacted(self):
         worker = self.FakeWorker({"ok": False, "error": "falhou com SEGREDO123"})

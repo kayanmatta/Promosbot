@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import re
 
+from coupon_publication import displayable_discount
 from models import Product
 from commercial import money as amount
 
@@ -91,11 +92,11 @@ def commercial_lines(product, cost):
         if not c.stackable:
             conditions.append("não combinar")
         detail = " · ".join(conditions)
-        if cost.discount:
+        if displayable_discount(product, cost):
             price = " se elegível" if cost.conditional else ""
             yield f"🎟️ Com cupom {c.code}{price} — {money(cost.subtotal)} sem frete"
         else:
-            yield f"🎟️ Cupom {c.code} sujeito às condições"
+            yield f"🎟️ Cupom {c.code} · resgate se elegível, sujeito às condições"
         if detail:
             yield detail
     if cost.terms_verified:

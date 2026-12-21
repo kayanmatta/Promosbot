@@ -31,15 +31,20 @@ class AffiliateLinkBuilder:
         amazon_tag: str = "",
         ml_matt_tool: str = "",
         ml_matt_word: str = "",
+        *, strict_ml: bool = False,
     ) -> None:
         self.templates = dict(templates or {})
         self.amazon_tag = amazon_tag
         self.ml_matt_tool = ml_matt_tool
         self.ml_matt_word = ml_matt_word
+        self.strict_ml = strict_ml
 
     def build(self, product: Product) -> Link:
         if not product.is_valid():
             raise ValueError("Oferta inválida")
+        if self.strict_ml and product.source == "mercadolivre":
+            # Nenhum provedor autorizado de conversão foi validado ainda.
+            return Link(product.url, False)
         if product.affiliate_url:
             host = urllib.parse.urlsplit(product.affiliate_url).hostname or ""
             feed_link = any(host == d or host.endswith("." + d) for d in AWIN)

@@ -354,6 +354,7 @@ class MercadoLivreCollector:
         allow_refresh: bool = True,
         pause: float = 1.5,
         limit: int = 50,
+        pagination: bool = False,
         fetch: Callable[..., Any] = fetch_json,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -362,6 +363,7 @@ class MercadoLivreCollector:
         self.allow_refresh = allow_refresh
         self.pause = pause
         self.limit = limit
+        self.pagination = pagination
         self._fetch = fetch
         self._sleep = sleep
         self.last_stats: dict[str, int] = {}
@@ -381,15 +383,21 @@ class MercadoLivreCollector:
     @bounded
     def collect(self) -> list[Product]:
         # A busca MLB existente só confirma q, limit e condition.
-        return _pages(self, self.planner.queries(self.queries), [1], "results")
+        pages = range(1, self.budget.policy.pages + 1) if self.pagination else [1]
+        return _pages(self, self.planner.queries(self.queries), pages, "results")
 
     def page(self, query, number):
-        params = urllib.parse.urlencode({"q": query, "limit": self.limit, "condition": "new"})
+        params = {"q": query, "limit": self.limit, "condition": "new"}
+        if self.pagination:
+            params["offset"] = (number - 1) * self.limit
+        params = urllib.parse.urlencode(params)
         return self._get(f"{self.search_url}?{params}")
 
     def parse(self, item):
         product = _product_from_item(self.source, item, "id", "title", "permalink",
                                      "price", "original_price", "thumbnail")
+        if product and item.get("condition") in ("new", "used", "refurbished"):
+            product.identity["condition"] = item["condition"]
         if not product:
             _reject(self, item.get("id") or item.get("permalink"),
                     unavailable=item.get("available_quantity") == 0)
@@ -399,6 +407,7 @@ class MercadoLivreCollector:
 def _pages(collector, queries, pages, field):
     collector.rejections = {}
     collector.last_stats = {}
+    collector.access_paused = False
     budget = collector.budget
     products = {}
     successes = 0
@@ -419,6 +428,8 @@ def _pages(collector, queries, pages, field):
                 if not isinstance(rows, list):
                     raise InvalidContent("Página inválida")
             except (*FETCH_ERRORS, MlAuthError) as exc:
+                if isinstance(exc, MlAuthError) or (isinstance(exc, HttpError) and exc.status in (401, 403, 429)):
+                    collector.access_paused = True
                 if isinstance(exc, MlAuthError) and not successes:
                     raise CollectorError(str(exc)) from None
                 error = str(exc.status) if isinstance(exc, HttpError) else type(exc).__name__
@@ -938,7 +949,26 @@ class GenericJsonCollector:
                     _reject(self, item.get("id") or item.get("url"), unavailable=item.get("available_quantity") == 0)
                 if product and matches_queries(product.title, self.queries):
                     product.identity = attributes(item.get('identity'))
+                    condition = item.get("condition")
+                    if condition in ("new", "used", "refurbished"):
+                        if product.identity.get("condition", condition) != condition:
+                            product.commercial_error = True
+                        product.identity["condition"] = condition
                     attach(product, item)
+                    if getattr(self, "require_observation", False):
+                        # V23 independent product APIs must expose a fresh observation.
+                        from commercial import instant
+                        try:
+                            stamp = instant(item.get("observed_at"))
+                            if (not product.availability or product.availability.confidence != "verified"
+                                    or not product.availability.checked_at
+                                    or instant(product.availability.checked_at) != stamp
+                                    or product.identity.get("condition") != "new"
+                                    or item.get("currency_id", item.get("currency")) != "BRL"):
+                                raise ValueError("evidence")
+                            product.fetched_at = stamp
+                        except (ValueError, TypeError):
+                            product.commercial_error = True
                     if not self.budget.accept(product.external_id):
                         break
                     products.append(product)

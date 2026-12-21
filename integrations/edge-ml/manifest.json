@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "KW PROMOS — Lotes Mercado Livre",
+  "version": "1.0.0",
+  "description": "Lotes locais conferidos no gerador oficial. Sem ler sessões, cookies ou páginas.",
+  "permissions": ["clipboardWrite"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Abrir KW PROMOS"}
+}

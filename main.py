@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import logging
 import logging.handlers
 import math
@@ -22,7 +23,6 @@ from typing import Callable
 import selection
 import admission
 import commercial_diversity
-from shopee_discovery import Routes
 import find_collections
 from finds import identify
 from destinations import allowed_url
@@ -34,7 +34,6 @@ from collectors import (
     GenericJsonCollector,
     KabumCollector,
     MercadoLivreCollector,
-    ShopeeFeedCollector,
     excluded_word,
 )
 from availability import availability, expires_at, publishable
@@ -127,11 +126,12 @@ def setup_logging(level: str, log_file: str = "", *, secrets=()) -> None:
 
 def build_collectors(settings: Settings, token_store=None, *, diagnostic: bool = False) -> list:
     auth = None
-    if diagnostic:
+    provider = settings.v23_enabled and settings.v23_ml_verified_url
+    if settings.ml_api_enabled and diagnostic and not provider:
         # Não disponibilizar ao coletor os meios para renovar um token, nem mesmo após 401.
         if settings.ml_access_token:
             auth = MercadoLivreAuth(access_token=settings.ml_access_token)
-    elif settings.ml_client_id or settings.ml_access_token:
+    elif settings.ml_api_enabled and not diagnostic and not provider and (settings.ml_client_id or settings.ml_access_token):
         auth = MercadoLivreAuth(
             client_id=settings.ml_client_id,
             client_secret=settings.ml_client_secret,
@@ -139,39 +139,33 @@ def build_collectors(settings: Settings, token_store=None, *, diagnostic: bool =
             access_token=settings.ml_access_token,
             store=token_store,
         )
-    collectors: list = [
-        MercadoLivreCollector(settings.search_queries, auth=auth, pause=settings.ml_pause_seconds,
-                              allow_refresh=not diagnostic)
-    ]
+    collectors: list = []
+    if settings.ml_api_enabled and auth is not None:
+        collectors.append(MercadoLivreCollector(settings.search_queries, auth=auth, pause=settings.ml_pause_seconds,
+                                                allow_refresh=not diagnostic, pagination=settings.ml_pagination_enabled))
     for source, url in settings.awin_feeds.items():
+        blocked_feeds = {"shopee", "mercadolivre"} | ({"kabum"} if settings.v23_enabled else set())
+        if source.strip().casefold() in blocked_feeds:
+            continue
         collectors.append(
             AwinFeedCollector(source, url, settings.search_queries, refresh_minutes=settings.awin_refresh_minutes)
         )
-    if settings.shopee_sources.configured:
-        if settings.shopee_enabled:
-            from shopee_multi import MultiFeed
-            mode = "hibrido" if settings.finds_mode != "disabled" else "promocoes"
-            collectors.append(MultiFeed(settings, mode, shadow=settings.finds_mode == "shadow"))
-    elif settings.shopee_feed_url:
-        collectors.append(
-            ShopeeFeedCollector(
-                settings.shopee_feed_url,
-                settings.search_queries,
-                min_rating=settings.shopee_min_rating,
-                refresh_minutes=settings.shopee_refresh_minutes,
-                categories=settings.shopee_categories,
-                exclude=settings.shopee_exclude,
-            )
-        )
-        route_mode = "hibrido" if settings.finds_mode != "disabled" else "promocoes"
-        collectors[-1].routes = Routes(settings, route_mode, shadow=settings.finds_mode == "shadow")
-    if settings.kabum_unofficial:
+    if settings.kabum_unofficial and not settings.v23_enabled:
         collectors.append(KabumCollector(settings.kabum_categories, pause=settings.kabum_pause_seconds))
     for source, url in settings.generic_api_urls.items():
+        if source.strip().casefold() in {"shopee", "mercadolivre"}:
+            continue
         collectors.append(GenericJsonCollector(source, url, settings.search_queries))
+    if settings.v23_enabled and settings.v23_shopee_verified_url:
+        collectors.append(GenericJsonCollector("shopee", settings.v23_shopee_verified_url, settings.search_queries))
+    if provider:
+        from kw_ml_v231 import VerifiedCatalog
+        collectors.append(VerifiedCatalog(settings.v23_ml_verified_url, settings.v23_ml_verified_token))
     groups, watches = configured(settings.category_queries, settings.watchlist)
     for collector in collectors:
         collector.policy = settings.collection
+        if settings.v23_enabled and isinstance(collector, GenericJsonCollector) and collector.source in {"shopee", "amazon"}:
+            collector.require_observation = True
         collector.planner = Planner(collector.source, groups, watches)
     return collectors
 
@@ -205,7 +199,7 @@ def build_channels(settings: Settings, dry_run: bool) -> tuple[list[Channel], Ba
     worker: BaileysWorker | None = None
     if settings.whatsapp_configured:
         if settings.whatsapp_mode == "baileys":
-            worker = BaileysWorker(secrets=settings.secrets())
+            worker = BaileysWorker(secrets=settings.secrets(), allowed_targets=settings.whatsapp_targets)
             for target in settings.whatsapp_targets:
                 channels.append(
                     BaileysWhatsAppChannel(target, dry_run=dry_run, worker=worker, secrets=settings.secrets())
@@ -472,6 +466,7 @@ def run_cycle(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], datetime] | None = None,
     failed_sources=(),
+    suspended_sources=(),
 ) -> tuple[CycleReport, list[Product]]:
     report = CycleReport(collected=len(products))
     by_name = {}
@@ -486,6 +481,10 @@ def run_cycle(
     saved = store.load_backlog()
     known = {item.dedupe_key for item in saved}
     saved.extend(item for item in backlog if valid_product(item) and item.dedupe_key not in known)
+    if suspended_sources:
+        # Preserva a fila histórica sem reservar entregas de rotas desativadas.
+        saved = [p for p in saved if p.source not in suspended_sources]
+        products = [p for p in products if p.source not in suspended_sources]
     latest = latest_observations(products, saved, now)
     previous = {p.dedupe_key: p for p in saved}
     fresh = {p.dedupe_key for p in products if valid_product(p) and not p.cached
@@ -789,31 +788,20 @@ def _alert(channels: list[Channel], message: str) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Bot de divulgação de promoções")
+    parser.add_argument("--kw-plan", action="store_true", help="planejamento local supervisionado, sem envio")
     parser.add_argument("--demo", action="store_true", help="produtos de exemplo, sem rede e sem publicar")
     parser.add_argument("--once", action="store_true", help="executa um ciclo e encerra")
     parser.add_argument("--dry-run", action="store_true", help="mostra as mensagens sem enviar e sem gravar no banco")
     parser.add_argument("--collect-only", action="store_true", help="só coleta e lista os produtos")
     parser.add_argument("--limit", type=int, help="sobrescreve MAX_POSTS_PER_CYCLE")
     parser.add_argument("--verbose", action="store_true", help="log em DEBUG")
-    parser.add_argument("--admission-preview", action="store_true", help="compara admissões sem enviar")
-    parser.add_argument("--telegram-test", action="store_true", help="laboratório Shopee e Telegram com destino confirmado")
-    parser.add_argument("--strategy", choices=("promocoes", "achadinhos", "hibrido"))
-    parser.add_argument("--categories", help="IDs de categorias separados por vírgula")
     parser.add_argument("--shopee-coverage", nargs="+", metavar="CSV", help="cobertura local de até oito feeds")
     local_options = ("mib", "expanded_mib", "rows", "seconds", "index_mib")
     for option in local_options:
         parser.add_argument("--coverage-" + option.replace("_", "-"), type=int,
                             help="limite exclusivo da cobertura local")
-    parser.add_argument("--shopee-sources", action="store_true", help="estado dos catálogos Shopee em JSON")
-    parser.add_argument("--shopee-diagnose", action="store_true", help="perfil sanitizado do CSV Shopee")
-    parser.add_argument("--sample-size", type=int, help="amostra distribuída do diagnóstico Shopee (1 a 10000)")
-    parser.add_argument("--examples", type=int, help="exemplos sanitizados (0 a 5 no feed, 0 a 40 na cobertura local)")
+    parser.add_argument("--examples", type=int, help="amostras da cobertura local")
     args = parser.parse_args(argv)
-    if args.shopee_sources:
-        if any(v is not False and v is not None for k, v in vars(args).items() if k != "shopee_sources"):
-            parser.error("--shopee-sources exige execução isolada")
-        from shopee_status import run
-        return run()
     local = {key: vars(args).pop("coverage_" + key) for key in local_options}
     local = {key: value for key, value in local.items() if value is not None}
     if local and args.shopee_coverage is None:
@@ -832,34 +820,14 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             parser.error(str(exc))
         return run(args.shopee_coverage, examples, coverage_limits)
-    if args.admission_preview and not args.telegram_test:
-        parser.error("--admission-preview exige --telegram-test")
-    if not args.shopee_diagnose and (args.sample_size is not None or args.examples is not None):
-        parser.error("--sample-size e --examples exigem --shopee-diagnose")
-    if args.shopee_diagnose:
-        if args.sample_size is not None and not 1 <= args.sample_size <= 10000:
-            parser.error("--sample-size deve ficar entre 1 e 10000")
-        if args.examples is not None and not 0 <= args.examples <= 5:
-            parser.error("--examples deve ficar entre 0 e 5")
-        options = {"shopee_diagnose", "sample_size", "examples"}
-        if any(v is not False and v is not None for k, v in vars(args).items() if k not in options):
-            parser.error("--shopee-diagnose exige execução isolada")
-        from shopee_diagnostic import run
-        return run(args.sample_size, args.examples or 0)
-    if args.telegram_test:
-        if args.demo or args.once or args.dry_run or args.collect_only or args.verbose:
-            parser.error("--telegram-test exige execução isolada")
-        import telegram_lab
-        try:
-            return telegram_lab.run(sys.modules[__name__], args)
-        except (KeyboardInterrupt, EOFError):
-            print("Laboratório interrompido.")
-            return 1
-        except Exception as exc:
-            print(f"Laboratório interrompido ({type(exc).__name__}).")
-            return 1
-    if args.strategy or args.categories is not None:
-        parser.error("--strategy e --categories exigem --telegram-test")
+    if args.examples is not None:
+        parser.error("--examples exige --shopee-coverage")
+
+    if args.kw_plan:
+        if any(v is not False and v is not None for k, v in vars(args).items() if k != "kw_plan"):
+            parser.error("--kw-plan exige execução isolada")
+        from kw_operator import run
+        return run(Settings.from_env(read_only=True), InstanceLock)
 
     dry_run = args.dry_run or args.demo or args.collect_only
     if args.demo:
@@ -903,7 +871,8 @@ def main(argv: list[str] | None = None) -> int:
     collectors = []
 
     try:
-        if not dry_run and settings.ml_client_id:
+        if (not dry_run and settings.ml_api_enabled and settings.ml_client_id
+                and not (settings.v23_enabled and settings.v23_ml_verified_url)):
             token_store = SeenStore(settings.db_path)
 
         if args.collect_only:
@@ -924,15 +893,30 @@ def main(argv: list[str] | None = None) -> int:
             for reason, count in discount_breakdown(products, settings).most_common():
                 print(f"  {count:5d}  {reason}")
             print(f"\n{len(products)} produtos, {len(errors)} fontes com erro")
+            shopee_failed = False
+            if not args.demo:
+                print("Total acima: coletores da fila comercial; a descoberta Shopee é separada.")
+                if settings.v23_enabled and settings.v23_ml_verified_url:
+                    print("Mercado Livre: catálogo autorizado configurado; conversão não é executada no diagnóstico.")
+                elif not settings.ml_api_enabled:
+                    print("Mercado Livre: ML_API_ENABLED desativado.")
+                elif not settings.ml_access_token:
+                    print("Mercado Livre: diagnóstico exige ML_ACCESS_TOKEN; não renova OAuth.")
+                elif settings.v23_enabled:
+                    print("Mercado Livre: resultados de busca são sinais; validação individual ocorre no ciclo V23.")
+                from kw_shopee_probe import run as probe_shopee, show as show_shopee
+                shopee_report = probe_shopee(settings)
+                show_shopee(shopee_report)
+                shopee_failed = shopee_report["state"] not in {"ok", "desativada"}
             stat_lines = format_collect_stats(collectors)
             if stat_lines:
                 print("Resumo detalhado por fonte:")
                 for line in stat_lines:
                     print(redact(line, secrets))
-            return 0
+            return int(shopee_failed)
 
         builder = AffiliateLinkBuilder(settings.affiliate_templates, settings.amazon_tag,
-                                       settings.ml_matt_tool, settings.ml_matt_word)
+                                       settings.ml_matt_tool, settings.ml_matt_word, strict_ml=True)
         channels, worker = build_channels(settings, dry_run)
         store = SeenStore(":memory:" if dry_run else settings.db_path)
 
@@ -942,21 +926,71 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         collectors = build_collectors(settings, token_store, diagnostic=dry_run)
-        for collector in collectors:
-            if isinstance(collector, ShopeeFeedCollector):
-                collector.checkpoint = store
+        if settings.v23_enabled:
+            from kw_ml_v231 import status as ml_status
+            ml_flags = ml_status(settings)
+            logger.info("ML V23.1: coleta_configurada=%s conversor_configurado=%s (acesso comercial não homologado)",
+                        ml_flags["collection_configured"], ml_flags["converter_configured"])
         while True:
             try:
                 started = time.monotonic()
                 sources = {}
                 failed_sources = set()
                 products, _ = collect_products(collectors, sources, failures=failed_sources)
+                v23_counts = {}
+                if settings.v23_enabled:
+                    from kw_v23 import Builder, ShopeeLinks, collect_signals, ml_item
+                    from kw_ml_v231 import VerifiedCatalog, verify_search, merge_verified
+                    provider = next((c for c in collectors if isinstance(c, VerifiedCatalog)), None)
+                    ml_collector = next((c for c in collectors if isinstance(c, MercadoLivreCollector)), None)
+                    ml_auth = ml_collector.auth if ml_collector else None
+                    if ml_collector and getattr(ml_collector, "access_paused", False):
+                        ml_auth = None
+                        v23_counts["ml_access_paused"] = 1
+                    lookup = ml_item
+                    if provider:
+                        ml_auth, lookup = provider, provider.lookup
+                        v23_counts["ml_verified"] = sum(p.source == "mercadolivre" and valid_product(p) for p in products)
+                        if "mercadolivre" in failed_sources:
+                            ml_auth = None
+                    else:
+                        products, ml_counts = verify_search(products, settings, store, ml_auth)
+                        v23_counts.update(ml_counts)
+                        if ml_counts.get("ml_access_paused"):
+                            ml_auth = None
+                            failed_sources.add("mercadolivre")
+                    extra, signal_counts = collect_signals(store, settings, ml_auth, catalog_products=products, lookup=lookup)
+                    v23_counts = dict(Counter(v23_counts) + Counter(signal_counts))
+                    if signal_counts.get("ml_access_paused"):
+                        ml_auth = None
+                        failed_sources.add("mercadolivre")
+                    products.extend(extra)
+                    products, merge_counts = merge_verified(products, settings, datetime.now(timezone.utc))
+                    v23_counts = dict(Counter(v23_counts) + merge_counts)
+                    logger.info("V23 sinais: %s", json.dumps(v23_counts, ensure_ascii=False))
+                    shopee_links = (ShopeeLinks(settings.v23_shopee_app, settings.v23_shopee_secret)
+                                    if settings.v23_shopee_verified_url else None)
+                    builder = Builder(settings, store, diagnostic=dry_run, shopee=shopee_links,
+                                      current_products=products, ml_auth=ml_auth, lookup=lookup)
                 now = datetime.now(timezone.utc)
                 if products:
                     logger.info("Descontos desta coleta: %s", dict(discount_breakdown(products, settings)))
+                suspended = {"kabum"} if settings.v23_enabled else set()
+                if not (settings.v23_enabled and settings.v23_shopee_verified_url):
+                    suspended.add("shopee")
+                if not any(c.source == "mercadolivre" for c in collectors):
+                    suspended.add("mercadolivre")
                 report, _ = run_cycle(settings, channels, builder, store, products, [], now=now,
-                          clock=lambda: datetime.now(timezone.utc), failed_sources=failed_sources)
+                          clock=lambda: datetime.now(timezone.utc), failed_sources=failed_sources,
+                          suspended_sources=suspended)
                 if not dry_run:
+                    if settings.v23_enabled:
+                        from kw_v23 import snapshot
+                        snapshot(store, settings, dict(Counter(v23_counts) + builder.counts), report, datetime.now(timezone.utc))
+                    from kw_cycle import plan_cycle
+                    planning = plan_cycle(store, products, settings, now, failed_sources=failed_sources)
+                    if planning is not None:
+                        logger.info("KW planejamento local: %s", planning)
                     metrics = observe(store, report, sources, datetime.now(timezone.utc), time.monotonic() - started,
                                       settings.alert_after_empty_cycles, lambda msg: _alert(channels, msg))
             except sqlite3.Error as exc:
@@ -982,9 +1016,6 @@ def main(argv: list[str] | None = None) -> int:
         oauth_tokens.reset(token_context)
         limits.reset(policy)
         with ExitStack() as cleanup:
-            for source in collectors:
-                if isinstance(source, ShopeeFeedCollector) and hasattr(source, "close"):
-                    cleanup.callback(source.close)
             if lock is not None:
                 cleanup.callback(lock.release)
             if worker is not None:

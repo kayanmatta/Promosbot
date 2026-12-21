@@ -127,6 +127,7 @@ class Settings:
     awin_feeds: dict[str, str] = field(default_factory=dict)  # fonte -> URL do feed da Awin
     awin_refresh_minutes: int = 60
     kabum_unofficial: bool = False  # API interna da KaBuM: não oficial, desligada por padrão
+    shopee_api_enabled: bool = False  # apenas descoberta oficial, não publicação
     shopee_scan_rows: int = 50000
     shopee_subcategories: list[str] = field(default_factory=list)
     shopee_promo_exclude: list[str] = field(default_factory=list)
@@ -146,6 +147,8 @@ class Settings:
     max_per_category_per_cycle: int = 2
     kabum_categories: list[str] = field(default_factory=lambda: list(DEFAULT_KABUM_CATEGORIES))
     kabum_pause_seconds: float = 2.0
+    ml_api_enabled: bool = False
+    ml_pagination_enabled: bool = False
     ml_access_token: str = ""
     ml_client_id: str = ""
     ml_client_secret: str = ""
@@ -188,6 +191,18 @@ class Settings:
     downloads: Limits = field(default_factory=Limits)
     telegram_test_chat_id: str = ""
     shopee_sources: Sources = field(default_factory=Sources)
+    v23_enabled: bool = False
+    v23_telegram_channels: list[str] = field(default_factory=list)
+    v23_rss_urls: list[str] = field(default_factory=list)
+    v23_pega_token: str = ""
+    v23_pega_port: int = 3000
+    v23_ml_verified_url: str = ""
+    v23_ml_verified_token: str = ""
+    v23_ml_converter_url: str = ""
+    v23_ml_converter_token: str = ""
+    v23_shopee_verified_url: str = ""
+    v23_shopee_app: str = ""
+    v23_shopee_secret: str = ""
 
     @property
     def shopee_enabled(self):
@@ -218,6 +233,18 @@ class Settings:
             if key.startswith("AWIN_FEED_") and value.strip()
         }
         return cls(
+            v23_enabled=_bool(env, "KW_V23_ENABLED", False),
+            v23_telegram_channels=_list(env, "KW_V23_TELEGRAM_CHANNELS", []),
+            v23_rss_urls=_list(env, "KW_V23_RSS_URLS", []),
+            v23_pega_token=_str(env, "KW_V23_PEGA_TOKEN"),
+            v23_pega_port=_delivery_limit(env, "KW_V23_PEGA_PORT", 3000),
+            v23_ml_verified_url=_str(env, "KW_V23_ML_VERIFIED_API_URL"),
+            v23_ml_verified_token=_str(env, "KW_V23_ML_VERIFIED_API_TOKEN"),
+            v23_ml_converter_url=_str(env, "KW_V23_ML_CONVERTER_URL"),
+            v23_ml_converter_token=_str(env, "KW_V23_ML_CONVERTER_TOKEN"),
+            v23_shopee_verified_url=_str(env, "KW_V23_SHOPEE_VERIFIED_API_URL"),
+            v23_shopee_app=_str(env, "SHOPEE_API_APP_ID"),
+            v23_shopee_secret=_str(env, "SHOPEE_API_SECRET"),
             telegram_bot_token=_str(env, "TELEGRAM_BOT_TOKEN"),
             telegram_chat_id=_str(env, "TELEGRAM_CHAT_ID"),
             telegram_test_chat_id=_str(env, "TELEGRAM_TEST_CHAT_ID"),
@@ -238,6 +265,7 @@ class Settings:
             awin_feeds=awin,
             awin_refresh_minutes=max(_int(env, "AWIN_REFRESH_MINUTES", 60), 1),
             kabum_unofficial=_bool(env, "KABUM_UNOFFICIAL_API", False),
+            shopee_api_enabled=_bool(env, "SHOPEE_API_ENABLED", False),
             shopee_scan_rows=_delivery_limit(env, "SHOPEE_SCAN_ROWS", 50000),
             shopee_subcategories=_list(env, "SHOPEE_SUBCATEGORIES", []),
             shopee_promo_exclude=_list(env, "SHOPEE_PROMO_EXCLUDE", []),
@@ -258,6 +286,8 @@ class Settings:
             max_per_category_per_cycle=max(_int(env, "MAX_PER_CATEGORY_PER_CYCLE", 2), 1),
             kabum_categories=_list(env, "KABUM_CATEGORIES", DEFAULT_KABUM_CATEGORIES),
             kabum_pause_seconds=max(_float(env, "KABUM_PAUSE_SECONDS", 2.0), 0.0),
+            ml_api_enabled=_bool(env, "ML_API_ENABLED", False),
+            ml_pagination_enabled=_bool(env, "ML_PAGINATION_ENABLED", False),
             ml_access_token=_str(env, "ML_ACCESS_TOKEN"),
             ml_client_id=_str(env, "ML_CLIENT_ID"),
             ml_client_secret=_str(env, "ML_CLIENT_SECRET"),
@@ -328,6 +358,9 @@ class Settings:
         values = (self.telegram_bot_token, self.whatsapp_api_key, self.ml_access_token,
                   self.ml_client_secret, self.ml_refresh_token, self.whatsapp_api_url,
                   self.shopee_feed_url, *(p.url for p in self.shopee_sources.parts),
+                  self.v23_pega_token, self.v23_ml_verified_url, self.v23_ml_verified_token,
+                  self.v23_ml_converter_url, self.v23_ml_converter_token, self.v23_shopee_secret,
+                  self.v23_shopee_app, self.v23_shopee_verified_url, *self.v23_rss_urls,
                   *self.awin_feeds.values(), *self.generic_api_urls.values(),
                   *self.affiliate_templates.values())
         return [s for s in values if s]
@@ -353,6 +386,9 @@ class Settings:
     def validate(self, dry_run: bool = False) -> list[str]:
         from admission import thresholds as admission_thresholds
         errors = self.downloads.errors() + self.collection.errors()
+        if self.v23_enabled:
+            from kw_v23 import config_errors
+            errors.extend(config_errors(self))
         if self.admission_mode not in ("disabled", "shadow", "active"):
             errors.append("ADMISSION_MODE inválido")
         for key in ("promo_admission", "find_admission"):

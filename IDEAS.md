@@ -17,6 +17,12 @@ Hipóteses futuras relacionadas à [visão do produto](PRODUCT_VISION.md). Cada 
 - Reconhecer produtos equivalentes entre marketplaces. Comparar preços entre lojas com histórico confiável e detectar descontos artificiais. Avaliar rankings separados de promoções e achadinhos.
 - O [Bloco G](ROADMAP.md#fase-2--inteligência-de-promoções-e-achadinhos) deve medir o custo dessas operações antes de propor mudanças em SQLite.
 
+### Experimentos comerciais pendentes
+
+- Avaliar o ranking de demanda por categoria, fonte e janela com vendas verificadas, cliques e conversões atribuíveis. Registrar procedência, cobertura e sinais ausentes. Separar curtidas, volume de avaliações e vendas. Não comparar escalas incompatíveis nem inferir demanda a partir do desconto.
+- Comparar amostras dentro e fora do corte atual com revisão dos dois sócios, separando Global e grupos especializados. Medir precisão, diversidade, volume qualificado, expiração e custo. Validar marcas complementares, pesos, limites, cadências e blocos antes de adotá-los.
+- Consultar o [escopo aprovado inspirado no BuboFlow](ROADMAP.md#escopo-aprovado-inspirado-no-buboflow). A referência não exige integração externa.
+
 ## Fase 3 — Curadoria e monetização
 
 - Escolher operação manual, semiautomática ou automática por loja. Oferecer cadastro rápido por link ou em lote e uma central de oportunidades com aprovação individual ou coletiva.

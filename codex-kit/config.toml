@@ -1,0 +1,24 @@
+# ~/.codex/config.toml — KW Promos / ChatGPT Plus
+# Chaves simples ANTES da primeira [tabela].
+model = "gpt-6.2-sol"
+model_reasoning_effort = "low"
+plan_mode_reasoning_effort = "medium"
+# NUNCA service_tier = "fast": consome 2x da franquia do Plus.
+
+# Contexto enxuto: compactar antes de a sessao ficar gigante e
+# nao arrastar log enorme de ferramenta em todo turno.
+model_auto_compact_token_limit = 250000
+tool_output_token_limit = 6000
+
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+web_search = "cached"
+
+[agents]
+# Filhos baratos por padrao: Luna leaf, max 3 em paralelo.
+default_subagent_model = "gpt-6-luna"
+default_subagent_reasoning_effort = "high"
+max_concurrent_threads_per_session = 3
+
+[tui]
+status_line = ["model-with-reasoning", "context-remaining", "fast-mode", "five-hour-limit", "weekly-limit"]

@@ -397,7 +397,7 @@ def api_failure(method, code, wait=0):
 def telegram_info(token, method, **fields):
     request = telegram_form(f"https://api.telegram.org/bot{token}/{method}", fields)
     try:
-        raw = open_url(request, timeout=15, retries=1, retry_ambiguous=False)
+        raw = open_url(request, timeout=45, retries=1, retry_ambiguous=False)
     except HttpError as exc:
         raise api_failure(method, exc.status, exc.retry_after) from None
     except BlockedURL:

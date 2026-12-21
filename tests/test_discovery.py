@@ -18,13 +18,20 @@ def row(i, **kw):
 
 def collector(rows, **env):
     config = Settings.from_env(dict(SEARCH_QUERIES="notebook", COLLECT_INTERVAL="0",
-                                    ML_PAUSE_SECONDS="0", **env), dotenv=None)
+                                    ML_PAUSE_SECONDS="0", ML_API_ENABLED="true", ML_ACCESS_TOKEN="test", **env), dotenv=None)
     c, = build_collectors(config, diagnostic=True)
     c._fetch = Mock(return_value={"results": rows})
     return c
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_ml_disabled_by_default(self):
+        for env in ({"ML_ACCESS_TOKEN": "test"}, {"ML_API_ENABLED": "true"}):
+            config = Settings.from_env(env, dotenv=None)
+            for diagnostic in (True, False):
+                self.assertFalse(any(isinstance(c, MercadoLivreCollector)
+                                     for c in build_collectors(config, diagnostic=diagnostic)))
+
     def test_rotation_restart(self):
         def rounds():
             p = Planner("x", {"phones": ["c", "d"]})

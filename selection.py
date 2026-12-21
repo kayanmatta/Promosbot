@@ -1,6 +1,6 @@
 """Análise local das ofertas já filtradas. Somente leitura no SQLite."""
 import json
-from bisect import bisect_left
+import demand
 from collections import Counter, defaultdict
 from datetime import timedelta, timezone
 from itertools import groupby
@@ -71,8 +71,9 @@ def evaluate(conn, ready, settings, now, metrics, failed=(), *, details=None):
                 continue
             costs[p.dedupe_key] = result.cost or calculate(p, now)
             products.append(p)
-            if p.sold_count is not None:
-                sales[p.source].append(p.sold_count)
+            units = demand.counter(p.sold_count).exact
+            if units is not None and p.source != "shopee" and p.category_key not in (None, "outros", "other"):
+                sales[p.source, p.category_key].append(units)
         except (ValueError, ArithmeticError, TypeError):
             reasons["calculo_invalido"] += 1
     for values in sales.values():
@@ -89,10 +90,8 @@ def evaluate(conn, ready, settings, now, metrics, failed=(), *, details=None):
                       if level == "alta" and stock in ("available", "limited")}
         winners = set(lowest_confirmed(comparable.items()))
         for p, canonical, level, recent, cost, stock in group:
-            popularity = comparison = None
-            values = sales[p.source]
-            if p.sold_count is not None and len(values) > 1 and values[0] != values[-1]:
-                popularity = 100 * bisect_left(values, p.sold_count) / (len(values) - 1)
+            comparison = None
+            popularity = demand.popularity(p.source, demand.counter(p.sold_count), sales[p.source, p.category_key])
             if winners and p.dedupe_key in comparable:
                 comparison = 100 if p.dedupe_key in winners else 25
             grade = ranking.score(p, hist, cost, stock, settings, now,

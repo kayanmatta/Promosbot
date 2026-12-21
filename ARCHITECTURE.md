@@ -1,5 +1,31 @@
 # Arquitetura do PromosBot
 
+## Administração local M.1
+
+O [painel](admin/README.md) usa uma exportação estática do Next.js com TypeScript, Tailwind CSS e componentes locais de shadcn/ui. A opção substitui a hipótese inicial de templates Python do benchmark. O FastAPI entrega HTML e API na mesma origem HTTPS de loopback. Apenas login e assets necessários dispensam sessão. O build não incorpora dados comerciais.
+
+`admin/reports.py` projeta campos autorizados de uma rodada gravada por `tools/shopee_curate.py`. Mantém em memória a última leitura por caminho e data de modificação, combina fichas pelo ID Shopee e aplica filtros e paginação no servidor. Os totais globais vêm do resumo. As fichas podem representar apenas uma amostra. O navegador não chama marketplaces nem replica decisões de admissão.
+
+`admin/auth.py` inicializa em transação o banco administrativo local versão 1. Não há conexão com o banco do motor, alteração do schema 8, consumo da fila ou montagem da landing. A publicação de dados públicos permanece separada.
+
+## Descoberta M.2
+
+Em M.2.3, a descoberta Shopee opera pela API oficial via admin.discovery. O catálogo privado v4 mantém observações da API e separa a auditoria de versões das referências financeiras. A consulta histórica exige anúncio, identidade, vendedor, variante com preço vinculado, origem, data e ausência de vetos. Não usa preço riscado. O acervo local, a antiga coleta CSV e o laboratório Telegram descritos nas seções históricas não alimentam a descoberta. O CLI de publicação mantém o backlog legado Shopee suspenso e o schema principal em 8. [Migração e operação](admin/README.md#descoberta-por-marketplace).
+
+A migração aditiva v4 inclui rotation, api_health e api_attempts no banco administrativo. O cursor avança em transação imediata. Em M.2.3.2, admin.adaptive combina pausas por modalidade, cache, assinaturas dos conjuntos de anúncios e continuidade de páginas. A trava do sistema operacional por catálogo serializa as consultas. A descoberta tem frequência própria e não aciona o fluxo de publicação. Horários de pausa e de recuperação sobrevivem a reinícios. Cada tentativa real reserva orçamento compartilhado e gera um diagnóstico com parâmetros limitados, sem texto de busca ou credenciais. A telemetria retém 5.000 tentativas. Respostas vazias válidas contam como sucesso técnico. A ficha separa faixas, valores do anúncio e valores vinculados à opção. Leituras diretas repetidas registram observações sem atribuir independência entre vendedores ou dias. O cache não registra nova coleta. item_lookup prepara a consulta por ID para uso posterior.
+
+O backend filtra antes da ordenação e paginação. O cache usa a rota, seus argumentos e páginas. Erro mantém o catálogo anterior. A consulta por item ignora cache. IDs distintos não são consolidados por imagem ou título. Coincidências de loja e preço com imagem ou título e faixa compatíveis são alertas. Categoria e popularidade não autorizam publicação.
+
+A migração transacional v1 → v2 de discovery.sqlite adiciona índice por origem, rotas observadas por ID, diretório de campanhas e lojas e resumos de descoberta. Não altera o schema 8. A ordem de preço usa o mínimo numérico, depois o máximo em intervalos da API e o ID para desempate. O catálogo complementar mantém o índice por preço e ID. Correspondências incertas abrem fichas independentes, sem fundir preços. Resultados populares registram a rota de melhor desempenho nas últimas 24 horas. O período de vendas permanece desconhecido.
+
+Oportunidades qualificadas exigem parecer aprovado da curadoria, evidência histórica favorável, procedência verificável, condição nova declarada, vínculo de preço, período vigente e consulta recente (até 15 minutos). A publicação permanece indisponível. Campanhas e lojas são objetos distintos de produtos, sem relação automática por ID. A API pode devolver erro GraphQL mesmo com HTTP 200.
+
+`admin/catalog.py` usa a consolidação de `tools/shopee_curate.resolved_rows` e a avaliação de `shopee_curation.evaluate` antes das listas editoriais. O banco de autenticação e o esquema 8 do motor não acomodam uma projeção pesquisável de candidatos sem misturar observações de arquivo com o histórico comercial. Por isso `admin/.catalog/discovery.sqlite` tem inicialização transacional própria v1. Reaproveita `identity.schema`, `matching.schema` e `identity.resolve`. A chave do anúncio é marketplace e ID. Vendedor, perfil de identidade e assinatura de opções têm funções distintas. Versões anteriores ficam em history. Uma versão repetida não gera uma nova amostra de preço.
+
+O contrato de leitura para curadoria e Radar é `GET /api/discovery` e `GET /api/discovery/{market}/{key}`. A ficha separa sugestões de identidade forte e restringe o histórico à mesma versão de identidade e variante. Não soma vendas nem combina preços. A busca parcial normalizada pode percorrer o catálogo. Filtros e ordenações usam SQL parametrizado e colunas autorizadas. O cache armazena IDs de resultados por rota, não decisões de envio.
+
+`admin/discovery.py` executa uma tarefa por vez em thread local, com progresso em memória. A gravação dos arquivos usa lotes de 250, retomáveis por reimportação idempotente. Uma interrupção preserva os lotes confirmados. As rotas M.2 compartilham reservas de orçamento SQLite inclusive nas retentativas Shopee. Ferramentas de laboratório independentes não usam esse orçamento. O M.2 não consome a fila, não chama canais, não renova OAuth e não autoriza publicação.
+
 ## Sistema atual
 
 O processo principal usa Python 3.10+ e a biblioteca padrão. O SQLite guarda o estado entre ciclos. O WhatsApp via Baileys usa um subprocesso Node.js. A integração via Evolution API usa HTTP.
@@ -275,6 +301,15 @@ ranking.simulated_selected e finds.simulated_selected são projeções em shadow
 
 A validação de snapshots também rejeita gatilhos e views, verifica chaves estrangeiras e compara a definição do índice parcial queue_active com o schema local. Bancos customizados podem ser recusados. Esses controles não autenticam a origem de uma cópia. Restaurar somente arquivos confiáveis.
 
+## Evolução proposta para processamento independente
+
+Hoje o coletor multifeed retém até 500 candidatos por padrão antes da admissão. Coleta, seleção e entrega compartilham o ciclo. A mudança abaixo é planejamento.
+
+1. A coleta consolida anúncios e persiste candidatos por origem, anúncio e versão. Substituir futuramente o corte por blocos retomáveis com progresso transacional. Adiar excedentes sem perder candidatos válidos. Invalidar versões superadas, expirar dados antigos e medir profundidade e idade da fila.
+2. A inteligência comercial aplica filtros determinísticos antes de qualquer chamada opcional à Groq. Compartilhar evidências por identidade canônica e variante compatível, mantendo preço, vendedor e condição vinculados à observação. Usar cache persistente por conteúdo, versão das regras e modelo, com validade, deduplicação de chamadas simultâneas e orçamento de requisições, tokens e custo. Sem saldo ou evidência suficiente, adiar ou revisar. Não enviar dados privados nem delegar à IA a confirmação de fatos comerciais.
+3. Uma fila persistente de oportunidades aprovadas permite recalcular prioridade por destino conforme qualidade, relevância, demanda verificável, diversidade, atualidade e expiração. Um agendador independente respeita pausas e limites. Revalidar preço, estoque, validade, condições e link imediatamente antes da reserva. A revisão atual é local. Confirmação externa depende de integração autorizada.
+4. Reutilizar a fila de entregas e as reservas atômicas de SeenStore, cooldown, pausas e retries. Somente o publicador exclusivo recupera PROCESSING interrompido. Preservar UNKNOWN até conciliação explícita. Evitar duplicar entregas ao retomar blocos. Decidir pesos, limites, cadências e tamanho dos blocos após medições.
+
 ## Fluxo proposto de comunidades e publicação
 
 A Engine compartilha catálogo e coleta. Communities liga uma comunidade a vários destinos. Admin configura critérios por comunidade e destino. A seleção aplica os limites globais e locais mais restritivos, confere elegibilidade por destino e exige aprovação quando configurada. Analytics mantém dados comerciais privados. Studio usa materiais revisados. Essas interfaces ainda não existem.
@@ -349,3 +384,45 @@ A comparação aceita representações decimais equivalentes, espaços em unidad
 Last-Modified é metadado HTTP do arquivo. Só datas com fuso e sem avanço sobre o relógio local servem como referência. Sem uma data válida, vale a primeira leitura conhecida. Para bytes repetidos, uma data anterior pode encurtar a validade e uma data posterior não reinicia o prazo. HTTP 304 preserva a idade. O campo last_modified não atesta o preço ou estoque do anúncio.
 
 O diagnóstico usa integridade de leitura e consolidação para o status operacional. O coletor mantém o sinal interno de corte para preservar as proteções do backlog. Indicadores de conflitos por campo contam IDs por campo e podem se sobrepor.
+
+## M.3.1 · Inteligência comercial orientada por demanda
+
+Proposta para as próximas etapas, sem mudança de execução. Demanda e vantagem financeira são portas de entrada complementares. Descoberta adaptativa, ofertas pontuais, campanhas, watchlists e Radar convergem no catálogo privado. Distinguir a origem declarada do meio de entrada e da comprovação por atributo. Identificar produto, anúncio, vendedor e variante antes de derivar séries comparáveis. Preservar observações válidas anteriores à decisão e separar preço anunciado, referência da loja, custo entregue e preço condicional. Produtos desejáveis sem economia comprovada podem permanecer em monitoramento.
+
+## Automação comercial planejada
+
+O [plano mestre](ROADMAP.md#plano-mestre-da-kw-promos) prioriza o aproveitamento de cada candidato. Os caminhos legados KaBuM/Awin ficam fora do escopo ativo. As responsabilidades abaixo são propostas.
+
+1. Descoberta oficial e Radar M.4.1 compartilham o catálogo. Extrair localmente de links, mensagens e lotes a origem, o tipo de destino e os IDs. Distinguir anúncio, campanha, vitrine, contêiner, loja e lista. Expandir coleções apenas com acesso permitido, paginação limitada e deduplicação por fonte e anúncio. Preservar a relação com a origem sem inferir participação, variante ou desconto. Tratar entradas como não confiáveis e aplicar proteções SSRF inclusive em redirecionamentos.
+2. M.3.3 identifica lacunas por atributo após os vetos determinísticos. Reusar provas vigentes e consultar somente fontes autorizadas capazes de resolver a lacuna. Guardar origem, escopo, observação, validade e conflitos conforme retenção permitida. Usar lotes, orçamento e cooldown por fonte. Interromper tentativas sem nova evidência. M.3.5 só trata ambiguidade residual com dados mínimos sanitizados, cache por conteúdo e versão, teto de tokens e custo. Uma sugestão da Groq não comprova fatos.
+3. M.7 associa regulamento e vigência a loja, item, opção, público, região e pagamento. Validar resgate, mínimo, teto e combinação explícita. M.3.4 reutiliza o cálculo monetário existente. Sem comprovação, excluir o benefício do preço anunciado. Uma campanha de afiliados não comprova benefício ao consumidor.
+4. A admissão comum decide. Monitorar preço desfavorável, reprocessar somente mudanças relevantes e encaminhar a M.3.7 exceções solucionáveis. Registrar a decisão administrativa sem suspender vetos. A entrega continua separada e sujeita a autorização, revalidação e controle de UNKNOWN.
+
+## M.3.2 · Evidências administrativas
+
+Na descoberta Shopee, `api_row` pode receber atestados vigentes do registro privado. `Discovery._fetch` lê a ficha anterior e `financial_history` em lote na mesma transação de leitura do catálogo v4. O avaliador usa `history_for` e o resumo de preços já existente. A gravação continua em `Catalog.save`. O motor principal mantém seu histórico próprio no schema 8. Exportações do laboratório continuam independentes. O Admin não soma essas bases.
+
+`demand.py` mantém o significado dos contadores em seleção e curadoria. `admin.coverage` resume cada consulta no log existente. Ver [limites de interpretação](docs/M3_INTELIGENCIA_COMERCIAL.md#m32-evidências-e-demanda). A seleção pode ficar vazia. Preservar revalidação, reservas atômicas, cooldown e UNKNOWN. O adaptador M.2.4.5 dependerá da autorização do Mercado Livre e reutilizará M.3.4 e M.3.6.
+
+## M.4.0 · Entrada antecipada do Radar
+
+O piloto supervisionado valida a revisão salva dentro de uma transação de escrita do catálogo. O backend aplica os vetos de produto, interpreta a URL original e usa a revalidação local e o formatter de texto. A prova da condição comercial e da atribuição é conferida pelo administrador. A fila simulada usa SeenStore em pilot.sqlite no diretório privado do catálogo, sem notificador. Aprovação, conferência e cópia têm eventos próprios. Reserva, falha confirmada e UNKNOWN usam os estados de entrega existentes.
+
+`admin.radar` usa a mesma transação e gravação de revisões de `Catalog` em `offers` e `history` v4. A entrada manual tem chave interna estável com prefixo reservado e identificador externo opcional. O identificador é comparado com os das integrações no mesmo marketplace. Uma coincidência posterior fica sinalizada sem sobrescrever a entrada ou promover atributos a identidade canônica. O catálogo de descoberta exclui a origem manual. As fichas não têm associação financeira por variante ou anúncio verificado. A data de observação declarada é separada do instante de gravação.
+
+O recebimento registra autor e horário. A entrada segue para complementação ou validação dentro de `revisao`. A origem declarada pode ser descoberta, campanha, watchlist, fonte autorizada ou cadastro direto. Nenhuma dessas declarações muda a origem técnica manual. A futura análise do M.3 deve registrar evidências independentes por campo antes de associar anúncio, vendedor e variante. Reutilizar qualidade, oportunidade, procedência e admissão vigentes para aprovação, rejeição e expiração. Nenhum desses estados é gravável pelo formulário. A aprovação futura continua separada da autorização de entrega. A prévia editorial não calcula economia nem aplica cupons.
+
+## M.2.4 · Mercado Livre
+
+Em M.2.4.1, `admin.ml_oauth` fornece concessão independente e diagnóstico privado, reutilizando o transporte limitado de `mercadolivre_auth.post_form`, o bloqueio de arquivo e a sessão do Admin. O novo fluxo não alimenta o coletor legado. O estado da autorização é separado da saúde das consultas e do direito de exploração comercial. [Auditoria e capacidades](docs/MERCADO_LIVRE.md).
+
+O chamado 503233232 recebeu negativa para o uso proposto das APIs de consulta na finalidade de afiliados. Preservar a implementação sem ativar o fluxo para essa finalidade. M.4.1 pode avançar com interpretação local de entradas autorizadas, sem rede, sem atribuição presumida e sem publicação. Após eventual autorização explícita e validação de finalidade e permissões, estender o agendador existente. Separar chaves de rotação, cache, orçamento e circuitos por marketplace e modalidade, incluindo a versão da consulta. Reservar tentativas antes da rede, respeitar Retry-After e os limites observados por recurso. Reaproveitar janela de saúde, preferência por rotas saudáveis, sonda única de recuperação, cursor persistente por categoria, assinaturas de páginas inclusive não consecutivas e pausa por falta de novidade. Validar a paginação de cada recurso antes de avançar. Nenhuma cota Shopee é herdada. Telemetria sem termos livres, códigos ou tokens. A descoberta nunca aciona entregas.
+
+No catálogo único, manter (marketplace, anúncio) e proveniência por campo, vendedor, condição, variante, preço, moeda e instante. Usar identidade canônica e matching conservador apenas com evidências compatíveis. Separar sugestão, equivalência e chave de entrega. Comparar custos por variante e unidade, mantendo histórico independente. O Radar e KW Admin poderão consultar o mesmo catálogo, com políticas por grupo e categoria. Eventual enriquecimento Groq exige aprovação posterior e não substitui evidências verificáveis.
+
+### Rota Mercado Livre V23.1
+
+Com V23 habilitada, a busca oficial retorna sinais; a reconsulta individual sob orçamento separado e cursor persistente é a única fonte nativa de observações comerciais novas. Alternativamente, um catálogo HTTPS autorizado, autenticado, entrega observações e revalida o ID em consulta individual. O operador configura a rota uma vez; não existe uma API de afiliados simulada. Resultados sem evidência explícita ou contraditórios no mesmo instante não entram no histórico. Preços normais verificados continuam formando a base histórica, independentemente do desconto. O conversor autorizado revalida o contexto comercial antes de validar o link social; todos os passos posteriores reutilizam a mesma admissão, fila, dedupe e transportes. O diagnóstico sem publicação não converte links nem renova OAuth. Consultas reais ao ML continuam condicionadas à autorização da finalidade comercial registrada no projeto.
+
+### Pega-Oferta local V23.2
+A instância do Pega-Oferta é uma fonte opt-in do Radar, não um segundo publicador controlado pelo KW. O motor consulta por GET o endpoint fixo de loopback ao lado dos adaptadores Telegram/RSS. O token dedicado não é levado a domínios externos. Consome no máximo 50 entradas e somente URLs recentes, com hash do identificador de evento. Os preços, cupons, fotos e mensagens do Pega permanecem fora da curadoria. Um ID de família ML não é equivalente ao anúncio. A mesma esteira V23.1 de observação comercial independente, geração autorizada de link e revisão continua obrigatória. O diagnóstico local é separado e somente conta registros, sem acessar banco real ou consultar sites externos.

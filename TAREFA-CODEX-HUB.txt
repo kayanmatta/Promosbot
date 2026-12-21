@@ -1,0 +1,11 @@
+Tarefa no promos (KW Promos): validar a fonte hub de afiliados e rodar uma busca de ofertas.
+
+Contexto: o motor ganhou scan do hub (kw_ml_native.scan_hub) lendo "Produtos selecionados para você" em mercadolivre.com.br/afiliados/hub na sessão Edge dedicada, com etiqueta "Cupom Afiliado", ganhos extras e loja oficial; _buscar_hub roda antes das 3 abas de ofertas. Testes locais passaram com fakes; falta validar seletores reais.
+
+Faça:
+1. Rode os testes do projeto relacionados (test_kw_hub, test_kw_ml_native, test_kw_auto) e corrija o que quebrar no ambiente real.
+2. Com o admin aberto e a sessão do Edge dedicada logada (se pedir verificação, pare e avise o Kayan para resolver pelo Diagnóstico — não contorne), dispare uma busca de ofertas pelo caminho normal do admin/motor e leia o log.
+3. Confira as linhas "Hub Mais vendidos/Ganhos extras/...: N cartoes, M com Cupom Afiliado, K novas". Se vier 0 cartões, inspecione a marcação real dos cartões do hub e ajuste os seletores (cartão/título/preço/etiqueta/ganhos) em kw_ml_native.py até ler os cartões visíveis. Compare a contagem "com Cupom Afiliado" com a tela.
+4. Confira na Curadoria/Descoberta se ofertas do hub aparecem com badge de Cupom Afiliado/ganhos extras, e rode um dry-run (Testar sem enviar) para ver a mensagem: código descoberto ou frase honesta, sem código/preço inventado. Não poste nada de verdade.
+5. Não leia .env/segredos/sessão do WhatsApp. Não altere etiquetas/tags de afiliado.
+Relate: log do hub, quantos cartões/com cupom/novas, ajustes de seletor feitos, resultado do dry-run.

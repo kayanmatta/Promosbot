@@ -1,5 +1,11 @@
 # Visão do produto
 
+## Direção comercial aprovada em M.2.2.1
+
+A KW Promos prioriza oportunidades reais de compra com produto desejável, novo e atual, procedência verificável e vantagem financeira demonstrável. A descoberta automática da Shopee usa exclusivamente a API oficial de afiliados. A seleção privilegia desempenho, recomendações, categorias aprovadas, termos e lojas relevantes. CSVs ficam fora da operação. A descoberta percorre as 36 classes do Global. Vendas ajudam na ordenação dentro de cada segmento, sem piso universal nem presunção de qualidade ou de economia. Falhas da API não acionam importação alternativa. O preço com cupom exige aplicação confirmada à opção anunciada. Uma campanha de comissão não atesta desconto ao comprador. O volume de anúncios não é uma meta de qualidade.
+
+Uma campanha de afiliados, comissão, selo de loja, avaliação, quantidade de vendas ou desconto anunciado isolado não comprova vantagem financeira nem autenticidade. Uma boa opção sem preço atraente pode aguardar monitoramento. Apenas cupons confirmados e aplicáveis entram em uma comunicação comercial. Não atribuir preço elevado sem comparação compatível. O M.2 segue em validação comercial.
+
 Construir uma plataforma própria de descoberta, curadoria, publicação, monetização e marketing de promoções. A pessoa escolhe um grupo por interesse e recebe ofertas com preço, condições e origem verificáveis. A equipe acompanha cada publicação desde a observação de preço até a comissão confirmada, quando disponível.
 
 ## Ponto de partida implementado
@@ -17,6 +23,12 @@ Um número comercial dedicado já foi adquirido para uso futuro. A hipótese é 
 Dois sócios administram uma única operação. O nicho define o interesse da comunidade. Tecnologia, games, decoração, pets, eletrodomésticos, casa e cozinha, celulares e moda devem ser configuráveis sem mudar código. A estratégia determina como selecionar ofertas. Por exemplo, uma comunidade de cozinha pode receber promoções de eletrodomésticos e achadinhos de organização no mesmo grupo, com limites diferentes em outro canal.
 
 Catálogo e coleta são compartilhados. Cada comunidade define fontes, temas, estratégia tradicional, de achadinhos ou híbrida, horários, limites e modo manual, semiautomático ou automático. Cada destino pode restringir essas regras. A distribuição inteligente deverá respeitar pausas, elegibilidade e histórico por destino. Grupos espelhados poderão ampliar a capacidade. SaaS permanece hipótese após validação comercial, sem multitenancy antecipada.
+
+## Direção comercial da KW Promos
+
+Buscar alto volume de ofertas qualificadas e variadas, priorizando a precisão mesmo que a análise leve mais tempo. A recomendação deve se restringir a produtos novos e originais com evidências de qualidade. Marca conhecida, nota isolada, preço baixo e condição declarada pela loja são insuficientes para confirmar autenticidade. Reservar casos incertos para revisão e aceitar intervalos sem publicação.
+
+Planejar um catálogo de 36 categorias comerciais com marcas e modelos, mapeado às 14 categorias internas atuais e às famílias. As 36 categorias e suas prioridades para o Global estão definidas na [simulação offline](docs/GLOBAL_OFFLINE.md). Marcas complementares e limiares históricos dependem de aprovação. O Global privilegia utilidade ampla e diversidade entre segmentos. Grupos especializados privilegiam adequação ao nicho e diversidade de famílias e faixas de preço. Cada destino terá suas próprias regras. A hipótese inicial é espaçar publicações em 5 a 10 minutos quando houver oportunidades aprovadas.
 
 ## Componentes do PromosBot
 

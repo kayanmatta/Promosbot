@@ -10,6 +10,8 @@ COPY whatsapp-test/package.json whatsapp-test/package-lock.json whatsapp-test/wo
 RUN cd whatsapp-test && npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 COPY *.py ./
+COPY tools/*.py ./tools/
+COPY admin/*.py ./admin/
 RUN mkdir -p /data /app/whatsapp-test/auth-promo \
  && chown -R node:node /data /app/whatsapp-test/auth-promo
 

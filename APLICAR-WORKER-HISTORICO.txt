@@ -1,0 +1,20 @@
+Worker Baileys com historico de cupons (2026-12-21)
+
+O Muse nao consegue escrever .mjs direto no PC (trava do app).
+Para aplicar, uma das opcoes:
+1. Extrair kw-worker-historico.zip na raiz do promos
+   (C:\Users\Kayan\Documents\promo-sistema\promos), substituindo
+   whatsapp-test\worker.mjs. Fazer backup do worker atual antes.
+2. Ou pedir ao Codex: "substitua whatsapp-test/worker.mjs pelo arquivo
+   dentro de kw-worker-historico.zip, rode node --check nele e nao
+   altere mais nada".
+
+Depois: extrair kw-admin-build7.zip em admin\web\out, reiniciar o admin,
+Ctrl+F5, abrir Cupons. O captador sobe sozinho (grupos salvos), le o
+historico recente (48h) e fica escutando. Indicador verde na aba mostra
+desde quando, ultima mensagem lida e ultimo cupom.
+
+Prova esperada: PROTETORSOLAR (xet, 16:13) ou cupons recentes dos grupos
+em Ativos sem clicar Capturar; log por grupo com msg/novos/conhecidos/
+esgotados. Se o historico nao trouxer nada, o log/indicador mostra o
+erro legivel (sessao ocupada/desconectado) e o captador tenta de novo.

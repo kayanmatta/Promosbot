@@ -77,9 +77,11 @@ class ReviewTests(unittest.TestCase):
         p = replace(deal(code="A&B", first_purchase=True, minimum="40", cap="9"),
                     terms=terms(shipping="8", pix="39", cashback="5", installment_total="60"))
         self.cycle([p])
-        for text in ("A&amp;B", "se elegível", "primeira compra", "45,00", "50,00", "mínimo",
+        for text in ("A&amp;B", "se elegível", "primeira compra", "50,00", "mínimo",
                      "PIX", "39,00", "Total parcelado", "60,00", "Cashback", "Frete", "Afiliado"):
             self.assertIn(text, self.tg.sent[0])
+
+        self.assertNotIn("45,00", self.tg.sent[0])
 
     def test_plain_pix(self):
         self.tg.kind = "plain"

@@ -65,7 +65,9 @@ class DiagnosticTests(unittest.TestCase):
         with patch.object(Settings, "from_env", return_value=cfg) as settings, \
                 patch("collectors._request", return_value=raw), patch("main.SeenStore") as store, \
                 patch("main.build_channels") as channels, redirect_stdout(io.StringIO()) as out:
-            code = main(["--shopee-diagnose", *args])
+            from shopee_diagnostic import run
+            options = dict(zip(args[::2], map(int,args[1::2])))
+            code = run(options.get("--sample-size"),options.get("--examples",0))
         settings.assert_called_once_with(read_only=True)
         store.assert_not_called()
         channels.assert_not_called()

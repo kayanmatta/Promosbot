@@ -1,0 +1,4 @@
+# ~/.codex/quick.config.toml -> codex --profile quick
+# Varredura, leitura, resumo, tarefa mecanica.
+model = "gpt-6-luna"
+model_reasoning_effort = "high"

@@ -1,0 +1,12 @@
+{
+  "intervalo_minutos": 15.0,
+  "hora_inicio": 8,
+  "hora_fim": 22,
+  "desconto_min": 20.0,
+  "nota_min": 4.3,
+  "vendidos_min": 20,
+  "exigir_qualidade": true,
+  "limite_dia": 0,
+  "usar_amazon": true,
+  "usar_shopee": true
+}

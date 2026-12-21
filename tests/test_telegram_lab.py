@@ -1,3 +1,4 @@
+import argparse
 import csv
 import io
 import json
@@ -139,7 +140,7 @@ class Preview(TelegramMocks):
     def test_implicit_destination_must_be_private(self):
         self.settings.telegram_chat_id = "-123"
         with patch.object(Settings,"from_env",return_value=self.settings), patch.object(lab,"collect") as collect:
-            self.assertEqual(main.main(["--telegram-test"]),2)
+            self.assertEqual(archived_lab(),2)
             collect.assert_not_called()
 
     def test_lab_database_conflict(self):
@@ -152,6 +153,16 @@ class Preview(TelegramMocks):
         p = item()
         p.affiliate_url = "https://shope.ee.invalid/x"
         self.assertFalse(self.preview([p]))
+
+
+def archived_lab(args=()):
+    # A rota CSV foi retirada do CLI. Preservar os testes isolados do laboratório.
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--strategy")
+    parser.add_argument("--categories")
+    parser.add_argument("--limit",type=int)
+    parser.add_argument("--admission-preview",action="store_true")
+    return lab.run(main,parser.parse_args(args))
 
 
 class LabCommand(TelegramMocks):
@@ -187,7 +198,7 @@ class LabCommand(TelegramMocks):
 
     def execute(self, *replies, args=()):
         with patch("builtins.input", side_effect=replies) as prompt:
-            status = main.main(["--telegram-test", *args])
+            status = archived_lab(args)
         self.assertFalse((self.base / "principal.db").exists())
         self.channels.assert_not_called()
         self.sources.assert_not_called()

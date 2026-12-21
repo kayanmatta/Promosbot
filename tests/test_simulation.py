@@ -21,7 +21,7 @@ class SimulationTests(unittest.TestCase):
         self.path = Path(tmp.name) / "production-simulated.db"
         self.config = settings(
             db_path=str(self.path), log_file=str(self.path.with_suffix(".log")),
-            ml_client_id="fake", ml_client_secret="fake", ml_refresh_token="fake", ml_access_token="test",
+            ml_api_enabled=True, ml_client_id="fake", ml_client_secret="fake", ml_refresh_token="fake", ml_access_token="test",
             telegram_bot_token="fake", telegram_chat_id="room", whatsapp_enabled=True, whatsapp_mode="baileys",
             whatsapp_targets=["1@g.us"], alert_after_empty_cycles=1, require_affiliate=False,
             search_queries=["test"], ml_pause_seconds=0,
@@ -88,6 +88,18 @@ class SimulationTests(unittest.TestCase):
         from datetime import datetime, timezone
         return datetime.now(timezone.utc)
 
+    def test_disabled_ml_diagnostics_never_fetch(self):
+        self.config.ml_api_enabled = False
+        with patch("utils.open_url", side_effect=AssertionError("network")) as fetch:
+            self.simulate("--collect-only")
+        fetch.assert_not_called()
+
+    def test_missing_ml_collector_suspends_old_queue(self):
+        self.config.ml_access_token = ""
+        with patch("main.run_cycle", wraps=__import__("main").run_cycle) as cycle:
+            self.simulate("--once", "--dry-run")
+        self.assertIn("mercadolivre", cycle.call_args.kwargs["suspended_sources"])
+
     def test_diagnostics_collect_but_never_refresh_on_401(self):
         for args in (["--once", "--dry-run"], ["--collect-only"]):
             with patch("utils.open_url", side_effect=HttpError(401)) as fetch, \
@@ -111,7 +123,8 @@ class SimulationTests(unittest.TestCase):
         self.assertIsNot(first[1], second[1])
         self.assertEqual(store.mock_calls, [])
         self.config.ml_access_token = ""
-        self.assertIsNone(build_collectors(self.config, store, diagnostic=True)[0].auth)
+        self.assertFalse(any(c.source == "mercadolivre"
+                             for c in build_collectors(self.config, store, diagnostic=True)))
 
     def test_collect_only_calls_source_and_lists_without_building_channels(self):
         channels = self.guard("main.build_channels")

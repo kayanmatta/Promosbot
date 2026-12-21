@@ -1,0 +1,10 @@
+.venv/
+.private/
+.catalog/
+.screenshots/
+web/.next/
+web/out/
+web/next-env.d.ts
+web/*.tsbuildinfo
+web/node_modules/
+__pycache__/

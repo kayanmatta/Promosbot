@@ -1,25 +1,46 @@
-# AGENTS.md
+# KW Promos — promos
 
-## Commands & Verification
-- **Run tests:** `python -m unittest discover -s tests -t .`
-- **Run specific test file:** `python -m unittest tests/test_storage.py`
-- **Run bot (demo):** `python main.py --demo`
-- **Run bot (collect only):** `python main.py --collect-only`
-- **Run bot (dry run):** `python main.py --once --dry-run`
-- **Lint check:** `ruff check .` (uses configuration in `pyproject.toml`)
+Sistema local (PC do Kayan) que capta ofertas, gera link de afiliado e posta
+no grupo de WhatsApp KW PROMOS. Esteira unica: Mercado Livre (enfase) +
+Amazon + Shopee. Operacao visual pelo admin existente; Kayan nao quer shell.
 
-## Architecture & Quirks
-- **Tech Stack:** Pure Python 3.10+ standard library for core bot logic (`main.py`, `collectors.py`, `storage.py`, etc.), with Node.js (`whatsapp-test/worker.mjs` using Baileys) for WhatsApp integration.
-- **Database:** SQLite (`promos.db`) handles deduplication, tracking per-channel sends, pricing history, and KV state (including auto-renewing Mercado Livre refresh tokens).
-- **WhatsApp Worker:** Communicates with Python via subprocess JSON protocol. Do not run WhatsApp tests/workers while the main bot is actively using the same session path unless intended.
-- **Affiliates & Disclosure:** `REQUIRE_AFFILIATE=true` drops deals missing tracked links. Disclosure text is appended *only* when tracked affiliate links are present.
+## Mapa rapido
+- `kw_auto.py` — motor da esteira: captar -> filtrar -> fila SQLite
+  (`kw_auto.db`) -> revalidar preco -> link afiliado -> WhatsApp.
+- `kw_ml_native.py` — navegador Edge dedicado do ML: cartoes, revalidacao
+  de preco, gerador oficial de afiliados (link curto meli.la).
+- `admin/` — FastAPI + Next.js; pagina Automacao = Motor KW; Descoberta =
+  produtos da esteira. Backend do motor: `admin/kw_auto_admin.py`.
+- `whatsapp-test/worker.mjs` — worker Baileys (nao oficial). ACK real =
+  SERVER_ACK+; status PENDING nao confirma envio.
+- `config.py` / `.env` — configuracao. NUNCA ler, imprimir ou pedir o `.env`.
+- Codigo antigo (V23, radar, telegram, pega-oferta) esta fora do fluxo.
 
-## Regras de desenvolvimento
+## Comandos
+- Status: `python -m kw_auto status`
+- Buscar: `python -m kw_auto buscar --authorized`
+- Testar sem enviar: `python -m kw_auto ciclo --authorized --dry-run`
+- Admin: atalho "KW Admin" (https://127.0.0.1:8443/automacao)
+- Testes: `python -m pytest tests/test_kw_auto.py tests/test_kw_ml_native.py`
 
-- Consulte apenas os arquivos necessários à tarefa. Evite refatorações fora do escopo e mantenha as respostas objetivas.
-- Preserve inicialmente Python, Node.js e SQLite. Justifique qualquer nova dependência antes de adicioná-la.
-- Não acesse nem exponha credenciais, arquivos de segredos ou sessões autenticadas.
-- Não execute o bot real durante testes. Use mocks, o worker simulado e bancos em memória ou temporários. Nunca envie mensagens reais nos testes.
-- `--demo` usa exemplos locais. `--dry-run` e `--collect-only` consultam fontes externas quando executados pelo usuário, sem renovar tokens ou abrir o banco real. Nos testes, simule a rede e a configuração.
-- Execute os testes relevantes e depois a suíte de regressão. Informe falhas e verificações indisponíveis.
-- Após validar cada tarefa, atualize [ROADMAP.md](ROADMAP.md), revise o diff e crie commits pequenos e focados. Consulte [ARCHITECTURE.md](ARCHITECTURE.md) quando a tarefa envolver o fluxo do sistema.
+## Regras que nao se quebram
+- Nunca inventar preco, desconto, nota, vendidos ou cupom. Cupom so com
+  codigo explicito comprovavel.
+- Antes de postar, revalidar o preco na pagina. Subiu ou nao confirmou:
+  nao posta.
+- Link ML so pelo gerador oficial, curto. Amazon so com a tag do Kayan.
+  Shopee so pelo feed de afiliados (link curto do feed).
+- Envio incerto nunca e reenviado sozinho: conferir no grupo antes.
+- Nao contornar captcha, login, 401/403/429 ou bloqueio de marketplace.
+- Qualidade: marcas reconhecidas, categorias prioritarias em
+  `tools/global_catalog.py` (fones, tenis, perfumes, skincare, academia).
+- Nao criar frontend novo: implementar no admin existente.
+- Nao expor telefone, ID de grupo, sessao do WhatsApp ou segredos em log,
+  codigo ou resposta.
+
+## Como trabalhar aqui
+- Tarefa grande: plano curto primeiro, aprovacao, depois codigo.
+- Investigacao e leitura vao para subagente Luna (leaf); o principal decide.
+- Log: filtrar (ultimas linhas / so o erro), nunca despejar log inteiro.
+- Mudanca em `admin/web` exige build novo (`npm run build` em `admin/web`)
+  e extrair `out/`; avisar o Kayan do passo manual no Explorer.

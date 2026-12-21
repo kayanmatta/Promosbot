@@ -24,14 +24,22 @@ class MlAuthError(RuntimeError):
     pass
 
 
-def _post_form(data: dict[str, str]) -> dict[str, Any]:
+def post_form(data: dict[str, str]) -> dict[str, Any]:
     request = urllib.request.Request(
         TOKEN_URL,
         data=urllib.parse.urlencode(data).encode("utf-8"),
         headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
         method="POST",
     )
-    return json.loads(open_url(request, timeout=30).decode("utf-8"))
+    # Tanto o código quanto o refresh podem ter sido consumidos antes de um timeout.
+    try:
+        body = open_url(request, timeout=15, max_bytes=32768, retries=1, retry_ambiguous=False)
+        result = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise MlAuthError("Resposta OAuth inválida") from None
+    if not isinstance(result, dict) or "error" in result:
+        raise MlAuthError("Resposta OAuth inválida")
+    return result
 
 
 class MercadoLivreAuth:
@@ -48,7 +56,7 @@ class MercadoLivreAuth:
         refresh_token: str = "",
         access_token: str = "",
         store: Any = None,
-        post: Callable[[dict[str, str]], dict[str, Any]] = _post_form,
+        post: Callable[[dict[str, str]], dict[str, Any]] = post_form,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.client_id = client_id

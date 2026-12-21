@@ -1,0 +1,10 @@
+Tarefa no promos (KW Promos): ajustar a seleção de produtos ao gosto do Kayan.
+
+Contexto: busca nas 5 abas (hub Ganhos extras/Mais vendidos + Todas/Relâmpago/Imbatíveis) em kw_ml_native.py (leitura) e kw_auto.py (filtros/score/fila); catálogo dele em kw_catalogo.py (27 categorias/marcas, prioridade máxima: áudio, calçados, beleza, academia, periféricos, cozinha, acessórios mobile, higiene, limpeza, utilidades). Ele sente que não está pegando produtos que ele gosta.
+
+Faça com ele, não por ele:
+1. Mostre a fila atual (Curadoria/Esteira) e pergunte quais produtos ele postaria e quais nunca postaria, e por quê (categoria, marca, faixa de preço, desconto, tipo de produto).
+2. Traduza o gosto dele em regra: ajuste kw_catalogo.py (categorias/marcas/prioridades), score e filtros em kw_auto.py (faixa de preço, desconto mínimo por categoria, marcas bloqueadas/preferidas, tetos). Mudança pequena por vez, explicando o efeito esperado.
+3. Rode Limpar e buscar (ou busca nova) e compare: quantas entraram, quais categorias, se os produtos que ele aprovou subiram na fila.
+4. Não invente preço/nota/vendidos; revalidação antes de postar continua; link de terceiro nunca postado; não leia .env/segredos; não poste sem ele pedir.
+Relate: regras mudadas, antes/depois da fila, o que ainda não ficou do gosto dele.
