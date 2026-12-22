@@ -2476,9 +2476,15 @@ def _url_foto_grande(url: str) -> str:
     return url
 
 def _aplicar_foto_real(oferta: Oferta, urls, log) -> bool:
-    """Troca a foto do post pela foto real de cenario da galeria do
-    anuncio (decisao Wallaci+Kayan 22/12), se houver. Sem foto de
-    cena, mantem a principal. Nunca derruba a postagem."""
+    """Foto de cenario da galeria: DESLIGADA.
+
+    Wallaci+Kayan testaram em 22/12 e nao gostaram do resultado
+    (banner de apresentacao, painel de texto do vendedor). Voltou
+    o padrao anterior: foto principal, quadrada, fundo branco,
+    produto inteiro. Codigo mantido dormente para reativar se um
+    dia pedirem; nao religar sem decisao dos dois.
+    """
+    return False
     try:
         from kw_imagem import escolher_foto_real
         from utils import fetch_bytes
