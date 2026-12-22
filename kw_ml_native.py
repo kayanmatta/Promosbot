@@ -1993,7 +1993,15 @@ def _preferencia_variacao(opcoes, rotulo=""):
     """Opcao escolhida: Bivolt > 127V/110V > 220V; grade numerica de
     calcado 41 > 40 > 42 > mais perto do meio (41); resto: primeira
     disponivel. Opcao esgotada/desabilitada nunca e escolhida."""
-    disponiveis = [o for o in opcoes if o.get("disponivel", True)]
+    # "Guia de tamanhos"/"Tabela de medidas" sao links de ajuda que
+    # a leitura mistura nas opcoes; clicar neles nao escolhe nada e
+    # o teste morria em variacao_nao_escolhida (kit shorts 22/12).
+    _NAO_OPCAO = ("guia de tamanhos", "guia de tamanho",
+                  "tabela de medidas", "tabela de tamanho",
+                  "ver guia", "como medir", "escolha", "selecione")
+    disponiveis = [o for o in opcoes if o.get("disponivel", True)
+                   and not any(t in str(o.get("texto", "")).lower()
+                               for t in _NAO_OPCAO)]
     if not disponiveis:
         return None
     numericas = [(o, _numero_tamanho(o.get("texto", "")))
