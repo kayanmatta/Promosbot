@@ -1826,8 +1826,13 @@ _VARIACAO_OPCOES_JS = r"""/*KW:variacao_opcoes*/ () => {
     const porTexto = new Map();
     [...raiz.querySelectorAll(
         'button, a, label, li, [role=radio], [role=option], ' +
-        '[role=button], input[type=radio], [class*="picker"]')]
+        '[role=button], input[type=radio], [class*="picker"], ' +
+        'span, div')]
       .filter(visivel)
+      // span/div so folha (sem filhos-elemento): tamanho P/M/G em
+      // grade de spans nao era lido e so sobrava o Guia (22/12).
+      .filter(e => !/^(SPAN|DIV)$/.test(e.tagName) ||
+        e.children.length === 0)
       .forEach(e => {
         const texto = norm(e.innerText || e.value ||
           e.getAttribute('aria-label'));
