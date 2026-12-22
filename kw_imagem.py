@@ -154,8 +154,25 @@ def quadrada_bytes(dados: bytes, lado: int = LADO_PADRAO) -> bytes | None:
             y = (img.height - lado) // 2
             tela = img.crop((x, y, x + lado, y + lado))
         else:
-            # Fundo branco: produto inteiro, sem corte.
-            img.thumbnail((lado, lado), Image.LANCZOS)
+            # Fundo branco: apara a margem branca da foto original
+            # (produto pequeno no meio, ex. liquidificador 22/12) e
+            # amplia o produto ate quase encher o quadrado, inteiro
+            # e sem corte, como era antes.
+            mascara = img.convert("L").point(
+                lambda v: 255 if v < 242 else 0)
+            caixa = mascara.getbbox()
+            if caixa:
+                margem = round(0.02 * max(img.size))
+                caixa = (max(caixa[0] - margem, 0),
+                         max(caixa[1] - margem, 0),
+                         min(caixa[2] + margem, img.width),
+                         min(caixa[3] + margem, img.height))
+                img = img.crop(caixa)
+            alvo = round(lado * 0.92)
+            escala = min(alvo / img.width, alvo / img.height)
+            img = img.resize(
+                (max(round(img.width * escala), 1),
+                 max(round(img.height * escala), 1)), Image.LANCZOS)
             tela = Image.new("RGB", (lado, lado), (255, 255, 255))
             tela.paste(img, ((lado - img.width) // 2,
                              (lado - img.height) // 2))
