@@ -1437,6 +1437,19 @@ class Fila:
                          getattr(o, "fonte_grupo", None))
         return len(velhas)
 
+    def recusar_oferta(self, oferta_id: int) -> bool:
+        """Recusa manual do operador no painel (aprovar/recusar na
+        hora, como no painel antigo). Sai da fila e nao volta pela
+        busca enquanto estiver recusada."""
+        for o in self._linhas("pendente", 500) + self._linhas("monitorando", 500):
+            if o.id == oferta_id:
+                o.status = "recusada"
+                o.ultimo_erro = "recusada_manual_painel"
+                self.atualizar(o)
+                self._con.commit()
+                return True
+        return False
+
     def reativar_incertas(self) -> int:
         """Volta incertas para pendente. So usar depois de conferir no grupo
         que a mensagem NAO chegou (senao duplica). A confirmacao do
@@ -3384,6 +3397,31 @@ def preparar_encomenda(settings, cfg: AutoConfig, resultado_id: int,
                 "mensagem": mensagem, "postadas": postadas}
 
 
+def aprovar_oferta(settings, cfg: AutoConfig, oferta_id: int,
+                   *, log=None) -> dict:
+    """Aprovacao manual no painel: revalida e posta ESSA oferta
+    agora no grupo, sem esperar o ciclo automatico."""
+    from kw_ml_native import fechar_contexto, launch_context, pagina_unica, profile_lock
+    log = log or Registro()
+    cfg = AutoConfig(**{**cfg.__dict__, "so_entrega_antes_limite": False})
+    with Fila(cfg.db_path) as fila:
+        from playwright.sync_api import sync_playwright
+        with profile_lock(), sync_playwright() as p:
+            ctx = launch_context(p)
+            try:
+                prontas = preparar(pagina_unica(ctx), settings, cfg, fila,
+                                   1, log, somente_id=oferta_id)
+            finally:
+                fechar_contexto(ctx)
+        if not prontas:
+            return {"ok": False, "oferta_id": oferta_id,
+                    "erro": "oferta nao passou na revalidacao; veja o log"}
+        postadas = enviar(settings, cfg, fila, prontas,
+                          dry_run=False, log=log)
+        return {"ok": postadas > 0, "oferta_id": oferta_id,
+                "postadas": postadas}
+
+
 def enviar_texto_whatsapp(settings, texto: str, *, dry_run: bool = False,
                           log=None) -> dict:
     """Mensagem avulsa de texto (aviso de campanha) pelos mesmos
@@ -3812,6 +3850,11 @@ def main(argv=None) -> int:
     p_encp.add_argument("--id", type=int, required=True, dest="resultado_id")
     p_encp.add_argument("--enviar", action="store_true",
                         help="Postar essa oferta no grupo")
+    for nome_cmd, ajuda in (("oferta-aprovar", "Aprova e posta uma oferta da fila agora"),
+                            ("oferta-recusar", "Recusa uma oferta da fila")):
+        p_of = sub.add_parser(nome_cmd, help=ajuda)
+        comuns(p_of, navegador=True)
+        p_of.add_argument("--id", type=int, required=True, dest="oferta_id")
     p_camp = sub.add_parser("campanha-aviso",
                             help="Aviso de cupom da campanha, se devido")
     comuns(p_camp, navegador=True)
@@ -3917,6 +3960,16 @@ def main(argv=None) -> int:
             print(json.dumps({k: v for k, v in resultado.items()
                               if k != "mensagem"}, ensure_ascii=False))
             return 0 if resultado.get("ok") else 2
+        if args.comando == "oferta-aprovar":
+            resultado = aprovar_oferta(settings, cfg, args.oferta_id, log=log)
+            print(json.dumps(resultado, ensure_ascii=False))
+            return 0 if resultado.get("ok") else 2
+        if args.comando == "oferta-recusar":
+            with Fila(cfg.db_path) as fila:
+                recusou = fila.recusar_oferta(args.oferta_id)
+            print(json.dumps({"ok": recusou, "oferta_id": args.oferta_id},
+                             ensure_ascii=False))
+            return 0 if recusou else 2
         if args.comando == "campanha-aviso":
             resultado = aviso_campanha(settings, cfg, manual=args.manual,
                                        dry_run=args.dry_run, log=log)

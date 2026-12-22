@@ -330,6 +330,18 @@ def acao(nome: str) -> dict:
     return {"ok": False, "erro": f"acao desconhecida: {nome}"}
 
 
+def oferta_acao(oferta_id: int, acao: str) -> dict:
+    if acao == "aprovar":
+        return _rodar(f"Aprovar oferta {oferta_id}",
+                      lambda: _rodar_cli("oferta-aprovar", "--authorized",
+                                         "--id", str(int(oferta_id))))
+    if acao == "recusar":
+        return _rodar(f"Recusar oferta {oferta_id}",
+                      lambda: _rodar_cli("oferta-recusar", "--authorized",
+                                         "--id", str(int(oferta_id))))
+    return {"ok": False, "erro": "acao desconhecida"}
+
+
 def encomenda_buscar(termo: str, relaxar: bool = True,
                      carrossel: bool = False, preco_max=None) -> dict:
     termo = " ".join(str(termo or "").split())[:80]

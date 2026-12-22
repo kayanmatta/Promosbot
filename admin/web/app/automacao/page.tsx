@@ -9,6 +9,13 @@ import './automation.css'
 export default function Automation(){
   const {kw,msg,setMsg,load,post,ocupado}=useKwMotor()
   const [confirmando,setConfirmando]=useState<{nome:string;texto:string}|null>(null)
+  async function ofertaAcao(id:number,aprovar:boolean,titulo:string){
+    if(aprovar&&!window.confirm('Aprovar e postar agora no grupo?\n\n'+titulo))return
+    setMsg(aprovar?'Aprovando e postando…':'Recusando…')
+    const r=await post('/api/kw-auto/oferta',{id,enviar:aprovar})
+    setMsg(r?.erro?String(r.erro):(aprovar?'Oferta aprovada; veja o log.':'Oferta recusada e fora da fila.'))
+    void load()
+  }
   async function acao(nome:string,confirmar?:string){
     if(confirmar){setConfirmando({nome,texto:confirmar});setMsg('');return}
     setMsg('Enviando: '+nome+'…')
@@ -27,7 +34,7 @@ export default function Automation(){
       {!kw?<p>Carregando motor…</p>:<>
       <div className="automation-row"><span>WhatsApp</span><b>{kw.status.whatsapp_configurado?'Conectado':'Desligado'}</b></div>
       <div className="automation-row"><span>Amazon (tag) / Shopee (feed)</span><b>{kw.status.tag_amazon_configurada?'configurada':'sem tag'} / {kw.status.shopee_feed_configurado?'configurado':'sem feed'}</b></div>
-      <div className="automation-row"><span>Na fila{kw.status.fila.monitorando?' / monitorando':''} / postadas / incertas</span><b>{kw.status.pendentes}{kw.status.fila.monitorando?' / '+kw.status.fila.monitorando:''} / {kw.status.fila.postada??0} / {kw.status.fila.incerta??0}</b></div>
+      <div className="automation-row"><span>Na fila{kw.status.fila.monitorando?' / monitorando':''} / postadas</span><b>{kw.status.pendentes}{kw.status.fila.monitorando?' / '+kw.status.fila.monitorando:''} / {kw.status.fila.postada??0}</b></div>
       <div className="automation-row"><span>Automático</span><b>{kw.loop_ligado?'LIGADO':'Desligado'}{kw.rodando?' · '+kw.rodando+'…':''}</b></div>
       {kw.ultimo_resultado&&<p>Último resultado: {kw.ultimo_resultado}</p>}
       {/verifica/i.test(kw.ultimo_resultado)&&<div role="alert" className="kw-alert">
@@ -41,13 +48,11 @@ export default function Automation(){
         <button type="button" disabled={ocupado} onClick={()=>acao('postar','Postar 1 oferta agora no grupo do WhatsApp?')}>🚀 Postar 1 agora</button>
         <button type="button" disabled={kw.loop_ligado} onClick={()=>acao('loop-ligar')}>▶️ Ligar automático</button>
         <button type="button" disabled={!kw.loop_ligado} onClick={()=>acao('loop-parar')}>⏹️ Parar automático</button>
-        <button type="button" disabled={ocupado} onClick={()=>acao('reativar','Só reative se você conferiu que a mensagem NÃO chegou no grupo. Continuar?')}>↩️ Reativar incertas</button>
-        <button type="button" disabled={ocupado} onClick={()=>acao('confirmar','As incertas CHEGARAM no grupo? Elas serão marcadas como postadas e não voltam pra fila.')}>✅ Incertas chegaram</button>
         <button type="button" disabled={ocupado} onClick={()=>acao('login')}>🔐 Login Mercado Livre</button>
         <button type="button" disabled={ocupado} onClick={()=>acao('diagnostico')}>🩺 Diagnóstico</button>
-        <button type="button" disabled={ocupado} onClick={()=>acao('limpar-fila','Apagar os produtos que a busca já achou (pendentes, monitorando, expiradas e recusadas automáticas)? Postadas, incertas, histórico anti-repetido, cupons e recusadas na Curadoria ficam.')}>🗑️ Limpar fila</button>
+        <button type="button" disabled={ocupado} onClick={()=>acao('limpar-fila','Apagar os produtos que a busca já achou (pendentes, monitorando, expiradas e recusadas automáticas)? Postadas, histórico anti-repetido, cupons e recusadas na Curadoria ficam.')}>🗑️ Limpar fila</button>
         <button type="button" disabled={ocupado} onClick={()=>acao('campanha-aviso','Mandar aviso de cupons da campanha agora no grupo?')}>🎟️ Avisar cupons agora</button>
-        <button type="button" disabled={ocupado} onClick={()=>acao('limpar-e-buscar','Apagar os produtos já achados e fazer uma busca nova agora? Postadas, incertas, histórico anti-repetido e cupons ficam.')}>🔄 Limpar e buscar</button>
+        <button type="button" disabled={ocupado} onClick={()=>acao('limpar-e-buscar','Apagar os produtos já achados e fazer uma busca nova agora? Postadas, histórico anti-repetido e cupons ficam.')}>🔄 Limpar e buscar</button>
       </div>
       {ocupado&&<p role="status">⏳ Botões travados porque está rodando: {kw.rodando}… Espere terminar no log.</p>}
       {confirmando&&<div role="alert" className="kw-alert"><b>Confirmar?</b><br/>{confirmando.texto}<br/>
@@ -63,6 +68,10 @@ export default function Automation(){
           <span style={{display:'inline-flex',gap:6,flexWrap:'wrap',marginTop:5}}><span className="kw-chip">🛒 {LOJA[o.loja]??o.loja}</span>{o.categoria&&<span className="kw-chip">{o.categoria}</span>}{o.marca&&<span className="kw-chip">{o.marca}</span>}<CuradoriaChips o={o}/>{o.cupom&&<span className="kw-chip cupom">🎟️ {o.cupom}</span>}{o.fonte_grupo&&<span className="kw-chip cupom">👥 grupo · {o.fonte_grupo}</span>}{o.preco_pix&&<span className="kw-chip">no Pix</span>}{o.chega_antes_natal&&<span className="kw-chip">🎄 antes do Natal</span>}{o.fonte_encomenda&&<span className="kw-chip cupom">📦 encomenda · {o.fonte_encomenda}</span>}</span>
           <CuradoriaDetalhe o={o}/>
           {o.link&&<><br/><a href={o.link} target="_blank" rel="noreferrer">{o.link}</a></>}
+          <span style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}}>
+            <button type="button" disabled={ocupado} onClick={()=>ofertaAcao(o.id,true,o.titulo)}>✅ Aprovar e postar</button>
+            <button type="button" disabled={ocupado} onClick={()=>ofertaAcao(o.id,false,o.titulo)}>❌ Recusar</button>
+          </span>
           </div>
         </div>)}
       <h2>Log ao vivo</h2><p>Versão da tela: build20 · Se os botões Limpar não aparecerem ou nada mudar, extraia o zip novo em admin\\web\\out e aperte Ctrl+F5.</p>

@@ -391,6 +391,12 @@ def create_app(auth=None, reports=None, discovery=None, *, port=8443, ml_env=Non
         access(request, "kw_auto_config")
         return kw_auto_admin.salvar_config(data.model_dump())
 
+    @api.post("/api/kw-auto/oferta")
+    def kw_oferta_acao(request: Request, data: KwEncomendaAcao):
+        access(request, "kw_auto_encomenda")
+        return kw_auto_admin.oferta_acao(
+            data.id, "aprovar" if data.enviar else "recusar")
+
     @api.post("/api/kw-auto/encomenda")
     def kw_encomenda_buscar(request: Request, data: KwEncomendaBuscar):
         access(request, "kw_auto_encomenda")
