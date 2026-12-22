@@ -28,7 +28,8 @@ CAMPOS = ("intervalo_minutos", "hora_inicio", "hora_fim", "desconto_min",
           "campanha_fim", "campanha_intervalo_minutos",
           "campanha_hora_inicio", "campanha_hora_fim", "campanha_avisos",
           "campanha_aviso_intervalo_minutos",
-          "campanha_aviso_desconto_min", "campanha_aviso_valor_min")
+          "campanha_aviso_desconto_min", "campanha_aviso_valor_min",
+          "buscas_editadas")
 
 _estado = {"rodando": None, "loop_ligado": False, "ultimo_resultado": "", "log": []}
 _lock = threading.Lock()
@@ -364,6 +365,10 @@ def oferta_acao(oferta_id: int, acao: str) -> dict:
         return _rodar(f"Aprovar oferta {oferta_id}",
                       lambda: _rodar_cli("oferta-aprovar", "--authorized",
                                          "--id", str(int(oferta_id))))
+    if acao == "testar":
+        return _rodar(f"Testar oferta {oferta_id}",
+                      lambda: _rodar_cli("oferta-testar", "--authorized",
+                                         "--id", str(int(oferta_id))))
     if acao == "recusar":
         return _rodar(f"Recusar oferta {oferta_id}",
                       lambda: _rodar_cli("oferta-recusar", "--authorized",
@@ -467,7 +472,7 @@ def estado() -> dict:
         "loop_ligado": atual["loop_ligado"],
         "ultimo_resultado": atual["ultimo_resultado"],
         "log": atual["log"][-60:],
-        "buscas": list(settings.search_queries),
+        "buscas": list(cfg.buscas_editadas) if getattr(cfg, "buscas_editadas", None) is not None else list(settings.search_queries),
         "cfg": {campo: getattr(cfg, campo) for campo in CAMPOS},
         "encomenda": _encomenda_estado(cfg),
         "campanha": _campanha_estado(cfg),

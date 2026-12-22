@@ -686,6 +686,10 @@ class AutoConfig:
     # Sem validade escrita, cupom vive 48h da ultima vez visto.
     cupom_sem_validade_horas: float = 48.0
     usar_buscas_catalogo: bool = True
+    # Buscas editadas no painel (Configuracoes): lista de termos que
+    # SUBSTITUI o SEARCH_QUERIES do .env sem tocar no .env.
+    # None = usa o .env; [] = nenhuma busca por termo.
+    buscas_editadas: list | None = None
     # Diversidade: teto de pendentes por categoria/marca na fila. Sem isso
     # uma categoria com muita oferta (fones) ocupa a fila inteira.
     max_pendentes_categoria: int = 6
@@ -2446,12 +2450,25 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
             if novas >= 3:
                 break
             oferta = oferta_do_cartao(cartao)
+            # Rigor do cupom (Wallaci 22/12): cupom nao e desculpa
+            # para produto fraco. Marca com nome, nota comprovada,
+            # vendidos de verdade e score fora do "Descartar".
             if not oferta.preco or oferta.desconto < cfg.desconto_min:
                 continue
-            if oferta.nota is not None and oferta.nota < cfg.nota_min:
+            if oferta.nota is None or oferta.nota < max(cfg.nota_min, 4.3):
                 continue
-            if oferta.vendidos is not None and \
-                    oferta.vendidos < cfg.vendidos_min:
+            if oferta.vendidos is None or oferta.vendidos < 100:
+                continue
+            # Marca com nome saiu do rigor (Wallaci 22/12): era o
+            # corte que zerava a busca por cupom. Nota, vendidos,
+            # score e desconto total continuam segurando a qualidade.
+            avaliacao = avaliar_curadoria(oferta, cfg)
+            if avaliacao["total"] < 55:
+                continue
+            desconto_cupom = cupom.desconto_para(oferta.preco)
+            total_pct = oferta.desconto + (
+                desconto_cupom / oferta.preco * 100 if desconto_cupom else 0)
+            if total_pct < 25:
                 continue
             if not cupom.compativel(
                     oferta.preco, ttl_horas=cfg.cupom_sem_validade_horas,
@@ -2481,6 +2498,10 @@ def buscar_e_enfileirar(page, settings, cfg: AutoConfig, fila: Fila,
     """
     if rodada is None:
         rodada = fila.proxima_rodada_busca()
+    if getattr(cfg, "buscas_editadas", None) is not None:
+        settings = _settings_com_buscas(
+            settings, [str(b).strip() for b in cfg.buscas_editadas
+                       if str(b).strip()])
     teto_poda = getattr(cfg, "max_pendentes_categoria", 0)
     if _modo_cinco_abas(cfg) and teto_poda:
         teto_poda = max(teto_poda, 10)
@@ -2846,18 +2867,15 @@ def aplicar_cupom(oferta: Oferta, fila: Fila, log, *, page=None,
                             f"({resultado.get('motivo', '')}); escopo "
                             f"{cupom.escopo_tipo}, nao mato o codigo.")
                     continue
-                # nao_testavel: escopo conhecido anuncia so o codigo;
-                # desconhecido/selecionados sem prova nao anuncia.
-                if not cupom.escopo_conhecido:
-                    log(f"Cupom {cupom.codigo} nao testavel agora "
-                        f"({resultado.get('motivo', '')}) e escopo "
-                        f"{cupom.escopo_tipo}: nao anuncio sem prova.")
-                    continue
-                oferta.cupom = cupom.codigo
-                oferta.cupom_preco_final = None
+                # nao_testavel: NAO anuncia. Sem prova no carrinho o
+                # post sairia com preco cheio + linha de cupom, que
+                # le como "esse preco e com cupom" (Wallaci 22/12,
+                # FORTUNAVERAO20). Posta sem cupom; o codigo nao e
+                # morto, so nao foi provado neste produto agora.
                 log(f"Cupom {cupom.codigo} nao testavel agora "
-                    f"({resultado.get('motivo', '')}): anuncia so o codigo.")
-                return
+                    f"({resultado.get('motivo', '')}): nao anuncio "
+                    "sem prova no carrinho.")
+                continue
             oferta.cupom = None
             oferta.cupom_preco_final = None
             log(f"Sem cupom para '{oferta.titulo[:50]}': candidato(s) "
@@ -3180,10 +3198,19 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
                 # Sem "de" na pagina, o "de" anunciado no grupo segue
                 # como referencia do desconto (preco final continua
                 # sendo o verificado).
-                oferta.preco_antigo = antigo_pagina or (
+                # "De" do cartao so vale se for plausivel: desconto
+                # acima de 60% vindo de cartao costuma ser preco de
+                # outra variacao/vendedor (creatina 22/12: cartao
+                # dizia de 71,82, pagina nao confirmava nenhum dos
+                # dois). Sem confirmacao na pagina, nao anuncia "de"
+                # inflado; posta so o preco verificado.
+                antigo_cartao = (
                     oferta.preco_antigo
                     if oferta.preco_antigo
-                    and oferta.preco_antigo > oferta.preco else None)
+                    and oferta.preco_antigo > oferta.preco
+                    and (1 - oferta.preco / oferta.preco_antigo) <= 0.60
+                    else None)
+                oferta.preco_antigo = antigo_pagina or antigo_cartao
                 if oferta.desconto < desconto_minimo_categoria(oferta) \
                         and oferta.preco_antigo \
                         and not (de_grupo and oferta.cupom):
@@ -3495,6 +3522,32 @@ def aprovar_oferta(settings, cfg: AutoConfig, oferta_id: int,
                           dry_run=False, log=log)
         return {"ok": postadas > 0, "oferta_id": oferta_id,
                 "postadas": postadas}
+
+
+def testar_oferta(settings, cfg: AutoConfig, oferta_id: int,
+                  *, log=None) -> dict:
+    """Teste manual de UMA oferta da esteira (Wallaci 22/12): igual
+    aprovar (revalida, gera link, testa cupom no carrinho), mas a
+    mensagem pronta vai para a aba Teste mensagem, nao para o grupo.
+    A oferta continua na fila, nao conta como postada."""
+    from kw_ml_native import fechar_contexto, launch_context, pagina_unica, profile_lock
+    log = log or Registro()
+    cfg = AutoConfig(**{**cfg.__dict__, "so_entrega_antes_limite": False})
+    with Fila(cfg.db_path) as fila:
+        from playwright.sync_api import sync_playwright
+        with profile_lock(), sync_playwright() as p:
+            ctx = launch_context(p)
+            try:
+                prontas = preparar(pagina_unica(ctx), settings, cfg, fila,
+                                   1, log, somente_id=oferta_id)
+            finally:
+                fechar_contexto(ctx)
+        if not prontas:
+            return {"ok": False, "oferta_id": oferta_id,
+                    "erro": "oferta nao passou na revalidacao; veja o log"}
+        enviar(settings, cfg, fila, prontas, dry_run=True, log=log)
+        log("Teste da oferta pronto: veja a aba Teste mensagem.")
+        return {"ok": True, "oferta_id": oferta_id, "postadas": 0}
 
 
 def enviar_texto_whatsapp(settings, texto: str, *, dry_run: bool = False,
@@ -3926,6 +3979,7 @@ def main(argv=None) -> int:
     p_encp.add_argument("--enviar", action="store_true",
                         help="Postar essa oferta no grupo")
     for nome_cmd, ajuda in (("oferta-aprovar", "Aprova e posta uma oferta da fila agora"),
+                            ("oferta-testar", "Testa uma oferta sem postar (aba Teste mensagem)"),
                             ("oferta-recusar", "Recusa uma oferta da fila")):
         p_of = sub.add_parser(nome_cmd, help=ajuda)
         comuns(p_of, navegador=True)
@@ -4037,6 +4091,10 @@ def main(argv=None) -> int:
             return 0 if resultado.get("ok") else 2
         if args.comando == "oferta-aprovar":
             resultado = aprovar_oferta(settings, cfg, args.oferta_id, log=log)
+            print(json.dumps(resultado, ensure_ascii=False))
+            return 0 if resultado.get("ok") else 2
+        if args.comando == "oferta-testar":
+            resultado = testar_oferta(settings, cfg, args.oferta_id, log=log)
             print(json.dumps(resultado, ensure_ascii=False))
             return 0 if resultado.get("ok") else 2
         if args.comando == "oferta-recusar":

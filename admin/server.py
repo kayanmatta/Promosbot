@@ -120,6 +120,7 @@ class KwEncomendaAcao(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     id: int = Field(ge=1)
     enviar: bool = False
+    acao: str = ""
 
 
 def html(page):
@@ -395,7 +396,8 @@ def create_app(auth=None, reports=None, discovery=None, *, port=8443, ml_env=Non
     def kw_oferta_acao(request: Request, data: KwEncomendaAcao):
         access(request, "kw_auto_encomenda")
         return kw_auto_admin.oferta_acao(
-            data.id, "aprovar" if data.enviar else "recusar")
+            data.id, data.acao if data.acao in ("aprovar", "testar", "recusar")
+            else ("aprovar" if data.enviar else "recusar"))
 
     @api.post("/api/kw-auto/encomenda")
     def kw_encomenda_buscar(request: Request, data: KwEncomendaBuscar):

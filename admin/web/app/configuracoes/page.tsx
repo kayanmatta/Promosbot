@@ -52,7 +52,9 @@ export default function Configuracoes(){
       </div>
       <p><button type="button" className="automation-refresh" onClick={salvar}>💾 Salvar ajustes</button></p></>}
       <h2>Buscas configuradas</h2>
-      <p>{kw.buscas.join(' · ')}</p>
+      <p>Um termo por linha. Apague o que não quiser mais buscar (ex.: fone bluetooth) e salve. Vale na próxima busca, sem mexer no .env.</p>
+      {cfg&&<><label style={{display:'block'}}>Termos de busca<textarea rows={8} style={{width:'100%'}} value={(cfg.buscas_editadas??kw.buscas).join('\n')} onChange={e=>setCfg(c=>c?{...c,buscas_editadas:e.target.value.split('\n')}:c)}/></label>
+      <p><button type="button" className="automation-refresh" onClick={salvar}>💾 Salvar buscas</button></p></>}
       </>}
     </section>
   </Shell>

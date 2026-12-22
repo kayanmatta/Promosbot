@@ -54,10 +54,15 @@ class FakePage:
     """Pagina falsa: responde pelos marcadores KW:* dos JS do motor."""
 
     def __init__(self, texto_carrinho="", falhar_em=None, grupos=None,
-                 preco=None, itens_previos=None, nao_registra=()):
+                 preco=None, itens_previos=None, nao_registra=(),
+                 falhar_adicionar_vezes=0, adicionar_sem_entrar_vezes=0):
         self.url = "https://www.mercadolivre.com.br/fone/p/MLB1"
         self.texto_carrinho = texto_carrinho
         self.falhar_em = falhar_em  # marcador que retorna ok=False
+        # Botao que so aparece depois de esperar/rolar, e clique que
+        # registra mas nao coloca o item no carrinho (22/12 ao vivo).
+        self.falhar_adicionar_vezes = falhar_adicionar_vezes
+        self.adicionar_sem_entrar_vezes = adicionar_sem_entrar_vezes
         self.passos = []
         self.grupos = grupos or []  # variacoes da pagina do produto
         self.preco = preco
@@ -103,12 +108,22 @@ class FakePage:
             self.passos.append("itens")
             return {"itens": [dict(i) for i in self.itens],
                     "vazio": not self.itens}
+        if "KW:rolar" in script:
+            self.passos.append("rolar")
+            return {"ok": True}
         for marcador in ("adicionar", "aplicar", "ler", "remover"):
             if f"KW:{marcador}" in script:
                 self.passos.append(marcador)
                 if self.falhar_em == marcador:
                     return {"ok": False, "motivo": f"sem_{marcador}"}
                 if marcador == "adicionar":
+                    if self.falhar_adicionar_vezes > 0:
+                        self.falhar_adicionar_vezes -= 1
+                        return {"ok": False,
+                                "motivo": "botao_adicionar_nao_encontrado"}
+                    if self.adicionar_sem_entrar_vezes > 0:
+                        self.adicionar_sem_entrar_vezes -= 1
+                        return {"ok": True}
                     self.itens.append({"titulo": "Fone Bluetooth JBL Tune",
                                        "qtd": 1, "preco": 239.0})
                 if marcador == "remover":
@@ -162,6 +177,25 @@ class FluxoCarrinhoFakeTests(unittest.TestCase):
         self.assertEqual(r["estado"], "nao_testavel")
         self.assertNotIn("aplicar", page.passos)
         self.assertNotIn("remover", page.passos)  # nao adicionou, nao remove
+        # Insiste algumas vezes (esperar/rolar) antes de desistir.
+        self.assertGreaterEqual(page.passos.count("adicionar"), 3)
+        self.assertIn("rolar", page.passos)
+
+    def test_botao_que_aparece_depois_de_rolar(self):
+        page = FakePage("Cupom BOM25\n-R$ 20,00",
+                        falhar_adicionar_vezes=2)
+        r = testar_cupom_carrinho(page, oferta().url, "BOM25")
+        self.assertEqual(r["estado"], "pegou")
+        self.assertEqual(page.passos.count("adicionar"), 3)
+        self.assertEqual(page.itens, [])  # limpou no fim
+
+    def test_clique_que_nao_coloca_no_carrinho_tenta_de_novo(self):
+        page = FakePage("Cupom BOM25\n-R$ 20,00",
+                        adicionar_sem_entrar_vezes=1)
+        r = testar_cupom_carrinho(page, oferta().url, "BOM25")
+        self.assertEqual(r["estado"], "pegou")
+        self.assertEqual(page.passos.count("adicionar"), 2)
+        self.assertEqual(page.itens, [])  # uma unidade so, removida
 
 
 def grupo_voltagem(*textos, selecionada=None, indisponiveis=()):
@@ -492,7 +526,7 @@ class IntegracaoPostTests(unittest.TestCase):
             self.assertEqual(loja.por_codigo("MORTO30").esgotado, 1)
             self.assertEqual([c.codigo for c in loja.ativos()], ["VIVO10"])
 
-    def test_nao_testavel_anuncia_codigo_sem_preco_final(self):
+    def test_nao_testavel_nao_anuncia_cupom_sem_prova(self):
         self._loja_com(Cupom(codigo="BOM25", escopo_tipo="geral", percentual=25,
                              validade=time.time() + 86400))
         with Fila(self.db) as fila:
@@ -502,9 +536,11 @@ class IntegracaoPostTests(unittest.TestCase):
                 testador=lambda *_: {"estado": "nao_testavel",
                                      "desconto": None, "preco_final": None,
                                      "motivo": "verificacao_de_seguranca_visivel"})
-        self.assertEqual(o.cupom, "BOM25")
+        # Regra de 22/12 (Wallaci): sem prova no carrinho, o cupom
+        # nao vai pro post -- nem so o codigo com o preco cheio.
+        self.assertIsNone(o.cupom)
         self.assertIsNone(o.cupom_preco_final)
-        self.assertIn("Use o cupom *BOM25* no carrinho", montar_mensagem(o))
+        self.assertNotIn("BOM25", montar_mensagem(o))
         with Cupons(self.db) as loja:  # nao matou o cupom
             self.assertEqual([c.codigo for c in loja.ativos()], ["BOM25"])
 

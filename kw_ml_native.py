@@ -623,8 +623,20 @@ PRODUCT_PRICE_JS = r'''() => {
     }
     if (galeria.length >= 8) break;
   }
+  // Pagina de catalogo mostra "de" de VARIAS ofertas do mesmo
+  // produto (ex.: creatina de R$ 30,13 na oferta principal e
+  // R$ 71,82 na caixa de outro vendedor). O "de" honesto e o
+  // MENOR acima do preco atual; pegar o maior infla o desconto
+  // (Wallaci 22/12: postou de 71,82 por 21,90, real era 27% OFF).
+  const num = v => v ? parseFloat(
+    String(v.fraction).replace(/\./g, '') + '.' + (v.cents || '0')) : null;
+  const atual = num(chosen);
+  const candidatos = previous
+    .map(v => ({v, n: num(v)}))
+    .filter(x => x.n && (!atual || x.n > atual))
+    .sort((a, b) => a.n - b.n);
   return {current: chosen,
-          previous: previous.length === 1 ? previous[0] : null,
+          previous: candidatos.length ? candidatos[0].v : null,
           image: img || null,
           images: galeria,
           current_count: current.length, previous_count: previous.length};
@@ -1659,11 +1671,39 @@ CARRINHO_URL = "https://www.mercadolivre.com.br/gz/cart"
 # JS com marcadores KW:* para os testes com fake identificarem o passo.
 _ADICIONAR_CARRINHO_JS = r'''/*KW:adicionar*/ () => {
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
-  const botoes = [...document.querySelectorAll('button, a, [role=button]')];
-  const alvo = botoes.find(e => /adicionar ao carrinho/i.test(
-    norm(e.innerText || e.getAttribute('aria-label') || e.title)));
-  if (!alvo) return {ok: false, motivo: 'botao_adicionar_nao_encontrado'};
+  const visivel = e => !!(e.offsetParent !== null ||
+    e.getClientRects().length);
+  // So botao VISIVEL e habilitado: a pagina do ML tem duplicatas
+  // escondidas (barra fixa/mobile) e clicar numa delas nao adiciona
+  // nada -- era a maior causa de "botao nao encontrado"/item que nao
+  // entrava (194 testes mortos em 22/12 sem digitar o cupom).
+  const candidatos = [...document.querySelectorAll(
+      'button, a, [role=button]')]
+    .filter(e => visivel(e) && !e.disabled &&
+      e.getAttribute('aria-disabled') !== 'true' &&
+      /adicionar ao carrinho/i.test(
+        norm(e.innerText || e.getAttribute('aria-label') || e.title)));
+  if (!candidatos.length)
+    return {ok: false, motivo: 'botao_adicionar_nao_encontrado',
+            candidatos: 0};
+  // Texto exato primeiro (evita "Adicionar ao carrinho e comprar" e
+  // afins); entre iguais, o primeiro visivel na pagina.
+  const alvo = candidatos.find(e =>
+    /^adicionar ao carrinho$/i.test(norm(e.innerText))) || candidatos[0];
+  alvo.scrollIntoView({block: 'center'});
   alvo.click();
+  return {ok: true, candidatos: candidatos.length};
+}'''
+
+_ROLAR_PAGINA_JS = r'''/*KW:rolar*/ () => {
+  // Rola em passos para disparar o carregamento preguiçoso do ML
+  // (botao de compra/variacoes podem so existir depois da rolagem)
+  // e volta ao topo, onde fica a caixa de compra.
+  const altura = Math.max(document.body?.scrollHeight || 0,
+                          window.innerHeight * 3);
+  for (let y = 0; y < altura; y += window.innerHeight)
+    window.scrollTo(0, y);
+  window.scrollTo(0, 0);
   return {ok: true};
 }'''
 
@@ -2194,6 +2234,41 @@ def _remover_item_confirmando(page, titulo, espera_ms):
                    for i in _itens_carrinho(page))
 
 
+def _adicionar_ao_carrinho(page, *, log=None, espera_ms=1800,
+                           tentativas=4):
+    """Clica em "Adicionar ao carrinho" com insistencia curta.
+
+    Uma tentativa so morria em pagina ainda carregando, botao fora da
+    tela (carregamento preguicoso) ou variacao que so aparece depois
+    do primeiro clique. Entre tentativas: espera, rola a pagina e
+    escolhe variacao pendente. Retorna (passo, escolhidas, variacao_ok);
+    passo ok=False so depois de esgotar as tentativas."""
+    escolhidas = []
+    passo = {"ok": False, "motivo": "botao_adicionar_nao_encontrado"}
+    for tentativa in range(1, tentativas + 1):
+        passo = page.evaluate(_ADICIONAR_CARRINHO_JS)
+        if isinstance(passo, dict) and passo.get("ok"):
+            if tentativa > 1 and log:
+                log(f"Botao de adicionar achado na tentativa "
+                    f"{tentativa}/{tentativas}.")
+            return passo, escolhidas, True
+        if tentativa == tentativas:
+            break
+        page.wait_for_timeout(espera_ms)
+        guard(page)
+        try:
+            page.evaluate(_ROLAR_PAGINA_JS)
+        except Exception:
+            pass
+        page.wait_for_timeout(min(espera_ms, 900))
+        guard(page)
+        variacao = escolher_variacoes(page, log=log)
+        escolhidas += variacao["escolhidas"]
+        if not variacao["ok"]:
+            return passo, escolhidas, False
+    return passo, escolhidas, True
+
+
 def testar_cupom_carrinho(page, url_produto, codigo, *, espera_ms=1800,
                           log=None, registro_path=None):
     """Testa UM cupom neste produto, com o carrinho LIMPO. Nunca compra.
@@ -2266,20 +2341,17 @@ def testar_cupom_carrinho(page, url_produto, codigo, *, espera_ms=1800,
                 log(f"Preco da variacao escolhida: R$ {preco_depois:.2f} "
                     f"(pagina mostrava R$ {preco_antes:.2f} antes); "
                     "teste do cupom usa o preco da variacao.")
-        passo = page.evaluate(_ADICIONAR_CARRINHO_JS)
+        passo, escolhidas, variacao_ok = _adicionar_ao_carrinho(
+            page, log=log, espera_ms=espera_ms)
+        resultado["variacoes"] += escolhidas
+        if escolhidas and resultado["preco_variacao"] is None:
+            resultado["preco_variacao"] = _preco_pagina(page)
         if not isinstance(passo, dict) or not passo.get("ok"):
-            variacao = escolher_variacoes(page, log=log)
-            resultado["variacoes"] += variacao["escolhidas"]
-            if variacao["escolhidas"] and variacao["ok"]:
-                if resultado["preco_variacao"] is None:
-                    resultado["preco_variacao"] = _preco_pagina(page)
-                passo = page.evaluate(_ADICIONAR_CARRINHO_JS)
-            if not isinstance(passo, dict) or not passo.get("ok"):
-                resultado["motivo"] = (
-                    "variacao_nao_escolhida" if not variacao["ok"]
-                    else (passo or {}).get(
-                        "motivo", "botao_adicionar_nao_encontrado"))
-                return resultado
+            resultado["motivo"] = (
+                "variacao_nao_escolhida" if not variacao_ok
+                else (passo or {}).get(
+                    "motivo", "botao_adicionar_nao_encontrado"))
+            return resultado
         adicionou = True
         page.wait_for_timeout(espera_ms)
         guard(page)
@@ -2289,6 +2361,37 @@ def testar_cupom_carrinho(page, url_produto, codigo, *, espera_ms=1800,
         page.wait_for_timeout(espera_ms)
         guard(page)
         itens = _itens_carrinho(page)
+        if not itens:
+            # Clique registrou mas nada entrou (modal de variacao ou
+            # clique perdido): carrinho conferido VAZIO, entao uma
+            # segunda ida ao produto nao duplica quantidade.
+            if log:
+                log(f"Cupom {codigo}: item nao entrou no carrinho na "
+                    "primeira ida; tentando de novo no produto.")
+            visit(page, url_produto)
+            page.wait_for_timeout(espera_ms)
+            guard(page)
+            variacao = escolher_variacoes(page, log=log)
+            resultado["variacoes"] += variacao["escolhidas"]
+            if variacao["ok"]:
+                passo, escolhidas, variacao_ok = _adicionar_ao_carrinho(
+                    page, log=log, espera_ms=espera_ms)
+                resultado["variacoes"] += escolhidas
+                if isinstance(passo, dict) and passo.get("ok"):
+                    page.wait_for_timeout(espera_ms)
+                    guard(page)
+                    visit(page, CARRINHO_URL)
+                    page.wait_for_timeout(espera_ms)
+                    guard(page)
+                    itens = _itens_carrinho(page)
+        if len(itens) == 1 and (itens[0].get("qtd") or 1) != 1:
+            resultado["motivo"] = "quantidade_inesperada_no_carrinho"
+            titulo_teste = itens[0].get("titulo")
+            if log:
+                log(f"Cupom {codigo} nao testado: item entrou com "
+                    f"quantidade {itens[0].get('qtd')}; desconto de "
+                    "mais de uma unidade nao prova o preco do post.")
+            return resultado
         if len(itens) != 1:
             resultado["motivo"] = ("item_nao_entrou_no_carrinho"
                                    if not itens else
@@ -2346,8 +2449,26 @@ def testar_cupom_carrinho(page, url_produto, codigo, *, espera_ms=1800,
                     if "/gz/cart" not in page.url:
                         visit(page, CARRINHO_URL)
                         page.wait_for_timeout(espera_ms)
-                    if titulo_teste and _remover_item_confirmando(
-                            page, titulo_teste, espera_ms):
+                    # Carrinho estava VAZIO antes do teste (conferido
+                    # no passo 1): tudo que estiver nele agora e do
+                    # teste e sai, mesmo se o titulo lido divergir.
+                    # Sem isso o carrinho lota e o teste seguinte
+                    # trava (Wallaci 22/12).
+                    for _ in range(5):
+                        sobrando = _itens_carrinho(page)
+                        if not sobrando:
+                            break
+                        alvo = titulo_teste or sobrando[0].get("titulo")
+                        if not alvo or not _remover_item_confirmando(
+                                page, alvo, espera_ms):
+                            # titulo nao casou: tenta o titulo real
+                            real = sobrando[0].get("titulo")
+                            if real == alvo or not real or \
+                                    not _remover_item_confirmando(
+                                        page, real, espera_ms):
+                                break
+                        titulo_teste = None
+                    if not _itens_carrinho(page):
                         resultado["limpeza"] = "ok"
                         _salvar_registro_carrinho([], registro_path)
                         if log:

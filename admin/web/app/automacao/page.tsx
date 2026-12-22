@@ -9,11 +9,11 @@ import './automation.css'
 export default function Automation(){
   const {kw,msg,setMsg,load,post,ocupado}=useKwMotor()
   const [confirmando,setConfirmando]=useState<{nome:string;texto:string}|null>(null)
-  async function ofertaAcao(id:number,aprovar:boolean,titulo:string){
-    if(aprovar&&!window.confirm('Aprovar e postar agora no grupo?\n\n'+titulo))return
-    setMsg(aprovar?'Aprovando e postando…':'Recusando…')
-    const r=await post('/api/kw-auto/oferta',{id,enviar:aprovar})
-    setMsg(r?.erro?String(r.erro):(aprovar?'Oferta aprovada; veja o log.':'Oferta recusada e fora da fila.'))
+  async function ofertaAcao(id:number,acao:'aprovar'|'testar'|'recusar',titulo:string){
+    if(acao==='aprovar'&&!window.confirm('Aprovar e postar agora no grupo?\n\n'+titulo))return
+    setMsg(acao==='aprovar'?'Aprovando e postando…':acao==='testar'?'Testando sem enviar (revalida e testa o cupom)…':'Recusando…')
+    const r=await post('/api/kw-auto/oferta',{id,enviar:acao==='aprovar',acao})
+    setMsg(r?.erro?String(r.erro):(acao==='aprovar'?'Oferta aprovada; veja o log.':acao==='testar'?'Teste pronto: abre a aba Teste mensagem pra ver como sairia.':'Oferta recusada e fora da fila.'))
     void load()
   }
   async function acao(nome:string,confirmar?:string){
@@ -69,8 +69,9 @@ export default function Automation(){
           <CuradoriaDetalhe o={o}/>
           {o.link&&<><br/><a href={o.link} target="_blank" rel="noreferrer">{o.link}</a></>}
           <span style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}}>
-            <button type="button" disabled={ocupado} onClick={()=>ofertaAcao(o.id,true,o.titulo)}>✅ Aprovar e postar</button>
-            <button type="button" disabled={ocupado} onClick={()=>ofertaAcao(o.id,false,o.titulo)}>❌ Recusar</button>
+            <button type="button" disabled={ocupado} onClick={()=>ofertaAcao(o.id,'aprovar',o.titulo)}>✅ Aprovar e postar</button>
+            <button type="button" disabled={ocupado} onClick={()=>ofertaAcao(o.id,'testar',o.titulo)}>🧪 Testar sem enviar</button>
+            <button type="button" disabled={ocupado} onClick={()=>ofertaAcao(o.id,'recusar',o.titulo)}>❌ Recusar</button>
           </span>
           </div>
         </div>)}
