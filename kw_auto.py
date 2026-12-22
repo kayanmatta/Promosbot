@@ -2400,6 +2400,76 @@ def _buscar_shopee(settings, cfg, fila, log, contagens, titulos_fila):
     log(f"Shopee: {len(ofertas)} ofertas lidas do feed.")
 
 
+def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
+    """Wallaci 22/12: procurar DENTRO dos cupons ativos produtos
+    compativeis e mandar direto com o cupom. Para cada cupom ML
+    vigente com escopo buscavel (categoria/marca/loja/produto),
+    busca o termo do escopo, filtra minima/nota/vendidos/desconto
+    e compatibilidade, e enfileira ja pareado com o codigo. O
+    cupom so e anunciado depois do teste no carrinho (aplicar_cupom),
+    como sempre: sem prova, posta sem cupom ou nao anuncia."""
+    if not kw_cupons:
+        return
+    try:
+        cupons = fila._cupons_ativos()
+    except Exception:
+        return
+    buscaveis = []
+    for c in cupons:
+        if c.loja not in (None, "mercadolivre") or not c.vigente(
+                ttl_horas=cfg.cupom_sem_validade_horas):
+            continue
+        termo = None
+        if c.escopo_tipo in ("categoria", "marca", "loja_oficial"):
+            termo = c.escopo_valor
+        elif c.escopo_tipo == "produto":
+            termo = c.produto_titulo
+        if termo and len(str(termo).split()) >= 1:
+            buscaveis.append((c, " ".join(str(termo).split())[:60]))
+    if not buscaveis:
+        log("Cupons: nenhum cupom ativo com escopo buscavel "
+            "(categoria/marca/loja/produto) para procurar produto.")
+        return
+    from kw_ml_native import cards_from_rows, scan
+    for cupom, termo in buscaveis[:5]:
+        try:
+            bruto, _ = scan(page, _settings_com_buscas(settings, [termo]),
+                            pages=1, incluir_ofertas=False)
+            cartoes, _leitura = cards_from_rows(
+                bruto, settings, limit=40, fonte_curada=True)
+        except Exception as exc:
+            log(f"Cupom {cupom.codigo}: busca '{termo}' falhou "
+                f"({type(exc).__name__}); seguindo.")
+            continue
+        novas = 0
+        for cartao in cartoes:
+            if novas >= 3:
+                break
+            oferta = oferta_do_cartao(cartao)
+            if not oferta.preco or oferta.desconto < cfg.desconto_min:
+                continue
+            if oferta.nota is not None and oferta.nota < cfg.nota_min:
+                continue
+            if oferta.vendidos is not None and \
+                    oferta.vendidos < cfg.vendidos_min:
+                continue
+            if not cupom.compativel(
+                    oferta.preco, ttl_horas=cfg.cupom_sem_validade_horas,
+                    titulo=oferta.titulo,
+                    categoria=categoria_diversidade(oferta),
+                    url=oferta.url, loja=oferta.loja):
+                continue
+            oferta.cupom = cupom.codigo
+            oferta.fonte_encomenda = f"cupom {cupom.codigo}"
+            if fila.adicionar(oferta, log=log):
+                novas += 1
+                contagens["cupom_produtos_novos"] += 1
+                log(f"Cupom {cupom.codigo}: produto compativel na fila: "
+                    f"'{oferta.titulo[:60]}' por {reais(oferta.preco)} "
+                    f"(minima {reais(cupom.compra_minima) if cupom.compra_minima else '-'}).")
+        log(f"Cupom {cupom.codigo} ('{termo}'): {len(cartoes)} cartoes, "
+            f"{novas} produto(s) compativel(is) novo(s) na fila.")
+
 def buscar_e_enfileirar(page, settings, cfg: AutoConfig, fila: Fila,
                         rodada: int | None, log) -> Counter:
     """Esteira: Mercado Livre (enfase) + Amazon + Shopee numa fila so.
@@ -2422,6 +2492,7 @@ def buscar_e_enfileirar(page, settings, cfg: AutoConfig, fila: Fila,
     promovidas = fila.reavaliar_monitorando(cfg, log=log)
     if promovidas:
         contagens["monitorando_promovidas"] += promovidas
+    _buscar_por_cupons(page, settings, cfg, fila, log, contagens)
     pendentes = fila.pendentes(500)
     titulos_fila = [_normalizar(o.titulo) for o in pendentes]
     de_grupo = sum(1 for o in pendentes if getattr(o, "fonte_grupo", None))
@@ -2642,7 +2713,7 @@ def aplicar_cupom(oferta: Oferta, fila: Fila, log, *, page=None,
                 ttl_horas=cfg.cupom_sem_validade_horas,
                 titulo=oferta.titulo,
                 categoria=categoria_diversidade(oferta), url=oferta.url)
-            pareado = oferta.cupom if getattr(oferta, "fonte_grupo", None) else None
+            pareado = oferta.cupom if (getattr(oferta, "fonte_grupo", None) or str(getattr(oferta, "fonte_encomenda", "") or "").startswith("cupom ")) else None
             if pareado:
                 # Cupom escrito na MESMA mensagem da oferta e evidencia
                 # de escopo deste produto, mesmo que a tabela o tenha
