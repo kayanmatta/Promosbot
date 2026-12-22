@@ -504,7 +504,7 @@ class IntegracaoPostTests(unittest.TestCase):
                                      "motivo": "verificacao_de_seguranca_visivel"})
         self.assertEqual(o.cupom, "BOM25")
         self.assertIsNone(o.cupom_preco_final)
-        self.assertIn("Use o Cupom: BOM25", montar_mensagem(o))
+        self.assertIn("Use o cupom *BOM25* no carrinho", montar_mensagem(o))
         with Cupons(self.db) as loja:  # nao matou o cupom
             self.assertEqual([c.codigo for c in loja.ativos()], ["BOM25"])
 

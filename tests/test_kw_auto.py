@@ -177,7 +177,7 @@ class QualidadeTests(unittest.TestCase):
         oferta = self._oferta("Fone JBL Tune")
         oferta.link_afiliado = "https://meli.la/abc123"
         oferta.cupom = "BOASFESTAS"
-        self.assertIn("Use o Cupom: BOASFESTAS", montar_mensagem(oferta))
+        self.assertIn("Use o cupom *BOASFESTAS* no carrinho", montar_mensagem(oferta))
 
 
 class CupomELinkCurtoTests(unittest.TestCase):

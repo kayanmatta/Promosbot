@@ -47,7 +47,7 @@ class Login(BaseModel):
 
 class KwAutoAction(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    acao: str = Field(pattern=r"^(buscar|dry-run|postar|diagnostico|login|reativar|confirmar|loop-ligar|loop-parar|limpar-fila|limpar-e-buscar)$")
+    acao: str = Field(pattern=r"^(buscar|dry-run|postar|diagnostico|login|reativar|confirmar|loop-ligar|loop-parar|limpar-fila|limpar-e-buscar|campanha-aviso|reiniciar|desligar)$")
 
 
 class KwAutoRecusar(BaseModel):
@@ -71,8 +71,10 @@ class KwCupomGrupos(BaseModel):
 
 
 class KwAutoConfig(BaseModel):
+    # Alinhado com CAMPOS (kw_auto_admin) e KwCfg (page.tsx): salvar
+    # ajustes nao pode tomar 422 por campo que a tela envia.
     model_config = ConfigDict(extra="forbid", strict=True)
-    intervalo_minutos: float = Field(ge=5, le=1440)
+    intervalo_minutos: float = Field(ge=0.5, le=1440)
     hora_inicio: int = Field(ge=0, le=23)
     hora_fim: int = Field(ge=1, le=24)
     desconto_min: float = Field(ge=0, le=90)
@@ -82,6 +84,40 @@ class KwAutoConfig(BaseModel):
     exigir_qualidade: bool
     usar_amazon: bool = True
     usar_shopee: bool = True
+    testar_cupom: bool = True
+    usar_hub: bool = True
+    usar_ofertas_grupo: bool = True
+    busca_propria_complemento: bool = True
+    fontes_busca: str = Field(default="cinco_abas",
+                              pattern=r"^(cinco_abas|completa)$")
+    so_entrega_antes_limite: bool = False
+    entrega_limite: str = Field(default="", max_length=10,
+                                pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
+    campanha_ativa: bool = False
+    campanha_nome: str = Field(default="", max_length=60)
+    campanha_inicio: str = Field(default="", max_length=10,
+                                 pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
+    campanha_fim: str = Field(default="", max_length=10,
+                              pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
+    campanha_intervalo_minutos: float = Field(default=5, ge=3, le=1440)
+    campanha_hora_inicio: float | None = Field(default=None, ge=0, le=24)
+    campanha_hora_fim: float | None = Field(default=None, ge=0, le=24)
+    campanha_avisos: bool = True
+    campanha_aviso_intervalo_minutos: float = Field(default=60, ge=5, le=1440)
+    campanha_aviso_desconto_min: float = Field(default=20, ge=0, le=90)
+    campanha_aviso_valor_min: float = Field(default=30, ge=0, le=100000)
+
+
+class KwEncomendaBuscar(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    termo: str = Field(min_length=2, max_length=80)
+    relaxar: bool = True
+
+
+class KwEncomendaAcao(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: int = Field(ge=1)
+    enviar: bool = False
 
 
 def html(page):
@@ -93,7 +129,7 @@ def html(page):
 
 def policy(hashes=""):
     return ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; "
-            f"script-src 'self' {hashes}; style-src 'self'; img-src 'self' data:; "
+            f"script-src 'self' {hashes}; style-src 'self'; img-src 'self' data: https:; "
             "connect-src 'self'; font-src 'self'; object-src 'none'")
 
 
@@ -134,16 +170,21 @@ def create_app(auth=None, reports=None, discovery=None, *, port=8443, ml_env=Non
     async def protect(request, call_next):
         headers = request.headers
         error = 0
-        if request.url.scheme != "https" or headers.get("host") != origin[8:]:
+        # Host local ou da rede Tailscale (100.64.0.0/10): celular e
+        # Kayan acessam pelo endereco 100.x do PC, com login+authenticator.
+        host = headers.get("host", "")
+        host_ok = host == origin[8:] or bool(re.fullmatch(
+            r"100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}:" + str(port), host))
+        if request.url.scheme != "https" or not host_ok:
             error = 403
         elif request.method not in ("GET", "HEAD"):
-            if (headers.get("origin") != origin or headers.get("x-kw-request") != "admin"
+            if (headers.get("origin") != "https://" + host or headers.get("x-kw-request") != "admin"
                     or headers.get("sec-fetch-site", "same-origin") != "same-origin"):
                 error = 403
             elif headers.get("content-type", "").split(";")[0] != "application/json":
                 error = 415
             elif (not re.fullmatch("[0-9]{1,6}", headers.get("content-length", ""))
-                  or int(headers["content-length"]) > (150000 if request.url.path == "/api/radar/batch" else 16384 if request.url.path in ("/api/kw-auto/cupons/manual", "/api/kw-auto/cupons/colar", "/api/kw-auto/cupons/grupos") else 9999 if request.url.path == "/api/radar/interpret" else 8192 if request.url.path == "/api/radar" else 2048)
+                  or int(headers["content-length"]) > (150000 if request.url.path == "/api/radar/batch" else 16384 if request.url.path in ("/api/kw-auto/cupons/manual", "/api/kw-auto/cupons/colar", "/api/kw-auto/cupons/grupos") else 9999 if request.url.path == "/api/radar/interpret" else 8192 if request.url.path == "/api/radar" else 8192 if request.url.path == "/api/kw-auto/config" else 2048)
                   or "transfer-encoding" in headers):
                 error = 413
         try:
@@ -252,6 +293,14 @@ def create_app(auth=None, reports=None, discovery=None, *, port=8443, ml_env=Non
             return RedirectResponse("/login", 303)
         return html("automacao.html")
 
+    @api.get("/teste-mensagem")
+    def teste_mensagem_page(request: Request):
+        try:
+            access(request, "dashboard")
+        except HTTPException:
+            return RedirectResponse("/login", 303)
+        return html("teste-mensagem.html")
+
     @api.get("/curadoria")
     def curadoria_page(request: Request):
         try:
@@ -284,6 +333,22 @@ def create_app(auth=None, reports=None, discovery=None, *, port=8443, ml_env=Non
             return RedirectResponse("/login", 303)
         return html("cupons.html")
 
+    @api.get("/encomenda")
+    def encomenda_page(request: Request):
+        try:
+            access(request, "dashboard")
+        except HTTPException:
+            return RedirectResponse("/login", 303)
+        return html("encomenda.html")
+
+    @api.get("/configuracoes")
+    def configuracoes_page(request: Request):
+        try:
+            access(request, "dashboard")
+        except HTTPException:
+            return RedirectResponse("/login", 303)
+        return html("configuracoes.html")
+
     @api.get("/indicadores")
     def indicadores_page(request: Request):
         try:
@@ -314,10 +379,35 @@ def create_app(auth=None, reports=None, discovery=None, *, port=8443, ml_env=Non
         access(request, "kw_auto_" + data.acao.replace("-", "_"))
         return kw_auto_admin.acao(data.acao)
 
+    @api.post("/api/kw-auto/sistema")
+    def kw_sistema(request: Request, data: KwAutoAction):
+        access(request, "kw_auto_sistema")
+        return kw_auto_admin.sistema(data.acao)
+
     @api.post("/api/kw-auto/config")
     def kw_auto_config(request: Request, data: KwAutoConfig):
         access(request, "kw_auto_config")
         return kw_auto_admin.salvar_config(data.model_dump())
+
+    @api.post("/api/kw-auto/encomenda")
+    def kw_encomenda_buscar(request: Request, data: KwEncomendaBuscar):
+        access(request, "kw_auto_encomenda")
+        return kw_auto_admin.encomenda_buscar(data.termo, data.relaxar)
+
+    @api.post("/api/kw-auto/encomenda/enfileirar")
+    def kw_encomenda_enfileirar(request: Request, data: KwEncomendaAcao):
+        access(request, "kw_auto_encomenda")
+        return kw_auto_admin.encomenda_enfileirar(data.id)
+
+    @api.post("/api/kw-auto/encomenda/preparar")
+    def kw_encomenda_preparar(request: Request, data: KwEncomendaAcao):
+        access(request, "kw_auto_encomenda")
+        return kw_auto_admin.encomenda_preparar(data.id, data.enviar)
+
+    @api.post("/api/kw-auto/encomenda/limpar")
+    def kw_encomenda_limpar(request: Request):
+        access(request, "kw_auto_encomenda")
+        return kw_auto_admin.encomenda_limpar()
 
     @api.get("/api/kw-auto/modulos")
     def kw_auto_modulos(request: Request):

@@ -602,9 +602,31 @@ PRODUCT_PRICE_JS = r'''() => {
   }
   const img = document.querySelector('meta[property="og:image"]')?.content
     || document.querySelector('.ui-pdp-gallery__figure img, .ui-pdp-image')?.src || '';
+  // Galeria do anuncio (foto real de cenario costuma ser a 2a/3a).
+  const galeria = [];
+  const vistos = new Set();
+  for (const el of document.querySelectorAll(
+      '.ui-pdp-gallery img, .ui-pdp-thumbnail img, .ui-pdp-image, ' +
+      '[class*="gallery"] img')) {
+    let url = el.getAttribute('data-zoom')
+      || el.getAttribute('data-src') || '';
+    if (!url && el.srcset) {
+      const partes = el.srcset.split(',').map(x => x.trim().split(/\s+/));
+      partes.sort((a, b) => (parseInt(b[1]) || 0) - (parseInt(a[1]) || 0));
+      url = (partes[0] || [])[0] || '';
+    }
+    url = url || el.currentSrc || el.src || '';
+    const m = url.match(/(\d{6,}-[A-Z]{3}\d+)/);
+    const chave = m ? m[1] : url;
+    if (url.includes('mlstatic.com') && !vistos.has(chave)) {
+      vistos.add(chave); galeria.push(url);
+    }
+    if (galeria.length >= 8) break;
+  }
   return {current: chosen,
           previous: previous.length === 1 ? previous[0] : null,
           image: img || null,
+          images: galeria,
           current_count: current.length, previous_count: previous.length};
 }'''
 
@@ -642,6 +664,13 @@ class Card:
     affiliate_coupon_text: str | None = None
     extra_earnings_pct: float | None = None
     official_store: bool = False
+    # Evidencia explicita do anuncio (integracao 2026-12-22): preco
+    # anunciado "no Pix" e prazo de entrega lido do cartao/pagina.
+    # Sem evidencia, False/None: nunca inventar Pix nem prazo.
+    pix: bool = False
+    entrega_texto: str | None = None
+    entrega_ate: str | None = None
+    chega_antes_natal: bool = False
 
 
 def price(value):
@@ -975,6 +1004,35 @@ def precos_cartao(row):
     return current, old, recuperado
 
 
+def parse_pix(row, current) -> bool:
+    """True so com evidencia explicita de que o preco atual e no Pix.
+
+    Vale: price_values marcado pix com valor == preco atual, ou texto
+    do cartao com "R$ <atual> no Pix" / "no Pix" colado nesse valor.
+    Pix solto no texto (meio de pagamento aceito) nao marca nada.
+    """
+    if current is None:
+        return False
+    if isinstance(row, dict):
+        for item in row.get("price_values") or []:
+            if isinstance(item, dict) and item.get("pix") \
+                    and not item.get("previous") \
+                    and price(item) == current:
+                return True
+        texto = " ".join([row.get("card_text") or ""] + [
+            a for a in (row.get("price_aria") or [])
+            if isinstance(a, str)])
+    else:
+        texto = str(row or "")
+    return any(valor == current and eh_pix
+               for valor, eh_pix in _valores_texto_cartao(texto))
+
+
+def parse_pix_texto(texto, current) -> bool:
+    """Pix explicito na pagina do produto para o preco verificado."""
+    return parse_pix(texto, current)
+
+
 _PROIBIDO_TITULO = re.compile(
     r"\b(arma de fogo|muni[cç][aã]o|pistola calibre|rev[oó]lver calibre|"
     r"fuzil|espingarda|coca[ií]na|metanfetamina)\b", re.I)
@@ -1037,6 +1095,8 @@ def cards_from_rows(rows, settings, *, limit=20, fonte_curada=False):
                 category = "Outros"
                 counts["fora_curadoria_aceita_aba"] += 1
             current, old, recuperado = precos_cartao(row)
+            import kw_entrega as _entrega
+            _info_entrega = _entrega.parse_entrega(row.get("card_text") or "")
             if recuperado:
                 counts["preco_recuperado_cartao"] += 1
             if current is None:
@@ -1056,7 +1116,12 @@ def cards_from_rows(rows, settings, *, limit=20, fonte_curada=False):
                         extra_earnings_pct=parse_extra_earnings(
                             row.get("badge_text"), row.get("card_text")),
                         official_store=parse_official_store(
-                            row.get("badge_text"), row.get("card_text")))
+                            row.get("badge_text"), row.get("card_text")),
+                        pix=parse_pix(row, current),
+                        entrega_texto=_info_entrega["texto"],
+                        entrega_ate=(_info_entrega["ate"].isoformat()
+                                     if _info_entrega["ate"] else None),
+                        chega_antes_natal=_info_entrega["antes_natal"])
             if url in found and found[url] != card:
                 # Mesmo produto repetido no scroll com preco/leitura
                 # diferente nao some: fica a leitura mais completa
@@ -1148,9 +1213,26 @@ def select_new_link(before, after, account, tool):
             "estado": "social_sintaticamente_compativel"}
 
 
+def navegador_brave():
+    """Brave ja instalado do operador, se existir; senao None (usa Edge)."""
+    forcado = os.environ.get("KW_NAVEGADOR")
+    candidatos = [Path(forcado)] if forcado else []
+    for base in (os.environ.get("ProgramFiles"),
+                 os.environ.get("ProgramFiles(x86)"),
+                 os.environ.get("LOCALAPPDATA")):
+        if base:
+            candidatos.append(Path(base) / "BraveSoftware" / "Brave-Browser"
+                              / "Application" / "brave.exe")
+    for candidato in candidatos:
+        if candidato.is_file():
+            return candidato
+    return None
+
+
 def profile_path():
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
-    return base / "KW-PROMOS" / "native-ml-edge"
+    nome = "native-ml-brave" if navegador_brave() else "native-ml-edge"
+    return base / "KW-PROMOS" / nome
 
 
 # A pagina normal do ML carrega elementos de captcha ocultos (recaptcha
@@ -1286,11 +1368,20 @@ def revalidate_card(page, card):
         previous = card.previous
     if previous is not None and previous <= verified:
         previous = None
+    import kw_entrega as _entrega
+    _info_entrega = _entrega.parse_entrega(texto_pagina)
     return {"ok": True, "reason": "preco_confirmado", "price": verified,
             "previous": previous, "coupon": cupom_pagina,
             "image": data.get("image"),
+            "images": [u for u in (image_url(x) for x in
+                                   (data.get("images") or [])) if u],
             "rating": parse_rating(texto_pagina),
-            "sold": parse_sold(texto_pagina)}
+            "sold": parse_sold(texto_pagina),
+            "pix": parse_pix_texto(texto_pagina, verified),
+            "entrega_texto": _info_entrega["texto"],
+            "entrega_ate": (_info_entrega["ate"].isoformat()
+                            if _info_entrega["ate"] else None),
+            "chega_antes_natal": _info_entrega["antes_natal"]}
 
 
 def generate_candidate(page, card, settings):
@@ -1367,16 +1458,122 @@ def profile_lock():
         lock.release()
 
 
-def launch_context(playwright):
+def opcoes_janela(visivel: bool = False) -> dict:
+    """Automacao normal fora da tela (nao rouba foco do jogo);
+    login/captcha visivel e centrado, porque o operador interage.
+
+    Headless puro nao: no sistema do Wallaci a janela invisivel
+    fazia o gerador de links nao aparecer; fora da tela funcionou.
+    """
+    # Anti-restauracao: sem isso o Brave reabre as abas/janelas da
+    # rodada anterior e acumula janela a cada busca/link.
+    comuns = ["--window-size=1280,900", "--no-first-run",
+              "--disable-session-crashed-bubble",
+              "--hide-crash-restore-bubble",
+              "--disable-restore-session-state", "--noerrdialogs"]
+    if visivel:
+        return {"args": ["--window-position=100,100", *comuns],
+                "viewport": None}
+    return {"args": ["--window-position=-32000,-32000", *comuns],
+            "viewport": {"width": 1280, "height": 900}}
+
+
+def fechar_contexto(ctx) -> None:
+    """Fecha TODAS as abas e o navegador ao terminar busca/link.
+
+    So ctx.close() deixava janela do Brave acumulando no PC do
+    Wallaci; fechar pagina por pagina antes encerra o processo.
+    """
+    for pagina in list(getattr(ctx, "pages", []) or []):
+        try:
+            pagina.close()
+        except Exception:
+            pass
     try:
-        return playwright.chromium.launch_persistent_context(
-            str(profile_path()), channel="msedge", headless=False,
-            chromium_sandbox=True, viewport=None)
+        ctx.close()
+    except Exception:
+        pass
+    _encerrar_navegador_do_perfil()
+
+
+def _encerrar_navegador_do_perfil() -> None:
+    """Windows: mata o que sobrar do Brave/Edge do perfil dedicado.
+
+    O Brave mantem processo em segundo plano mesmo apos fechar as
+    abas; sem isso sobram janelas invisiveis acumuladas. So mira a
+    linha de comando com a pasta do perfil do bot, nunca o navegador
+    pessoal. Chamado com profile_lock segurado, sem outra rodada ativa.
+    """
+    import subprocess
+    import sys
+    if sys.platform != "win32":
+        return
+    marca = profile_path().name
+    comando = (
+        "Get-CimInstance Win32_Process -Filter \"Name='brave.exe' OR "
+        "Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*"
+        + marca + "*' } | ForEach-Object { Stop-Process -Id "
+        "$_.ProcessId -Force -ErrorAction SilentlyContinue }")
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", comando],
+            timeout=20, capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception:
+        pass
+
+
+def _sem_restaurar_abas() -> None:
+    """Perfil dedicado nunca reabre abas da rodada anterior."""
+    prefs = profile_path() / "Default" / "Preferences"
+    try:
+        dados = json.loads(prefs.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    sessao = dados.setdefault("session", {})
+    sessao["restore_on_startup"] = 4  # abrir pagina inicial, nao sessao
+    sessao.pop("startup_urls", None)
+    dados.setdefault("profile", {})["exit_type"] = "Normal"
+    try:
+        prefs.write_text(json.dumps(dados), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def pagina_unica(ctx):
+    """A aba unica da rodada: reaproveita a existente, sem abrir outra."""
+    paginas = list(getattr(ctx, "pages", []) or [])
+    return paginas[0] if paginas else ctx.new_page()
+
+
+def launch_context(playwright, visivel: bool = False):
+    _sem_restaurar_abas()
+    brave = navegador_brave()
+    opcoes = ({"executable_path": str(brave)} if brave
+              else {"channel": "msedge"})
+    try:
+        ctx = playwright.chromium.launch_persistent_context(
+            str(profile_path()), headless=False,
+            chromium_sandbox=True, **opcoes_janela(visivel), **opcoes)
+        # Fecha abas restauradas extras e fica com UMA aba limpa.
+        # Fechar todas mata a janela e o new_page seguinte falha.
+        paginas = list(ctx.pages)
+        for pagina in paginas[1:]:
+            try:
+                pagina.close()
+            except Exception:
+                pass
+        if paginas:
+            try:
+                paginas[0].goto("about:blank")
+            except Exception:
+                pass
+        return ctx
     except Exception as exc:
         if type(exc).__name__ == "TargetClosedError":
             msg = str(exc).lower()
             if "existente do navegador" in msg or "existing browser session" in msg:
-                raise StopPilot("perfil_edge_em_uso_feche_a_janela_e_processos") from None
+                raise StopPilot("perfil_navegador_em_uso_feche_a_janela_e_processos") from None
         raise
 
 
@@ -1394,12 +1591,12 @@ def run(settings, *, authorized=False, convert_one=False, login=False, limit=20,
     # Persistent profile belongs only to this pilot. No stealth flags, no copying
     # personal browser cookies, no password handling or session exports.
     with profile_lock(), sync_playwright() as p:
-        ctx = launch_context(p)
+        ctx = launch_context(p, visivel=login)
         try:
-            page = ctx.new_page()
+            page = pagina_unica(ctx)
             if login:
                 page.goto(PANEL, wait_until="domcontentloaded", timeout=25_000)
-                input("Faça login manualmente no Edge e pressione ENTER para fechar o perfil dedicado: ")
+                input("Faça login manualmente no navegador e pressione ENTER para fechar o perfil dedicado: ")
                 return {"estado":"login_encerrado_pelo_operador","publicacao":False}
             raw, pages_ok = scan(page, settings, pages=pages)
             cards, counts = cards_from_rows(raw, settings, limit=limit)
@@ -1423,7 +1620,7 @@ def run(settings, *, authorized=False, convert_one=False, login=False, limit=20,
                     result["conversao"] = {"estado":"erro_"+type(exc).__name__,"publicacao":False}
             return result
         finally:
-            ctx.close()
+            fechar_contexto(ctx)
 
 
 def cli(settings, args):
@@ -1455,8 +1652,10 @@ CARRINHO_URL = "https://www.mercadolivre.com.br/gz/cart"
 
 # JS com marcadores KW:* para os testes com fake identificarem o passo.
 _ADICIONAR_CARRINHO_JS = r'''/*KW:adicionar*/ () => {
-  const botoes = [...document.querySelectorAll('button, a')];
-  const alvo = botoes.find(e => /adicionar ao carrinho/i.test(e.innerText || ''));
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  const botoes = [...document.querySelectorAll('button, a, [role=button]')];
+  const alvo = botoes.find(e => /adicionar ao carrinho/i.test(
+    norm(e.innerText || e.getAttribute('aria-label') || e.title)));
   if (!alvo) return {ok: false, motivo: 'botao_adicionar_nao_encontrado'};
   alvo.click();
   return {ok: true};
@@ -1617,8 +1816,7 @@ _VARIACAO_OPCOES_JS = r"""/*KW:variacao_opcoes*/ () => {
   let raizes = [...document.querySelectorAll(
     '.ui-pdp-variations, .ui-pdp-variation, ' +
     '[class*="ui-pdp-variation"], [data-testid*="variation"], ' +
-    '[class*="variation-selector"], [class*="size-picker"], ' +
-    '[role=dialog], [class*="andes-modal"]')]
+    '[class*="variation-selector"], [class*="size-picker"]')]
     .filter(visivel);
   raizes = raizes.filter(r => opcoesDe(r).length &&
     !raizes.some(outra => outra !== r && r.contains(outra) &&

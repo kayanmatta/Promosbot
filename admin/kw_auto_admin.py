@@ -21,7 +21,14 @@ CONFIG = BASE / "kw_auto_admin.json"
 CAMPOS = ("intervalo_minutos", "hora_inicio", "hora_fim", "desconto_min",
           "nota_min", "vendidos_min", "exigir_qualidade", "limite_dia",
           "usar_amazon", "usar_shopee", "testar_cupom", "usar_hub",
-          "usar_ofertas_grupo", "busca_propria_complemento", "fontes_busca")
+          "usar_ofertas_grupo", "busca_propria_complemento", "fontes_busca",
+          # Integracao 2026-12-22: filtro de entrega + modo campanha.
+          "so_entrega_antes_limite", "entrega_limite",
+          "campanha_ativa", "campanha_nome", "campanha_inicio",
+          "campanha_fim", "campanha_intervalo_minutos",
+          "campanha_hora_inicio", "campanha_hora_fim", "campanha_avisos",
+          "campanha_aviso_intervalo_minutos",
+          "campanha_aviso_desconto_min", "campanha_aviso_valor_min")
 
 _estado = {"rodando": None, "loop_ligado": False, "ultimo_resultado": "", "log": []}
 _lock = threading.Lock()
@@ -42,7 +49,11 @@ def _cfg():
             for campo in CAMPOS:
                 if campo in dados:
                     setattr(cfg, campo, dados[campo])
-            cfg.intervalo_minutos = max(5, float(cfg.intervalo_minutos))
+            cfg.intervalo_minutos = max(0.5, float(cfg.intervalo_minutos))
+            cfg.campanha_intervalo_minutos = max(
+                3, float(cfg.campanha_intervalo_minutos or 5))
+            cfg.campanha_aviso_intervalo_minutos = max(
+                5, float(cfg.campanha_aviso_intervalo_minutos or 60))
             if getattr(cfg, "fontes_busca", "cinco_abas") not in (
                     "cinco_abas", "completa"):
                 cfg.fontes_busca = "cinco_abas"
@@ -127,7 +138,8 @@ def _python_motor() -> str:
 def _rodar_cli(*args: str) -> str:
     cfg = _cfg()
     comando = [_python_motor(), "-m", "kw_auto", *args]
-    if args and args[0] in ("buscar", "ciclo"):
+    if args and args[0] in ("buscar", "ciclo", "encomenda",
+                            "encomenda-preparar", "campanha-aviso"):
         comando += ["--desconto-min", str(cfg.desconto_min),
                     "--nota-min", str(cfg.nota_min),
                     "--vendidos-min", str(cfg.vendidos_min)]
@@ -145,6 +157,28 @@ def _rodar_cli(*args: str) -> str:
                     getattr(cfg, "fontes_busca", "cinco_abas")
                     if getattr(cfg, "fontes_busca", "cinco_abas") in
                     ("cinco_abas", "completa") else "cinco_abas"]
+        if getattr(cfg, "so_entrega_antes_limite", False):
+            comando.append("--entrega-antes-limite")
+            if getattr(cfg, "entrega_limite", ""):
+                comando += ["--entrega-limite", str(cfg.entrega_limite)]
+        if getattr(cfg, "campanha_ativa", False):
+            comando.append("--campanha-ativa")
+        for campo, flag in (
+                ("campanha_nome", "--campanha-nome"),
+                ("campanha_inicio", "--campanha-inicio"),
+                ("campanha_fim", "--campanha-fim"),
+                ("campanha_intervalo_minutos", "--campanha-intervalo-minutos"),
+                ("campanha_hora_inicio", "--campanha-hora-inicio"),
+                ("campanha_hora_fim", "--campanha-hora-fim"),
+                ("campanha_aviso_intervalo_minutos",
+                 "--campanha-aviso-intervalo-minutos"),
+                ("campanha_aviso_desconto_min", "--campanha-aviso-desconto-min"),
+                ("campanha_aviso_valor_min", "--campanha-aviso-valor-min")):
+            valor = getattr(cfg, campo, None)
+            if valor not in (None, ""):
+                comando += [flag, str(valor)]
+        if not getattr(cfg, "campanha_avisos", True):
+            comando.append("--campanha-sem-avisos")
     log()("Motor: " + " ".join(comando[1:]))
     # Postagem e CLIENTE do servico unico do WhatsApp (mesma sessao da
     # captura): nunca KW_WA_OWNER no subprocesso, senao ele subiria um
@@ -158,7 +192,10 @@ def _rodar_cli(*args: str) -> str:
     processo = subprocess.Popen(comando, cwd=BASE, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True,
                                 encoding="utf-8", errors="replace",
-                                env=ambiente)
+                                env=ambiente,
+                                # Motor sem console na frente do operador.
+                                creationflags=getattr(
+                                    subprocess, "CREATE_NO_WINDOW", 0))
     ultima = ""
     for linha in processo.stdout:
         linha = linha.rstrip()
@@ -180,7 +217,7 @@ def _ciclo(enviar: bool):
 
 
 def _diagnostico():
-    log()("Diagnostico pausado: se houver captcha, a janela do Edge "
+    log()("Diagnostico pausado: se houver captcha, a janela do navegador "
           "dedicado fica aberta por ate 10 min para voce resolver "
           "manualmente. Nao feche antes de resolver; ao voltar a pagina "
           "de ofertas, o diagnostico confirma sozinho.")
@@ -188,23 +225,36 @@ def _diagnostico():
 
 
 def _login():
-    log()("Abrindo o Edge dedicado para login manual no Mercado Livre. "
-          "Faca o login na janela e depois feche a janela do Edge.")
+    log()("Abrindo o navegador dedicado para login manual no Mercado Livre. "
+          "Faca o login na janela e depois feche a janela.")
     return _rodar_cli("login")
 
 
 def _loop_alvo():
+    import kw_campanha
     while not _parar.is_set():
         cfg = _cfg()
-        if cfg.hora_inicio <= datetime.now().hour < cfg.hora_fim:
+        vigente = kw_campanha.campanha_vigente(cfg)
+        if kw_campanha.dentro_da_janela(cfg):
             try:
                 _ciclo(True)
             except Exception as exc:
                 log()(f"Automatico: erro no ciclo ({type(exc).__name__}: {exc}). "
                       "Nova tentativa no proximo intervalo.")
-            espera = max(5, cfg.intervalo_minutos) * 60
+            if vigente and getattr(cfg, "campanha_avisos", True):
+                try:
+                    _rodar_cli("campanha-aviso", "--authorized")
+                except Exception as exc:
+                    log()(f"Campanha: aviso nao saiu ({type(exc).__name__}: "
+                          f"{exc}).")
+            espera = kw_campanha.intervalo_efetivo(cfg) * 60
+            if not vigente:
+                espera = max(0.5, cfg.intervalo_minutos) * 60
         else:
-            log()(f"Automatico: fora do horario ({cfg.hora_inicio}h-{cfg.hora_fim}h), aguardando.")
+            log()("Automatico: fora do horario"
+                  + (" da campanha" if vigente else
+                     f" ({cfg.hora_inicio}h-{cfg.hora_fim}h)")
+                  + ", aguardando.")
             espera = 600
         _parar.wait(espera)
     with _lock:
@@ -257,6 +307,10 @@ def acao(nome: str) -> dict:
         # Limpar e buscar: a busca so comeca porque ele clicou nisso.
         resultado = _rodar("Buscar ofertas", _buscar)
         return {**resultado, "removidas": removidas}
+    if nome == "campanha-aviso":
+        return _rodar("Aviso de cupons da campanha",
+                      lambda: _rodar_cli("campanha-aviso", "--authorized",
+                                         "--manual"))
     if nome == "loop-ligar":
         with _lock:
             if _estado["loop_ligado"]:
@@ -276,6 +330,82 @@ def acao(nome: str) -> dict:
     return {"ok": False, "erro": f"acao desconhecida: {nome}"}
 
 
+def encomenda_buscar(termo: str, relaxar: bool = True) -> dict:
+    termo = " ".join(str(termo or "").split())[:80]
+    if len(termo) < 2:
+        return {"ok": False, "erro": "digite o produto procurado"}
+    args = ["encomenda", "--authorized", "--termo", termo]
+    if not relaxar:
+        args.append("--sem-relaxar")
+    return _rodar(f"Busca sob encomenda: {termo}",
+                  lambda: _rodar_cli(*args))
+
+
+def encomenda_enfileirar(resultado_id: int) -> dict:
+    from kw_auto import enfileirar_encomenda
+    resultado = enfileirar_encomenda(_cfg(), int(resultado_id), log=log())
+    return resultado
+
+
+def encomenda_preparar(resultado_id: int, enviar: bool = False) -> dict:
+    args = ["encomenda-preparar", "--authorized", "--id", str(int(resultado_id))]
+    if enviar:
+        args.append("--enviar")
+    nome = "Postar encomenda" if enviar else "Preparar encomenda"
+    return _rodar(nome, lambda: _rodar_cli(*args))
+
+
+def encomenda_limpar() -> dict:
+    import kw_encomenda
+    cfg = _cfg()
+    with kw_encomenda.Encomendas(cfg.db_path) as loja:
+        apagado = loja.limpar()
+    log()(f"Buscas sob encomenda limpas: {apagado['buscas']} busca(s), "
+          f"{apagado['resultados']} resultado(s). Fila intacta.")
+    return {"ok": True, **apagado}
+
+
+def _encomenda_estado(cfg) -> dict | None:
+    try:
+        import kw_encomenda
+        from kw_auto import reais
+        with kw_encomenda.Encomendas(cfg.db_path) as loja:
+            ultima = loja.ultima()
+        if not ultima:
+            return None
+        for resultado in ultima["resultados"]:
+            oferta = resultado["oferta"]
+            resultado["titulo"] = oferta.get("titulo", "")
+            resultado["loja"] = oferta.get("loja", "")
+            resultado["preco"] = reais(oferta.get("preco") or 0)
+            resultado["preco_antigo"] = (
+                reais(oferta["preco_antigo"])
+                if oferta.get("preco_antigo") else "")
+            resultado["preco_final_texto"] = reais(
+                resultado["preco_final"] or oferta.get("preco") or 0)
+            resultado["nota"] = oferta.get("nota")
+            resultado["vendidos"] = oferta.get("vendidos")
+            resultado["tem_imagem"] = bool(oferta.get("imagem"))
+            resultado.pop("oferta", None)
+        return ultima
+    except Exception:
+        return None
+
+
+def _campanha_estado(cfg) -> dict:
+    try:
+        import kw_campanha
+        with kw_campanha.EstadoCampanha(cfg.db_path) as loja:
+            estado = loja.ler()
+        return {"vigente": kw_campanha.campanha_vigente(cfg),
+                "intervalo_efetivo": kw_campanha.intervalo_efetivo(cfg),
+                "ultimo_aviso_em": estado.get("ultimo_aviso_em") or 0,
+                "inicio_anunciado": bool(estado.get("inicio_anunciado"))}
+    except Exception:
+        return {"vigente": False, "intervalo_efetivo": cfg.intervalo_minutos,
+                "ultimo_aviso_em": 0, "inicio_anunciado": False}
+
+
 def estado() -> dict:
     from kw_auto import (Fila, marca_qualidade, prioridade_categoria, reais,
                          score_qualidade, status as kw_status)
@@ -293,6 +423,8 @@ def estado() -> dict:
         "log": atual["log"][-60:],
         "buscas": list(settings.search_queries),
         "cfg": {campo: getattr(cfg, campo) for campo in CAMPOS},
+        "encomenda": _encomenda_estado(cfg),
+        "campanha": _campanha_estado(cfg),
         "fila": [{
             "id": o.id, "titulo": o.titulo, "preco": reais(o.preco),
             "preco_antigo": reais(o.preco_antigo) if o.preco_antigo else "",
@@ -308,6 +440,10 @@ def estado() -> dict:
             "fonte_hub": getattr(o, "fonte_hub", None) or "",
             "fonte_grupo": getattr(o, "fonte_grupo", None) or "",
             "chamada_grupo": getattr(o, "chamada_grupo", None) or "",
+            "preco_pix": bool(getattr(o, "preco_pix", False)),
+            "entrega_ate": getattr(o, "entrega_ate", None) or "",
+            "chega_antes_natal": bool(getattr(o, "chega_antes_natal", False)),
+            "fonte_encomenda": getattr(o, "fonte_encomenda", None) or "",
             "link": o.link_afiliado or "",
         } for o in pendentes],
     }
@@ -608,7 +744,14 @@ def _iniciar_servico_whatsapp() -> None:
 
 def iniciar_captador() -> None:
     """Chamado na subida do admin: servico unico sempre; grupos salvos
-    = captador ligado."""
+    = captador ligado. Em thread: conectar o WhatsApp leva ~1 min e
+    nao pode segurar o painel de abrir (reinicio parecia quebrado)."""
+    import threading
+    threading.Thread(target=_iniciar_captador_agora, daemon=True,
+                     name="kw-captador-subida").start()
+
+
+def _iniciar_captador_agora() -> None:
     try:
         _iniciar_servico_whatsapp()
     except Exception as exc:
@@ -788,6 +931,14 @@ def _ultima_busca_detalhe() -> dict | None:
     return None
 
 
+def _ultimo_teste():
+    try:
+        return json.loads((BASE / "ultima-mensagem-teste.json")
+                          .read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
 def modulos() -> dict:
     """Dados das abas Curadoria/Grupos/Esteira/Cupons/Indicadores."""
     import sqlite3
@@ -859,6 +1010,7 @@ def modulos() -> dict:
             "ultima_busca": _ultima_busca_detalhe(),
             "usar_amazon": cfg.usar_amazon, "usar_shopee": cfg.usar_shopee,
         },
+        "ultimo_teste": _ultimo_teste(),
         "cupons": cupons,
         "cupons_ignorados": cupons_ignorados,
         "indicadores": {
@@ -875,3 +1027,24 @@ def modulos() -> dict:
             "postadas_por_dia": por_dia,
         },
     }
+
+
+def sistema(acao: str) -> dict:
+    """Reiniciar/desligar o admin pelo proprio painel (22/12).
+
+    Reiniciar: sobe um admin novo solto (ele espera a porta liberar)
+    e este processo sai sozinho 2s depois da resposta. Sem taskkill,
+    sem matar a arvore, sem depender de timing de porta.
+    Desligar: este processo sai sozinho depois da resposta.
+    """
+    import os
+    import subprocess
+    import threading
+    if acao not in ("reiniciar", "desligar"):
+        return {"ok": False, "erro": "acao desconhecida"}
+    # Quem religa e o vigia do KW-Admin.pyw (processo ja vivo);
+    # filho do admin morrendo nao sobrevive no Windows (22/12).
+    (BASE / f".kw-{acao}").write_text("1", encoding="ascii")
+    log()(f"Sistema: {acao} o painel pelo botao do painel.")
+    threading.Timer(2, os._exit, args=(0,)).start()
+    return {"ok": True, "acao": acao}

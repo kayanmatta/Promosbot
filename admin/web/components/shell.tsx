@@ -1,6 +1,6 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
-import {Activity, ChevronRight, ClipboardCheck, Eye, Layers3, LayoutDashboard, LockKeyhole, LogOut, Menu, Radar, Search, ShieldCheck, TicketPercent, Users, X, type LucideIcon} from 'lucide-react'
+import {Activity, ChevronRight, ClipboardCheck, Eye, Layers3, LayoutDashboard, LockKeyhole, LogOut, Menu, Power, RotateCcw, PackageSearch, Radar, Search, Settings, ShieldCheck, TicketPercent, MessageSquareText, Users, X, type LucideIcon} from 'lucide-react'
 import {Brand} from '@/components/brand'
 import {post} from '@/lib/utils'
 
@@ -19,6 +19,12 @@ export function Shell({children,admin,discovery=false,radar=false,automation=fal
     window.addEventListener("pageshow",restore)
     return ()=>{clearTimeout(timer);window.removeEventListener("pageshow",restore)}
   },[data])
+  async function sistema(acao:string){
+    const texto=acao==="reiniciar"?"Reiniciar o painel? Ele volta sozinho em alguns segundos.":"Desligar tudo? O painel e o bot param. Pra ligar de novo, dois cliques no KW-Admin.pyw no PC."
+    if(!window.confirm(texto))return
+    try{await post("/api/kw-auto/sistema",{acao})}catch{}
+    if(acao==="reiniciar"){setTimeout(()=>window.location.reload(),8000)}
+  }
   async function logout(){
     try {
       const res=await post("/api/logout",{})
@@ -31,8 +37,11 @@ export function Shell({children,admin,discovery=false,radar=false,automation=fal
     <a href="/radar" aria-current={radar?"page":undefined}><Radar/>Radar de Ofertas</a>
     <a href="/automacao" aria-current={automation?"page":undefined}><Activity/>Automação V23</a>
     <a href="/cupons" aria-current={modulo==="Cupons"?"page":undefined}><TicketPercent/>Cupons</a>
+    <a href="/encomenda" aria-current={modulo==="Busca sob encomenda"?"page":undefined}><PackageSearch/>Busca sob encomenda</a>
+    <a href="/teste-mensagem" aria-current={modulo==="Teste mensagem"?"page":undefined}><MessageSquareText/>Teste mensagem</a>
+    <a href="/configuracoes" aria-current={modulo==="Configurações"?"page":undefined}><Settings/>Configurações</a>
     <h3>Próximos módulos</h3>{modules.map(([Icon,name])=><div key={name}><Icon/>{name}<LockKeyhole className="ml-auto opacity-60" size={13}/></div>)}</nav>
-    <div className="sidefoot"><p><ShieldCheck size={16}/> Acesso privado</p><button onClick={logout}><LogOut size={18}/> Sair do painel</button></div></>
+    <div className="sidefoot"><p><ShieldCheck size={16}/> Acesso privado</p><button onClick={()=>sistema("reiniciar")}><RotateCcw size={18}/> Reiniciar painel</button><button onClick={()=>sistema("desligar")}><Power size={18}/> Desligar tudo</button><button onClick={logout}><LogOut size={18}/> Sair do painel</button></div></>
   return <div className="shell">
     <aside>{navigation}</aside>
     <dialog className="menu" ref={menu} aria-label="Navegação"><button className="close" onClick={()=>menu.current?.close()} aria-label="Fechar menu"><X/></button>{navigation}</dialog>

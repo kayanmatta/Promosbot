@@ -12,6 +12,15 @@ def download(url: str, cap: int, timeout: int) -> bytes:
     if not (data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
             or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")):
         raise InvalidContent("Formato de imagem inválido")
+    # Post padronizado em todas as lojas: quadrada 1080x1080, fundo
+    # branco, produto inteiro. Falhou/sem Pillow: foto original.
+    try:
+        from kw_imagem import quadrada_bytes
+        padrao = quadrada_bytes(data)
+    except Exception:
+        padrao = None
+    if padrao and len(padrao) <= cap:
+        return padrao
     return data
 
 

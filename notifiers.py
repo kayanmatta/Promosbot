@@ -343,6 +343,8 @@ class BaileysWorkerLocal:
             text=True,
             encoding="utf-8",
             bufsize=1,
+            # Sem console do node na frente do operador (jogo/trabalho).
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         lines: queue.Queue = queue.Queue()
         self._threads = [

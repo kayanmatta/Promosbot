@@ -1,0 +1,172 @@
+"""Imagem dos posts: foto real do anuncio, quadrada 1080x1080.
+
+Decisao Wallaci+Kayan 22/12: foto real (produto em uso/cenario, da
+galeria do proprio anuncio) chama mais atencao que produto sozinho
+no fundo branco. Regras:
+- candidata de galeria so entra se parecer foto de cena: borda e
+  fundo nao predominantemente brancos (infografico/texto do vendedor
+  costuma ser fundo branco, entao cai fora junto);
+- foto de cena sai quadrada cheia (corte central, sem borda branca);
+- sem foto de cena, usa a principal como antes: quadrada com fundo
+  branco, produto inteiro sem corte;
+- falhou qualquer etapa, devolve None/original: imagem nunca derruba
+  a postagem.
+"""
+import io
+
+LADO_PADRAO = 1080
+_MAX_PIXELS = 40_000_000
+
+
+def _abrir(dados: bytes):
+    from PIL import Image, ImageOps
+    img = Image.open(io.BytesIO(dados))
+    if img.width * img.height > _MAX_PIXELS:
+        return None
+    img = ImageOps.exif_transpose(img)
+    if img.mode in ("RGBA", "LA", "P"):
+        img = img.convert("RGBA")
+        fundo = Image.new("RGBA", img.size, (255, 255, 255, 255))
+        fundo.alpha_composite(img)
+        img = fundo.convert("RGB")
+    else:
+        img = img.convert("RGB")
+    return img
+
+
+def _fracao_branco(img) -> tuple[float, float]:
+    """(branco na borda, branco total) numa amostra reduzida."""
+    amostra = img.copy()
+    amostra.thumbnail((160, 160))
+    px = amostra.load()
+    w, h = amostra.size
+    def branco(p):
+        return p[0] > 242 and p[1] > 242 and p[2] > 242
+    total = sum(1 for y in range(h) for x in range(w) if branco(px[x, y]))
+    borda = [(x, 0) for x in range(w)] + [(x, h - 1) for x in range(w)] \
+        + [(0, y) for y in range(h)] + [(w - 1, y) for y in range(h)]
+    na_borda = sum(1 for x, y in borda if branco(px[x, y]))
+    return na_borda / max(len(borda), 1), total / max(w * h, 1)
+
+
+def pontuar_cena(dados: bytes) -> float | None:
+    """Nota da foto de cenario, ou None se nao serve.
+
+    Barra fundo branco/infografico e foto muito alta/larga (banner
+    de apresentacao com produto pequeno, ex. P31i 22/12). Entre as
+    que servem, prefere quadrada, colorida e com detalhe no centro
+    (produto em destaque), nao a primeira da galeria.
+    """
+    try:
+        import math
+        img = _abrir(dados)
+        if img is None or min(img.size) < 200:
+            return None
+        proporcao = img.width / img.height
+        if not 0.7 <= proporcao <= 1.5:
+            return None
+        borda, total = _fracao_branco(img)
+        if borda >= 0.35 or total >= 0.55:
+            return None
+        amostra = img.copy()
+        amostra.thumbnail((160, 160))
+        # Painel de texto do vendedor: faixa larga quase toda branca
+        # (topo ou rodape) com texto dentro, ex. Tramontina 22/12.
+        cinza_amostra = amostra.convert("L")
+        px = cinza_amostra.load()
+        maior_faixa = faixa = 0
+        for y in range(amostra.height):
+            brancos = sum(1 for x in range(amostra.width)
+                          if px[x, y] >= 242)
+            if brancos >= 0.8 * amostra.width:
+                faixa += 1
+                maior_faixa = max(maior_faixa, faixa)
+            else:
+                faixa = 0
+        if maior_faixa >= 0.12 * amostra.height:
+            return None
+        hsv = amostra.convert("HSV")
+        saturacao = sum(p[1] for p in hsv.getdata()) / (amostra.width * amostra.height * 255)
+        centro = amostra.crop((amostra.width // 4, amostra.height // 4,
+                               3 * amostra.width // 4, 3 * amostra.height // 4))
+        cinza = list(centro.convert("L").getdata())
+        media = sum(cinza) / len(cinza)
+        detalhe = (sum((v - media) ** 2 for v in cinza) / len(cinza)) ** 0.5 / 128
+        return (2.0 - abs(math.log(proporcao)) + saturacao
+                + min(detalhe, 1.0) - total)
+    except Exception:
+        return None
+
+
+def eh_foto_cena(dados: bytes) -> bool:
+    return pontuar_cena(dados) is not None
+
+
+def escolher_foto_real(urls, baixar, *, max_candidatas=8, diagnostico=None):
+    """Primeira candidata de cena da galeria, ou None.
+
+    `baixar(url) -> bytes` e injetado (politica HTTP de quem chama).
+    A principal (indice 0) tambem pode ser cena; a ordem da galeria
+    manda, sem inventar foto de fora do anuncio.
+    """
+    vistas = []
+    for url in urls or []:
+        if isinstance(url, str) and url and url not in vistas:
+            vistas.append(url)
+    melhor, melhor_nota = None, None
+    for i, url in enumerate(vistas[:max_candidatas]):
+        try:
+            dados = baixar(url)
+        except Exception as exc:
+            if diagnostico is not None:
+                diagnostico.append(f"{i}:erro_{type(exc).__name__}")
+            continue
+        nota = pontuar_cena(dados) if dados else None
+        if diagnostico is not None:
+            diagnostico.append(
+                f"{i}:{'cena' + format(nota, '.2f') if nota is not None else 'nao_cena'}"
+                f"({len(dados or b'')}b)")
+        if nota is not None and (melhor_nota is None or nota > melhor_nota):
+            melhor, melhor_nota = url, nota
+    return melhor
+
+
+def quadrada_bytes(dados: bytes, lado: int = LADO_PADRAO) -> bytes | None:
+    """JPEG quadrado lado x lado a partir dos bytes da foto, ou None."""
+    if not dados:
+        return None
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    try:
+        img = _abrir(dados)
+        if img is None:
+            return None
+        borda, total = _fracao_branco(img)
+        if borda < 0.35 and total < 0.55:
+            # Foto de cena: quadrada cheia, corte central.
+            escala = max(lado / img.width, lado / img.height)
+            img = img.resize(
+                (round(img.width * escala), round(img.height * escala)),
+                Image.LANCZOS)
+            x = (img.width - lado) // 2
+            y = (img.height - lado) // 2
+            tela = img.crop((x, y, x + lado, y + lado))
+        else:
+            # Fundo branco: produto inteiro, sem corte.
+            img.thumbnail((lado, lado), Image.LANCZOS)
+            tela = Image.new("RGB", (lado, lado), (255, 255, 255))
+            tela.paste(img, ((lado - img.width) // 2,
+                             (lado - img.height) // 2))
+        # Teto do servico de envio e 1 MB: baixa a qualidade em
+        # degraus ate caber, mantendo o quadrado.
+        for qualidade in (88, 78, 68, 58):
+            saida = io.BytesIO()
+            tela.save(saida, "JPEG", quality=qualidade, optimize=True)
+            dados_saida = saida.getvalue()
+            if len(dados_saida) <= 950_000:
+                return dados_saida
+        return dados_saida
+    except Exception:
+        return None

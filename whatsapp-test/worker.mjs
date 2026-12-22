@@ -75,7 +75,15 @@ async function connect() {
     couponListenerSocket = sock
     const onUpsert = (event) => {
       if (!['notify', 'append'].includes(event?.type)) return
-      for (const item of event.messages || []) { try { rememberCouponMessage(item, 'live') } catch (err) { diag(`ao vivo ignorou mensagem: ${err?.message || err}`) } }
+      for (const item of event.messages || []) {
+        // Eco da propria mensagem no grupo confirma o envio mesmo
+        // sem ACK do servidor (incerta manual era um porre, 22/12).
+        if (item?.key?.fromMe && item?.key?.id) {
+          ackSeen.set(item.key.id, 2)
+          const resolve = ackWaiters.get(item.key.id)
+          if (resolve) { ackWaiters.delete(item.key.id); resolve(2) }
+        }
+        try { rememberCouponMessage(item, 'live') } catch (err) { diag(`ao vivo ignorou mensagem: ${err?.message || err}`) } }
     }
     const onHistory = (event) => {
       historyEvents += 1

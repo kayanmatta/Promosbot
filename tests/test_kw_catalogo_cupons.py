@@ -129,7 +129,7 @@ class TabelaECruzamentoTests(unittest.TestCase):
             self.assertEqual(o.cupom, "BOM25")
             self.assertAlmostEqual(o.cupom_preco_final, 179.25)
             texto = montar_mensagem(o)
-            self.assertIn("Com o cupom *BOM25*", texto)
+            self.assertIn("Use o cupom *BOM25* no carrinho", texto)
             self.assertIn("R$ 179,25", texto)
 
             loja.desativar("BOM25")
@@ -148,7 +148,7 @@ class TabelaECruzamentoTests(unittest.TestCase):
             aplicar_cupom(o, fila, lambda *_: None)
             self.assertEqual(o.cupom, "ICMELI")
             self.assertIsNone(o.cupom_preco_final)
-            self.assertIn("Use o Cupom: ICMELI", montar_mensagem(o))
+            self.assertIn("Use o cupom *ICMELI* no carrinho", montar_mensagem(o))
 
     def test_bonus_cupom_sobe_na_fila(self):
         with Fila(self.db) as fila, Cupons(self.db) as loja:

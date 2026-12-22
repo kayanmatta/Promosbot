@@ -196,12 +196,14 @@ class FilaGrupoTests(unittest.TestCase):
         self.assertEqual(pendentes[0].cupom, "ICMELI")
         self.assertEqual(pendentes[0].chamada_grupo, "CORRE QUE ACABA")
 
-    def test_mensagem_postada_usa_link_proprio_e_chamada(self):
+    def test_mensagem_postada_usa_link_proprio_sem_chamada(self):
         _stats, pendentes = self.enfileirar([msg(POWER_ONE)])
         oferta = pendentes[0]
         oferta.link_afiliado = "https://meli.la/LinkDoKayan"
         texto = kw_auto.montar_mensagem(oferta, "disclosure")
-        self.assertIn("PRA QUEM NÃO VIVE SEM PASTA DE AMENDOIM", texto)
+        # Formato aprovado: sem chamada extra nem disclosure.
+        self.assertNotIn("PRA QUEM NÃO VIVE SEM PASTA DE AMENDOIM", texto)
+        self.assertNotIn("disclosure", texto)
         self.assertIn("https://meli.la/LinkDoKayan", texto)
         self.assertNotIn("261Hqiu", texto)
 
@@ -363,6 +365,10 @@ class PrepararGrupoTests(unittest.TestCase):
             affiliate_coupon_text: object = None
             extra_earnings_pct: object = None
             official_store: bool = False
+            pix: bool = False
+            entrega_texto: object = None
+            entrega_ate: object = None
+            chega_antes_natal: bool = False
 
         native.Card = CardFrozen
         vistos = []

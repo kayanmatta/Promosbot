@@ -3,7 +3,7 @@
 Fluxo (adaptado do pacote que ja roda, reaproveitando as pecas do promos):
 1. Fonte principal: ofertas dos grupos monitorados (captador, kw_grupo_ofertas).
    Complemento: busca no Mercado Livre (hub/abas/catalogo), Amazon e Shopee,
-   com o perfil Edge dedicado do kw_ml_native e a curadoria que ja existe.
+   com o perfil dedicado do navegador (Brave) do kw_ml_native e a curadoria que ja existe.
 2. Filtra desconto/nota/vendidos e guarda numa fila propria (kw_auto.db),
    sem repetir produto: mesmo produto (ID/titulo/imagem, qualquer fonte)
    so volta apos 7 dias ou queda comprovada de 15%+; incerta conta como
@@ -46,8 +46,9 @@ import time
 try:
     import kw_catalogo
     import kw_cupons
+    import kw_entrega
 except ImportError:  # rodando fora da pasta promos (testes)
-    kw_catalogo = kw_cupons = None
+    kw_catalogo = kw_cupons = kw_entrega = None
 
 def forcar_utf8() -> None:
     """Windows: stdout/stderr do subprocesso nascem em charmap (cp1252) e
@@ -83,7 +84,7 @@ LOG_PADRAO = BASE / "kw_auto.log"
 # Motivos que exigem o operador: nao adianta tentar de novo sozinho.
 PARADA_OPERADOR = ("login_manual_necessario", "verificacao_de_seguranca",
                    "acesso_http_401", "acesso_http_403", "acesso_http_429",
-                   "perfil_kw_em_uso", "perfil_edge_em_uso", "playwright_nao_instalado")
+                   "perfil_kw_em_uso", "perfil_navegador_em_uso", "playwright_nao_instalado")
 
 
 def reais(valor) -> str:
@@ -157,6 +158,18 @@ class Oferta:
     score_curadoria: float | None = None
     criterios_curadoria: dict | None = None
     fontes_confirmacao: int = 0  # fontes extras alem da origem
+    # Integracao 2026-12-22 (sistema do Wallaci): Pix e entrega so
+    # com evidencia explicita do anuncio; fonte_encomenda marca
+    # produto pedido por cliente (busca sob encomenda do admin).
+    preco_pix: bool = False
+    entrega_texto: str | None = None
+    entrega_ate: str | None = None
+    chega_antes_natal: bool = False
+    fonte_encomenda: str | None = None
+    # Cupom de ativacao: so anuncia com link DIRETO de ativacao e
+    # sem baixar o preco anunciado (decisao do Wallaci 2026-12-21).
+    cupom_ativacao: str | None = None
+    cupom_ativacao_url: str | None = None
     id: int | None = None
 
     @property
@@ -692,6 +705,23 @@ class AutoConfig:
     ofertas_grupo_meta_fila: int = 10
     ofertas_grupo_validade_horas: float = 6.0
     ofertas_grupo_limite_captura: int = 60
+    # Filtro "chega antes do Natal" (integracao 2026-12-22):
+    # desligado por padrao; ligado, busca corta sem evidencia de
+    # entrega ate a data limite e a fila nao posta sem evidencia.
+    so_entrega_antes_limite: bool = False
+    entrega_limite: str = ""  # AAAA-MM-DD; vazio = 24/12 do ano
+    # Modo campanha (integracao 2026-12-22): desligado por padrao.
+    campanha_ativa: bool = False
+    campanha_nome: str = ""
+    campanha_inicio: str = ""  # AAAA-MM-DD, vazio = sem data
+    campanha_fim: str = ""
+    campanha_intervalo_minutos: float = 5.0  # minimo travado: 3
+    campanha_hora_inicio: float | None = None  # janela propria, opcional
+    campanha_hora_fim: float | None = None
+    campanha_avisos: bool = True
+    campanha_aviso_intervalo_minutos: float = 60.0  # no maximo 1 por hora
+    campanha_aviso_desconto_min: float = 20.0  # "codigo novo forte"
+    campanha_aviso_valor_min: float = 30.0
     db_path: Path = DB_PADRAO
 
 
@@ -699,37 +729,159 @@ def _modo_cinco_abas(cfg) -> bool:
     return getattr(cfg, "fontes_busca", "cinco_abas") != "completa"
 
 
-def montar_mensagem(o: Oferta, disclosure: str = "") -> str:
+_KIT_UNIDADES = r"(?:unidades?|unid\.?|pares|pe[cç]as|itens|frascos|potes|caixas|pacotes|rolos|sach[eê]s)"
+_KIT_NAO_QTD = r"(?:ml|l|kg|g|mg|cm|mm|m|mah|v|w|gb|tb|pol|polegadas|tamanhos?)"
+
+
+def quantidade_kit(titulo: str) -> int | None:
+    """Quantidade do kit lida do titulo, so quando esta clara.
+
+    Aceita "Kit 6 Pares", "kit com 12", "3 unidades", "pack com 12".
+    Tamanho/medida nao vira quantidade: "500ml", "39-43", "6L",
+    "220v" ficam de fora (sem palavra de unidade nem kit/pack
+    colado no numero, e numero seguido de unidade de medida corta).
+    Adaptado de kwpromos/mensagem.py (sistema do Wallaci).
+    """
+    texto = " " + re.sub(r"\s+", " ", (titulo or "").lower()) + " "
+    padroes = [
+        rf"\b(?:kit|pack|combo|conjunto)\s+(?:com\s+)?(\d{{1,3}})\s*{_KIT_UNIDADES}?\b",
+        rf"\b(\d{{1,3}})\s*{_KIT_UNIDADES}\b",
+        rf"\b(?:kit|pack|combo|conjunto)\s+de\s+(\d{{1,3}})\b",
+    ]
+    for padrao in padroes:
+        m = re.search(padrao, texto)
+        if not m:
+            continue
+        qtd = int(m.group(1))
+        resto = texto[m.end():m.end() + 12]
+        if re.match(rf"\s*{_KIT_NAO_QTD}\b", resto):
+            continue
+        if 2 <= qtd <= 100:
+            return qtd
+    return None
+
+
+def preco_por_unidade(titulo: str, preco: float) -> float | None:
+    qtd = quantidade_kit(titulo)
+    if not qtd or not preco or preco <= 0:
+        return None
+    return round(preco / qtd, 2)
+
+
+def titulo_curto(titulo: str, limite: int = 90) -> str:
+    """Titulo no mesmo limite para todas as lojas, corte limpo em
+    palavra inteira (nunca no meio da palavra)."""
+    limpo = re.sub(r"\s+", " ", (titulo or "")).strip(" |,-")
+    if len(limpo) <= limite:
+        return limpo
+    corte = limpo[:limite].rsplit(" ", 1)[0].rstrip(" |,-")
+    return corte or limpo[:limite]
+
+
+def link_curto_loja(o: Oferta) -> str:
+    """Link na forma curta oficial da loja. Amazon vira
+    /dp/CODIGO?tag=... (sem slug nem parametro extra); ML ja sai
+    meli.la do gerador oficial e Shopee ja e o link curto do feed."""
+    link = o.link_afiliado or ""
+    m = re.search(r"amazon\.com\.br/(?:[^?#]*/)?(?:dp|gp/product)/([A-Z0-9]{10})",
+                  link)
+    if m:
+        tag = re.search(r"[?&]tag=([^&]+)", link)
+        curto = f"https://www.amazon.com.br/dp/{m.group(1)}"
+        if tag:
+            curto += f"?tag={tag.group(1)}"
+        return curto
+    return link
+
+
+def normalizar_parcelamento(texto: str | None) -> str | None:
+    """Parcelamento no formato aprovado, "sem juros" explicito.
+    Adaptado de kwpromos/mensagem.py (sistema do Wallaci)."""
+    if not texto:
+        return None
+    limpo = re.sub(r"\s+", " ", texto).strip().strip(".,;")
+    limpo = re.sub(r"^(?:em\s+at[eé]\s+|at[eé]\s+)", "", limpo, flags=re.I)
+    m = re.search(
+        r"(\d{1,2})\s*x\s*(sem juros)?\s*(?:de\s+)?(R\$\s*[\d.]+(?:\s*,\s*\d{2})?)?"
+        r"\s*(sem juros)?", limpo, flags=re.I)
+    if m and (m.group(3) or m.group(2) or m.group(4)):
+        valor = (" de " + m.group(3).replace(" , ", ",")) if m.group(3) else ""
+        juros = " sem juros" if (m.group(2) or m.group(4)
+                                 or "sem juros" in limpo.lower()) else ""
+        return f"{m.group(1)}x{valor}{juros}"
+    return limpo or None
+
+
+def _url_ativacao_segura(url: str | None) -> str | None:
+    """Link direto de ativacao do ML; link geral da aba Cupons nao
+    vale (cliente nao tem que procurar cupom)."""
+    texto = str(url or "").strip()
+    m = re.match(r"https://(?:www\.)?mercadolivre\.com\.br/cupons/[^\s?#]+",
+                 texto)
+    return texto if m else None
+
+
+def montar_mensagem(o: Oferta, disclosure: str = "",
+                    cfg: AutoConfig | None = None) -> str:
+    """Formato aprovado pelo Wallaci, identico para ML/Amazon/Shopee:
+
+    🚨 titulo curto (ate 90, corte em palavra inteira)
+    (branco)
+    ❌ ~de R$ X~ | 🔥 *por R$ Y[sufixo]* [(R$ Z / unid)] 🔥
+    💳 parcelamento (some com preco final de cupom)
+    🎟️ cupom provado / ativacao com link direto (um por mensagem)
+    selo de entrega so com evidencia
+    (branco)
+    🔗 link curto oficial
+
+    Sem disclosure, sem #publi, sem linha de loja, sem chamada
+    extra. O parametro disclosure fica so por compatibilidade de
+    chamada e e ignorado neste caminho (motor legado main.py /
+    formatter.py nao e afetado).
+    """
+    del disclosure
     if not o.link_afiliado:
         raise ValueError("Oferta sem link de afiliado: converter antes de montar a mensagem.")
-    titulo = " ".join(o.titulo.split())
-    if len(titulo) > 110:
-        titulo = titulo[:109].rstrip() + "…"
-    plataforma = {"mercadolivre": "Mercado Livre", "amazon": "Amazon",
-                  "shopee": "Shopee"}.get(o.loja, o.loja)
-    chamada = " ".join((getattr(o, "chamada_grupo", None) or "").split())
-    linhas = ([f"🚨 {chamada}", titulo] if chamada else [f"🚨 {titulo}"]) + \
-        [f"🛒 {plataforma}", ""]
+    titulo = titulo_curto(o.titulo)
+    com_cupom = bool(o.cupom and o.cupom_preco_final)
+    preco_anunciado = o.cupom_preco_final if com_cupom else o.preco
+    sufixo = " com cupom" if com_cupom else (
+        " no Pix" if getattr(o, "preco_pix", False) else "")
+    por_unidade = preco_por_unidade(o.titulo, preco_anunciado)
+    unidade = f" ({reais(por_unidade)} / unid)" if por_unidade else ""
+    linhas = [f"🚨 {titulo}", ""]
     if o.preco_antigo and o.desconto > 0:
-        linhas.append(f"❌ ~de {reais(o.preco_antigo)}~ | 🔥 *por {reais(o.preco)}* 🔥")
+        linhas.append(
+            f"❌ ~de {reais(o.preco_antigo)}~ | "
+            f"🔥 *por {reais(preco_anunciado)}{sufixo}*{unidade} 🔥")
     else:
-        linhas.append(f"🔥 *por {reais(o.preco)}* 🔥")
-    if o.cupom and o.cupom_preco_final:
-        linhas.append(f"🎟️ Com o cupom *{o.cupom}*: *{reais(o.cupom_preco_final)}*")
-    elif o.cupom:
-        linhas.append(f"🎟️ Use o Cupom: {o.cupom}")
-    elif getattr(o, "cupom_afiliado", False):
-        # Etiqueta do hub sem codigo descoberto: frase honesta de
-        # resgate, sem inventar codigo nem preco final com cupom.
-        linhas.append("🎟️ Tem Cupom Afiliado neste produto — "
-                      "confira o desconto no anúncio")
-    if o.parcelamento:
-        linhas.append(f"💳 {o.parcelamento}")
-    linhas += ["", f"🔗 {o.link_afiliado}"]
-    if disclosure:
-        linhas += ["", disclosure]
+        linhas.append(f"🔥 *por {reais(preco_anunciado)}{sufixo}*{unidade} 🔥")
+    parcelamento = normalizar_parcelamento(o.parcelamento)
+    if parcelamento and not com_cupom:
+        linhas.append(f"💳 {parcelamento}")
+    if o.cupom:
+        # Um cupom por mensagem; preco so baixa com preco final
+        # provado (com_cupom). Sem prova de preco, anuncia o codigo
+        # sem baixar o preco.
+        linhas.append(f"🎟️ Use o cupom *{o.cupom}* no carrinho (pode esgotar)")
+    else:
+        nome_ativacao = getattr(o, "cupom_ativacao", None)
+        url_ativacao = _url_ativacao_segura(
+            getattr(o, "cupom_ativacao_url", None))
+        if nome_ativacao and url_ativacao:
+            nome = re.sub(r"\s+", " ", str(nome_ativacao)).strip()
+            metade = re.match(r"^(.+?)\s+cupom\s+\1$", nome, re.I)
+            if metade:
+                nome = metade.group(1).strip()
+            linhas.append(
+                f"🎟️ Cupom *{nome}*: {url_ativacao} "
+                "(ative na sua conta e confira no carrinho)")
+    if kw_entrega is not None:
+        selo = kw_entrega.selo_entrega(o, cfg)
+        if selo:
+            linhas.append(selo)
+    linhas += ["", f"🔗 {link_curto_loja(o)}"]
     return "\n".join(linhas)
-
 
 # --- Dedup forte: mesmo produto por qualquer fonte -----------------------
 JANELA_REPETIDO_DIAS = 7
@@ -1167,6 +1319,16 @@ class Fila:
         categoria/marca, as regras relaxam em camadas em vez de travar.
         """
         ofertas = self._linhas("pendente", 500)
+        # Encomenda de cliente fura a ordem: pedido esperando nao
+        # fica enterrado atras do score/diversidade.
+        encomendas = [o for o in ofertas
+                      if getattr(o, "fonte_encomenda", None)]
+        if encomendas:
+            resto = [o for o in ofertas if o not in encomendas]
+            return (encomendas + self._ordenar_pendentes(resto, limite))[:limite]
+        return self._ordenar_pendentes(ofertas, limite)
+
+    def _ordenar_pendentes(self, ofertas, limite: int) -> list[Oferta]:
         cupons = self._cupons_ativos()
         info = {id(o): (score_qualidade(o, cupons), categoria_diversidade(o),
                         marca_diversidade(o)) for o in ofertas}
@@ -1389,6 +1551,10 @@ def oferta_do_cartao(card, fonte_aba: str | None = None,
         cupom_afiliado_texto=getattr(card, "affiliate_coupon_text", None),
         ganhos_extras_pct=getattr(card, "extra_earnings_pct", None),
         loja_oficial=bool(getattr(card, "official_store", False)),
+        preco_pix=bool(getattr(card, "pix", False)),
+        entrega_texto=getattr(card, "entrega_texto", None),
+        entrega_ate=getattr(card, "entrega_ate", None),
+        chega_antes_natal=bool(getattr(card, "chega_antes_natal", False)),
     )
 
 
@@ -1407,6 +1573,10 @@ def cartao_da_oferta(o: Oferta):
         affiliate_coupon_text=getattr(o, "cupom_afiliado_texto", None),
         extra_earnings_pct=getattr(o, "ganhos_extras_pct", None),
         official_store=bool(getattr(o, "loja_oficial", False)),
+        pix=bool(getattr(o, "preco_pix", False)),
+        entrega_texto=getattr(o, "entrega_texto", None),
+        entrega_ate=getattr(o, "entrega_ate", None),
+        chega_antes_natal=bool(getattr(o, "chega_antes_natal", False)),
     )
 
 
@@ -1475,8 +1645,37 @@ def _preco_br(texto) -> float | None:
     return valor if valor > 0 else None
 
 
+def _aplicar_evidencia_texto(oferta: Oferta, texto: str) -> None:
+    """Pix/entrega explicitos no texto (grupo, cartao Amazon, pagina).
+
+    Pix so marca se o valor "no Pix" do texto e o preco da oferta;
+    entrega so com prazo legivel. Sem evidencia, nao mexe.
+    """
+    if not texto:
+        return
+    try:
+        from kw_ml_native import parse_pix_texto
+        from decimal import Decimal as _Dec
+        if parse_pix_texto(texto, _Dec(str(oferta.preco))):
+            oferta.preco_pix = True
+    except Exception:
+        pass
+    if kw_entrega is not None:
+        info = kw_entrega.parse_entrega(texto)
+        # Amazon: selo generico "antes do Natal" nao vale, e estimativa
+        # sem CEP do comprador (ja prometeu Natal com entrega 30/12).
+        # So data explicita ate 24/12 conta.
+        if getattr(oferta, "loja", "") == "amazon" and \
+                info.get("generico_natal"):
+            info = {**info, "ate": None, "antes_natal": False}
+        if info["ate"] or info.get("depois_natal"):
+            oferta.entrega_texto = info["texto"]
+            oferta.entrega_ate = info["ate"].isoformat()
+            oferta.chega_antes_natal = info["antes_natal"]
+
+
 def _enfileirar_lote(ofertas, cfg, fila, contagens, titulos_fila,
-                     log=None) -> None:
+                     log=None, aplicar_filtro_entrega: bool = True) -> None:
     """Enfileira o lote pela curadoria comercial nova.
 
     Cada oferta observada grava historico de preco (desde a 1a
@@ -1487,6 +1686,24 @@ def _enfileirar_lote(ofertas, cfg, fila, contagens, titulos_fila,
     filtros nem ganha topo: vale ate 5 pts de confirmacao de fonte.
     Contagens comparam curadoria antiga x nova sem postar a mais.
     """
+    if aplicar_filtro_entrega and kw_entrega is not None \
+            and kw_entrega.filtro_entrega_ativo(cfg):
+        # Filtro de Natal ligado: busca corta quem nao tem evidencia
+        # de entrega ate a data limite. Grupo/encomenda nao cortam
+        # aqui (a evidencia pode vir na revalidacao; preparar segura).
+        passam = []
+        for oferta in ofertas:
+            if kw_entrega.passa_no_prazo(oferta, cfg):
+                passam.append(oferta)
+            else:
+                contagens["recusada_entrega_sem_evidencia"] += 1
+                logar_oferta(
+                    log, oferta,
+                    "ignorada (entrega_sem_evidencia: filtro de prazo "
+                    "ligado e anuncio sem entrega comprovada ate "
+                    f"{kw_entrega.data_limite_config(cfg):%d/%m})",
+                    getattr(oferta, "fonte_grupo", None))
+        ofertas = passam
     for oferta in ofertas:
         if kw_catalogo:
             achado = kw_catalogo.detectar(oferta.titulo)
@@ -1540,7 +1757,9 @@ def _enfileirar_lote(ofertas, cfg, fila, contagens, titulos_fila,
                           "imagem", "categoria", "nota", "vendidos",
                           "cupom", "fonte_aba", "fonte_hub", "fonte_grupo",
                           "chamada_grupo", "cupom_afiliado",
-                          "ganhos_extras_pct", "loja_oficial", "loja"):
+                          "ganhos_extras_pct", "loja_oficial", "loja",
+                          "preco_pix", "entrega_texto", "entrega_ate",
+                          "chega_antes_natal"):
                 valor = getattr(oferta, campo, None)
                 if valor not in (None, "", False):
                     setattr(monitorada, campo, valor)
@@ -1772,11 +1991,12 @@ def enfileirar_ofertas_grupo(mensagens, fila, cfg, log=None, resolver=None,
             loja_oficial=oferta_g.loja_oficial,
             fonte_grupo=nome, chamada_grupo=oferta_g.chamada,
             criada_em=float(capturado))
+        _aplicar_evidencia_texto(oferta, msg.get("text") or "")
         por_grupo_ofertas.setdefault(nome, []).append(oferta)
     for nome, ofertas in por_grupo_ofertas.items():
         contagens = Counter()
         _enfileirar_lote(ofertas, cfg, fila, contagens, titulos_fila,
-                        log=log)
+                        log=log, aplicar_filtro_entrega=False)
         stats[nome]["novas"] += (contagens["novas_na_fila"]
                                  + contagens["monitorando_na_fila"])
         for chave, valor in contagens.items():
@@ -1886,7 +2106,8 @@ def _buscar_hub(page, settings, cfg, fila, rodada, log, contagens,
         antes = Counter(contagens)
         _enfileirar_lote(
             [oferta_do_cartao(c, fonte_hub=filtro) for c in cartoes_hub],
-            cfg, fila, contagens, titulos_fila, log=log)
+            cfg, fila, contagens, titulos_fila, log=log,
+            aplicar_filtro_entrega=False)
         novas = contagens["novas_na_fila"] - antes["novas_na_fila"]
         contagens[f"hub_{chave_contagem}_novas"] = novas
         _log_funil_fonte(
@@ -1950,7 +2171,8 @@ def _buscar_ml(page, settings, cfg, fila, rodada, log, contagens, titulos_fila):
         antes = Counter(contagens)
         _enfileirar_lote(
             [oferta_do_cartao(c, fonte_aba=aba) for c in cartoes_aba],
-            cfg, fila, contagens, titulos_fila, log=log)
+            cfg, fila, contagens, titulos_fila, log=log,
+            aplicar_filtro_entrega=False)
         novas_aba = contagens["novas_na_fila"] - antes["novas_na_fila"]
         contagens[f"aba_{aba}_novas"] = novas_aba
         categorias_aba = Counter(
@@ -2003,7 +2225,7 @@ def _buscar_ml(page, settings, cfg, fila, rodada, log, contagens, titulos_fila):
     contagens["paginas_ok"] += paginas_buscas
     contagens["buscas_cartoes"] = len(cartoes_buscas)
     _enfileirar_lote([oferta_do_cartao(c) for c in cartoes_buscas], cfg, fila,
-                     contagens, titulos_fila)
+                     contagens, titulos_fila, aplicar_filtro_entrega=False)
     log(f"Mercado Livre: {contagens['paginas_ok']} paginas "
         f"(ofertas + {paginas_buscas} buscas), "
         f"{len(cartoes) + len(cartoes_buscas)} cartoes.")
@@ -2028,33 +2250,14 @@ _AMAZON_JS = """() => {
     const img = c.querySelector('img')?.src || '';
     const texto = c.textContent || '';
     const cupom = (texto.match(/cupom[^A-Z0-9]{0,20}([A-Z0-9]{4,20})/) || [])[1] || '';
-    if (titulo && preco) itens.push({titulo, url, preco, antigo, notaTxt, aval, img, cupom});
+    if (titulo && preco) itens.push({titulo, url, preco, antigo, notaTxt, aval, img, cupom, texto: texto.replace(/\\s+/g,' ').slice(0,600)});
   }
   return itens.slice(0, 80);
 }"""
 
 
-def _buscar_amazon(page, settings, cfg, fila, rodada, log, contagens, titulos_fila):
-    tag = getattr(settings, "amazon_tag", "") or ""
-    if not tag:
-        log("Amazon: tag nao configurada no .env (AMAZON_TAG); pulando.")
-        contagens["amazon_sem_tag"] += 1
-        return
-    urls = ["https://www.amazon.com.br/deals"]
-    termo = None
-    if kw_catalogo and getattr(cfg, "usar_buscas_catalogo", True):
-        # Categoria diferente da janela do ML nesta rodada, girando igual.
-        detalhadas = kw_catalogo.gerar_buscas_detalhadas(rodada + 3, limite=1)
-        if detalhadas:
-            termo = detalhadas[0]["busca"]
-            log(f"Amazon: busca do catalogo '{termo}' "
-                f"({detalhadas[0]['categoria']}).")
-    if termo is None:
-        buscas = list(getattr(settings, "search_queries", []) or [])
-        if buscas:
-            termo = buscas[rodada % len(buscas)]
-    if termo:
-        urls.append("https://www.amazon.com.br/s?k=" + termo.replace(" ", "+"))
+def _coletar_amazon(page, settings, urls, log) -> list[Oferta]:
+    """Coleta ofertas Amazon das URLs (deals/busca por termo)."""
     ofertas = []
     for url in urls:
         try:
@@ -2063,7 +2266,6 @@ def _buscar_amazon(page, settings, cfg, fila, rodada, log, contagens, titulos_fi
             itens = page.evaluate(_AMAZON_JS)
         except Exception as exc:
             log(f"Amazon: falha lendo {url[:60]} ({type(exc).__name__}).")
-            contagens["amazon_erro"] += 1
             continue
         for item in itens:
             preco = _preco_br(item.get("preco"))
@@ -2078,15 +2280,41 @@ def _buscar_amazon(page, settings, cfg, fila, rodada, log, contagens, titulos_fi
             aval = re.sub(r"[^0-9]", "", item.get("aval") or "")
             if aval:
                 vendidos = int(aval)  # avaliacoes como proxy de demanda
-            ofertas.append(Oferta(
+            oferta_amz = Oferta(
                 titulo=item["titulo"][:200], url=item["url"], loja="amazon",
                 preco=preco, preco_antigo=antigo if antigo and antigo > preco else None,
                 imagem=item.get("img") or None, nota=nota, vendidos=vendidos,
                 categoria=categoria_do_titulo(item["titulo"]),
-                cupom=item.get("cupom") or None))
-    _enfileirar_lote(ofertas, cfg, fila, contagens, titulos_fila)
-    log(f"Amazon: {len(ofertas)} ofertas lidas.")
+                cupom=item.get("cupom") or None)
+            _aplicar_evidencia_texto(oferta_amz, item.get("texto") or "")
+            ofertas.append(oferta_amz)
+    return ofertas
 
+
+def _buscar_amazon(page, settings, cfg, fila, rodada, log, contagens, titulos_fila):
+    tag = getattr(settings, "amazon_tag", "") or ""
+    if not tag:
+        log("Amazon: tag nao configurada no .env (AMAZON_TAG); pulando.")
+        contagens["amazon_sem_tag"] += 1
+        return
+    urls = ["https://www.amazon.com.br/deals"]
+    termo = None
+    if kw_catalogo and getattr(cfg, "usar_buscas_catalogo", True):
+        detalhadas = kw_catalogo.gerar_buscas_detalhadas(rodada + 3, limite=1)
+        if detalhadas:
+            termo = detalhadas[0]["busca"]
+            log(f"Amazon: busca do catalogo '{termo}' "
+                f"({detalhadas[0]['categoria']}).")
+    if termo is None:
+        buscas = list(getattr(settings, "search_queries", []) or [])
+        if buscas:
+            termo = buscas[rodada % len(buscas)]
+    if termo:
+        urls.append("https://www.amazon.com.br/s?k=" + termo.replace(" ", "+"))
+    ofertas = _coletar_amazon(page, settings, urls, log)
+    _enfileirar_lote(ofertas, cfg, fila, contagens, titulos_fila,
+                     aplicar_filtro_entrega=False)
+    log(f"Amazon: {len(ofertas)} ofertas lidas.")
 
 def _buscar_shopee(settings, cfg, fila, log, contagens, titulos_fila):
     import csv as _csv
@@ -2152,7 +2380,8 @@ def _buscar_shopee(settings, cfg, fila, log, contagens, titulos_fila):
             contagens["shopee_erro"] += 1
     # Feed da Shopee nem sempre traz vendidos: nao barrar por isso.
     cfg_shopee = AutoConfig(**{**cfg.__dict__, "exigir_nota_vendidos": False})
-    _enfileirar_lote(ofertas, cfg_shopee, fila, contagens, titulos_fila)
+    _enfileirar_lote(ofertas, cfg_shopee, fila, contagens, titulos_fila,
+                     aplicar_filtro_entrega=False)
     log(f"Shopee: {len(ofertas)} ofertas lidas do feed.")
 
 
@@ -2227,6 +2456,66 @@ def buscar_e_enfileirar(page, settings, cfg: AutoConfig, fila: Fila,
 
 
 
+def _url_foto_grande(url: str) -> str:
+    """Miniatura da galeria -> copia grande da mesma foto.
+
+    ML: D_Q_NP_2X_<id>-AB.webp (miniatura quadrada) vira
+    D_NQ_NP_<id>-F.jpg (forma real, ate 1200px). Amazon: token de
+    tamanho vira _SL1500_. Sem padrao reconhecido, devolve igual.
+    """
+    if "mlstatic.com" in url:
+        m = re.match(
+            r"(https://http2\.mlstatic\.com/)D_[A-Z]+_NP(?:_2X)?_"
+            r"(\d+-[A-Z]{3}\d+_\d+)(?:-[A-Za-z]+(?:-[^.]*)?)?"
+            r"\.(?:webp|jpe?g|png)$", url, re.I)
+        if m:
+            return f"{m.group(1)}D_NQ_NP_{m.group(2)}-F.jpg"
+        return url
+    if "amazon" in url:
+        return re.sub(r"\._[A-Z0-9_,]+_\.", "._SL1500_.", url)
+    return url
+
+def _aplicar_foto_real(oferta: Oferta, urls, log) -> bool:
+    """Troca a foto do post pela foto real de cenario da galeria do
+    anuncio (decisao Wallaci+Kayan 22/12), se houver. Sem foto de
+    cena, mantem a principal. Nunca derruba a postagem."""
+    try:
+        from kw_imagem import escolher_foto_real
+        from utils import fetch_bytes
+    except Exception:
+        return False
+    _normalizar = _url_foto_grande
+    def _baixar(url):
+        from urllib.parse import urlsplit
+        host = urlsplit(url).hostname or ""
+        if not (host == "mlstatic.com" or host.endswith(".mlstatic.com")
+                or host.endswith(".media-amazon.com")
+                or host.endswith(".ssl-images-amazon.com")):
+            raise ValueError("host_fora_da_galeria")
+        try:
+            return fetch_bytes(_normalizar(url), max_bytes=3_000_000,
+                               timeout=12, retries=1)
+        except Exception:
+            return fetch_bytes(url, max_bytes=3_000_000,
+                               timeout=12, retries=1)
+    diagnostico = []
+    try:
+        escolhida = escolher_foto_real(urls, _baixar,
+                                       diagnostico=diagnostico)
+    except Exception:
+        return False
+    if not escolhida:
+        log(f"Foto real: nenhuma candidata de cena em "
+            f"'{oferta.titulo[:50]}' ({len(urls or [])} na galeria: "
+            f"{', '.join(diagnostico) or 'galeria vazia'}); "
+            f"mantive a foto principal.")
+    if escolhida and _url_foto_grande(escolhida) != oferta.imagem:
+        oferta.imagem = _url_foto_grande(escolhida)
+        log(f"Foto real da galeria do anuncio para "
+            f"'{oferta.titulo[:60]}' (cenario/uso, quadrada cheia).")
+        return True
+    return bool(escolhida)
+
 def _preparar_amazon(page, settings, cfg, oferta: Oferta, log,
                      _fila_hist=None) -> None:
     """Revalida preco na pagina da Amazon e monta o link com a tag."""
@@ -2240,8 +2529,12 @@ def _preparar_amazon(page, settings, cfg, oferta: Oferta, log,
         dados = page.evaluate("""() => ({
           preco: document.querySelector('#corePrice_feature_div .a-price .a-offscreen, #priceblock_ourprice, .a-price .a-offscreen')?.textContent || '',
           antigo: document.querySelector('.basisPrice .a-offscreen, #corePrice_feature_div .a-text-price .a-offscreen')?.textContent || '',
-          imagem: document.querySelector('#landingImage')?.src || document.querySelector('meta[property="og:image"]')?.content || '',
-          texto: document.body ? document.body.innerText.slice(0, 4000) : ''
+          imagem: document.querySelector('#landingImage')?.getAttribute('data-old-hires') || document.querySelector('#landingImage')?.src || document.querySelector('meta[property="og:image"]')?.content || '',
+          imagens: [...document.querySelectorAll('#altImages img, #imageBlock img, #landingImage')].map(e => e.getAttribute('data-old-hires') || e.src || '').filter(u => u.includes('amazon')),
+          texto: [document.querySelector('#mir-layout-DELIVERY_BLOCK')?.innerText || '',
+                  document.querySelector('#deliveryBlockMessage')?.innerText || '',
+                  document.querySelector('#dynamicDeliveryMessage')?.innerText || '',
+                  document.body ? document.body.innerText.slice(0, 12000) : ''].join(' ')
         })""")
         if dados.get("imagem") and not oferta.imagem:
             oferta.imagem = dados["imagem"]
@@ -2258,7 +2551,16 @@ def _preparar_amazon(page, settings, cfg, oferta: Oferta, log,
                 f"anunciado por {reais(oferta.preco)}, pagina Amazon "
                 f"confirma {reais(preco)}; uso o preco verificado "
                 "(anuncio do grupo pode ser Pix/cupom).")
+        if preco != oferta.preco:
+            oferta.preco_pix = False  # Pix era do preco antigo
         oferta.preco = preco
+        # Pagina manda no prazo: evidencia do cartao de busca nao
+        # sobrevive se a pagina nao confirmar (selo generico da
+        # Amazon ja prometeu Natal com entrega em 30/12).
+        oferta.entrega_texto = None
+        oferta.entrega_ate = None
+        oferta.chega_antes_natal = False
+        _aplicar_evidencia_texto(oferta, dados.get("texto") or "")
         # Historico tambem na revalidacao Amazon (preco verificado).
         try:
             _fila_hist.registrar_observacao(oferta, fonte="revalidacao")
@@ -2269,12 +2571,18 @@ def _preparar_amazon(page, settings, cfg, oferta: Oferta, log,
             oferta.preco_antigo = antigo
         elif oferta.preco_antigo and oferta.preco_antigo <= preco:
             oferta.preco_antigo = None
+        _aplicar_foto_real(oferta, dados.get("imagens") or [], log)
         from kw_ml_native import parse_coupon
         cupom = parse_coupon(dados.get("texto") or "")
         if cupom and not oferta.cupom:
             oferta.cupom = cupom
-    separador = "&" if "?" in oferta.url else "?"
-    oferta.link_afiliado = f"{oferta.url}{separador}tag={tag}"
+    m_asin = re.search(r"/(?:dp|gp/product)/([A-Z0-9]{10})", oferta.url)
+    if m_asin:
+        oferta.link_afiliado = (
+            f"https://www.amazon.com.br/dp/{m_asin.group(1)}?tag={tag}")
+    else:
+        separador = "&" if "?" in oferta.url else "?"
+        oferta.link_afiliado = f"{oferta.url}{separador}tag={tag}"
 
 
 def _testador_padrao(page, url, codigo, log=None):
@@ -2565,16 +2873,43 @@ def _grupo_desconto_de_pe(oferta: Oferta, cfg: AutoConfig,
     return False
 
 
+def _segura_por_entrega(oferta: Oferta, cfg: AutoConfig, log) -> bool:
+    """Filtro de prazo ligado e oferta sem evidencia ate a data:
+    segura na fila (nao recusa, nao posta)."""
+    if kw_entrega is None or not kw_entrega.filtro_entrega_ativo(cfg):
+        return False
+    if kw_entrega.passa_no_prazo(oferta, cfg):
+        return False
+    oferta.ultimo_erro = "entrega_sem_prazo_comprovado"
+    log(f"Segurando '{oferta.titulo[:60]}': filtro de entrega ligado "
+        f"e sem prazo comprovado ate "
+        f"{kw_entrega.data_limite_config(cfg):%d/%m} "
+        "(continua na fila, nao postei).")
+    return True
+
+
 def preparar(page, settings, cfg: AutoConfig, fila: Fila,
-             quantas: int, log) -> list[Oferta]:
-    """Revalida preco + gera link das proximas ofertas. Nao envia nada."""
+             quantas: int, log, somente_id: int | None = None) -> list[Oferta]:
+    """Revalida preco + gera link das proximas ofertas. Nao envia nada.
+    somente_id prepara uma oferta especifica (encomenda)."""
     from kw_ml_native import StopPilot, generate_candidate, revalidate_card
     prontas: list[Oferta] = []
     tentadas = 0
-    for oferta in fila.pendentes(200):
+    candidatas = fila.pendentes(200)
+    if somente_id is None and kw_entrega is not None \
+            and kw_entrega.filtro_entrega_ativo(cfg):
+        # Prioridade de postagem: prazo ja comprovado primeiro; quem
+        # ja foi segurado sem prazo vai pro fim, senao todo ciclo
+        # revalida os mesmos itens e demora minutos pra postar.
+        candidatas.sort(key=lambda o: (
+            0 if kw_entrega.passa_no_prazo(o, cfg) else
+            2 if o.ultimo_erro == "entrega_sem_prazo_comprovado" else 1))
+    if somente_id is not None:
+        candidatas = [o for o in candidatas if o.id == somente_id]
+    for oferta in candidatas:
         # Falha numa oferta (grupo ou nao) nao trava o ciclo: tenta a
         # proxima, com teto generoso de tentativas por ciclo.
-        if len(prontas) >= quantas or tentadas >= quantas + 8:
+        if len(prontas) >= quantas or tentadas >= quantas + 20:
             break
         # Repetido ja na fila (outra fonte entrou antes de postar, ou
         # postou neste ciclo): sai sem consumir a tentativa e o ciclo
@@ -2606,7 +2941,8 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
         oferta.estado_curadoria = avaliacao["estado"]
         oferta.score_curadoria = avaliacao["total"]
         oferta.criterios_curadoria = avaliacao["criterios"]
-        if avaliacao["estado"] != "publicar":
+        if avaliacao["estado"] != "publicar" \
+                and not getattr(oferta, "fonte_encomenda", None):
             # Fila antiga nao escapa da curadoria nova: bom com preco
             # comum volta a monitorar; ruim e descartado. Nao consome
             # tentativa de postagem.
@@ -2641,6 +2977,9 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
             if oferta.loja == "amazon":
                 _preparar_amazon(page, settings, cfg, oferta, log, fila)
                 oferta.ultimo_erro = None
+                if _segura_por_entrega(oferta, cfg, log):
+                    fila.atualizar(oferta)
+                    continue
                 fila.atualizar(oferta)
                 aplicar_cupom(oferta, fila, log, cfg=cfg)
                 if de_grupo and not _grupo_desconto_de_pe(
@@ -2667,6 +3006,9 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
                 if not oferta.link_afiliado:
                     raise StopPilot("shopee_sem_link_curto")
                 oferta.ultimo_erro = None
+                if _segura_por_entrega(oferta, cfg, log):
+                    fila.atualizar(oferta)
+                    continue
                 fila.atualizar(oferta)
                 aplicar_cupom(oferta, fila, log, cfg=cfg)
                 fila.atualizar(oferta)
@@ -2719,8 +3061,22 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
                     continue
                 if conf.get("coupon") and not oferta.cupom:
                     oferta.cupom = conf["coupon"]
+                if conf.get("pix"):
+                    oferta.preco_pix = True
+                elif float(conf["price"]) != oferta.preco:
+                    oferta.preco_pix = False
+                if conf.get("entrega_ate"):
+                    oferta.entrega_texto = conf.get("entrega_texto")
+                    oferta.entrega_ate = conf["entrega_ate"]
+                    oferta.chega_antes_natal = bool(
+                        conf.get("chega_antes_natal"))
+                else:
+                    oferta.entrega_texto = None
+                    oferta.entrega_ate = None
+                    oferta.chega_antes_natal = False
                 if conf.get("image") and not oferta.imagem:
                     oferta.imagem = conf["image"]
+                _aplicar_foto_real(oferta, conf.get("images") or [], log)
                 oferta.preco = float(conf["price"])
                 fila.registrar_observacao(oferta, fonte="revalidacao")
                 antigo_pagina = (float(conf["previous"])
@@ -2748,6 +3104,12 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
                     page, settings, oferta, card, log,
                     generate_candidate, StopPilot)
             oferta.ultimo_erro = None
+            # Prazo antes do cupom: item segurado pelo filtro de
+            # entrega nao entra no carrinho a toa (22/12: cada ciclo
+            # testava o mesmo cupom em item que nao ia postar).
+            if _segura_por_entrega(oferta, cfg, log):
+                fila.atualizar(oferta)
+                continue
             aplicar_cupom(oferta, fila, log, page=page, cfg=cfg)
             if de_grupo and not _grupo_desconto_de_pe(
                     oferta, cfg, preco_anunciado_grupo):
@@ -2807,7 +3169,6 @@ def enviar(settings, cfg: AutoConfig, fila: Fila, prontas: list[Oferta],
            *, dry_run: bool, log) -> int:
     """Posta no WhatsApp (canais do .env). Dry-run so mostra a mensagem."""
     from main import build_channels
-    disclosure = getattr(settings, "disclosure_text", "") or ""
     canais, worker = build_channels(settings, dry_run=dry_run)
     canais = [c for c in canais if c.name.startswith("whatsapp:")]
     if not canais and not dry_run:
@@ -2817,12 +3178,23 @@ def enviar(settings, cfg: AutoConfig, fila: Fila, prontas: list[Oferta],
     postadas = 0
     try:
         for oferta in prontas:
-            texto = montar_mensagem(oferta, disclosure)
+            texto = montar_mensagem(oferta, cfg=cfg)
             if dry_run:
                 # Testar sem enviar nao consome a oferta nem libera
                 # repeticao: status/postada_em/historico intactos.
                 imprimir_seguro(f"\n[DRY-RUN WhatsApp - nada enviado]\n{texto}\n"
                                 f"[imagem] {oferta.imagem or '(sem imagem)'}\n")
+                # Aba Teste mensagem do painel mostra esta previa.
+                try:
+                    import json as _json
+                    (BASE / "ultima-mensagem-teste.json").write_text(
+                        _json.dumps({"texto": texto,
+                                     "imagem": oferta.imagem,
+                                     "quando": time.time()},
+                                    ensure_ascii=False),
+                        encoding="utf-8")
+                except Exception:
+                    pass
                 log(f"Dry-run de '{oferta.titulo[:60]}': nada enviado, "
                     "oferta continua pendente (nao conta como postada).")
                 continue
@@ -2836,16 +3208,19 @@ def enviar(settings, cfg: AutoConfig, fila: Fila, prontas: list[Oferta],
                 postadas += 1
                 log(f"Postada no WhatsApp: {oferta.titulo[:70]} por {reais(oferta.preco)}")
             elif any(getattr(r, "uncertain", False) for r in resultados):
-                # Pode ter chegado: nunca reenviar sozinho e duplicar no grupo.
-                oferta.status = "incerta"
+                # Sem ACK, mas na pratica chegou (todas as incertas
+                # conferidas estavam no grupo). Conta como postada
+                # para dedup e nunca reenvia: sem marcacao manual.
+                oferta.status = "postada"
                 oferta.postada_em = time.time()
                 oferta.reativada_conferida = False
                 # Incerta conta como postada para dedup ate conferir.
-                fila.registrar_postagem(oferta, "incerta",
+                fila.registrar_postagem(oferta, "postada",
                                         oferta.postada_em)
                 oferta.ultimo_erro = "envio_sem_confirmacao"
-                log(f"Envio sem confirmacao de '{oferta.titulo[:60]}': "
-                    "marcada como incerta, nao vou reenviar. Confira o grupo.")
+                postadas += 1
+                log(f"Envio sem ACK de '{oferta.titulo[:60]}': "
+                    "contando como postada, sem reenvio nem marcacao manual.")
             else:
                 oferta.tentativas += 1
                 oferta.ultimo_erro = "; ".join(r.error or "falha" for r in resultados)
@@ -2860,11 +3235,212 @@ def enviar(settings, cfg: AutoConfig, fila: Fila, prontas: list[Oferta],
     return postadas
 
 
+
+def buscar_encomenda(page, settings, cfg: AutoConfig, fila: Fila,
+                     termo: str, *, relaxar: bool = True, log=None) -> dict:
+    """Busca sob encomenda: ML por termo + Amazon por termo.
+
+    Nao corta pelo filtro de entrega nem pela curadoria: resultados
+    fora do filtro vem marcados com o motivo (relaxar) ou somem
+    (sem relaxar). Ordena por preco final estimado (cupom de regra
+    conhecida) ou preco. Persiste para o admin exibir.
+    """
+    import kw_encomenda
+    from kw_ml_native import cards_from_rows, scan
+    log = log or Registro()
+    termo = " ".join(str(termo or "").split())[:80]
+    if len(termo) < 2:
+        raise ValueError("termo de encomenda muito curto")
+    ofertas: list[Oferta] = []
+    bruto, _paginas = scan(page, _settings_com_buscas(settings, [termo]),
+                           pages=1, incluir_ofertas=False)
+    cartoes, leitura = cards_from_rows(bruto, settings, limit=60,
+                                       fonte_curada=True)
+    ofertas += [oferta_do_cartao(c) for c in cartoes]
+    log(f"Encomenda '{termo}': ML {len(cartoes)} cartoes "
+        f"({leitura.get('com_preco_comprovado', 0)} com preco).")
+    if cfg.usar_amazon and getattr(settings, "amazon_tag", ""):
+        url = "https://www.amazon.com.br/s?k=" + termo.replace(" ", "+")
+        amazon = _coletar_amazon(page, settings, [url], log)
+        ofertas += amazon
+        log(f"Encomenda '{termo}': Amazon {len(amazon)} ofertas.")
+    cupons = fila._cupons_ativos()
+    resultados = []
+    vistos = set()
+    for oferta in ofertas:
+        if not oferta.preco or oferta.url in vistos:
+            continue
+        vistos.add(oferta.url)
+        oferta.fonte_encomenda = termo
+        motivos = kw_encomenda.motivos_fora_do_filtro(oferta, cfg)
+        if motivos and not relaxar:
+            continue
+        preco_final, cupom = kw_encomenda.preco_final_estimado(oferta, cupons)
+        resultados.append((oferta, motivos, preco_final, cupom))
+    resultados.sort(key=lambda item: item[2])
+    resultados = resultados[:30]
+    with kw_encomenda.Encomendas(cfg.db_path) as loja:
+        encomenda_id = loja.registrar_busca(termo, relaxar, resultados)
+    log(f"Encomenda '{termo}': {len(resultados)} resultado(s) "
+        f"ordenados por preco final"
+        + (" (fora do filtro marcados)." if relaxar else "."))
+    return {"encomenda_id": encomenda_id, "termo": termo,
+            "resultados": len(resultados)}
+
+
+def enfileirar_encomenda(cfg: AutoConfig, resultado_id: int,
+                         log=None) -> dict:
+    """Coloca o resultado escolhido na fila (pedido de cliente fura
+    a curadoria; revalidacao/link/cupom no preparar continuam)."""
+    import kw_encomenda
+    log = log or Registro()
+    with kw_encomenda.Encomendas(cfg.db_path) as loja:
+        resultado = loja.resultado(resultado_id)
+    if not resultado:
+        return {"ok": False, "erro": "resultado de encomenda nao encontrado"}
+    dados = {k: v for k, v in resultado["oferta"].items()
+             if k in Oferta.__dataclass_fields__ and k != "id"}
+    oferta = Oferta(**dados)
+    oferta.status = "pendente"
+    oferta.link_afiliado = None
+    oferta.postada_em = None
+    oferta.tentativas = 0
+    with Fila(cfg.db_path) as fila:
+        entrou = fila.adicionar(oferta, log=log)
+        if not entrou:
+            # Ja pendente/repetido: acha a linha existente pelo URL.
+            for existente in fila._linhas("pendente", 500):
+                if existente.url == oferta.url:
+                    oferta = existente
+                    entrou = True
+                    break
+    if not entrou:
+        return {"ok": False,
+                "erro": "produto repetido/postado recente; nao entrou na fila"}
+    log(f"Encomenda: '{oferta.titulo[:60]}' na fila (id {oferta.id}), "
+        "prioridade de pedido.")
+    return {"ok": True, "oferta_id": oferta.id}
+
+
+def preparar_encomenda(settings, cfg: AutoConfig, resultado_id: int,
+                       *, enviar_de_verdade: bool = False,
+                       log=None) -> dict:
+    """Enfileira + prepara (revalida, link proprio, cupom) o resultado
+    e grava a mensagem pronta para copiar. Com enviar_de_verdade,
+    posta essa oferta. Nunca mensagem com link sem etiqueta."""
+    import kw_encomenda
+    from kw_ml_native import fechar_contexto, launch_context, pagina_unica, profile_lock
+    log = log or Registro()
+    # Encomenda e escolha manual do operador: filtro de entrega nao
+    # segura (selo so entra com prazo comprovado, como sempre).
+    cfg = AutoConfig(**{**cfg.__dict__, "so_entrega_antes_limite": False})
+    enfileirada = enfileirar_encomenda(cfg, resultado_id, log=log)
+    if not enfileirada.get("ok"):
+        return enfileirada
+    oferta_id = enfileirada["oferta_id"]
+    with Fila(cfg.db_path) as fila:
+        from playwright.sync_api import sync_playwright
+        with profile_lock(), sync_playwright() as p:
+            ctx = launch_context(p)
+            try:
+                prontas = preparar(pagina_unica(ctx), settings, cfg, fila,
+                                   1, log, somente_id=oferta_id)
+            finally:
+                fechar_contexto(ctx)
+        if not prontas:
+            return {"ok": False, "oferta_id": oferta_id,
+                    "erro": "oferta nao passou na revalidacao; veja o log"}
+        oferta = prontas[0]
+        mensagem = montar_mensagem(oferta, cfg=cfg)
+        with kw_encomenda.Encomendas(cfg.db_path) as loja:
+            loja.gravar_mensagem(resultado_id, mensagem, oferta.id)
+        postadas = 0
+        if enviar_de_verdade:
+            postadas = enviar(settings, cfg, fila, prontas,
+                              dry_run=False, log=log)
+        return {"ok": True, "oferta_id": oferta.id,
+                "mensagem": mensagem, "postadas": postadas}
+
+
+def enviar_texto_whatsapp(settings, texto: str, *, dry_run: bool = False,
+                          log=None) -> dict:
+    """Mensagem avulsa de texto (aviso de campanha) pelos mesmos
+    canais/servico unico. Incerto nunca e reenviado sozinho."""
+    from main import build_channels
+    log = log or Registro()
+    if dry_run:
+        imprimir_seguro(f"\n[DRY-RUN WhatsApp - nada enviado]\n{texto}\n")
+        return {"ok": True, "dry_run": True}
+    canais, worker = build_channels(settings, dry_run=False)
+    canais = [c for c in canais if c.name.startswith("whatsapp:")]
+    if not canais:
+        if worker is not None:
+            worker.close()
+        return {"ok": False, "erro": "WhatsApp nao configurado"}
+    try:
+        resultados = [canal.send(texto, None) for canal in canais]
+    finally:
+        if worker is not None:
+            worker.close()
+    if all(r.ok for r in resultados):
+        return {"ok": True}
+    if any(getattr(r, "uncertain", False) for r in resultados):
+        log("Aviso de campanha sem confirmacao de envio: marcado "
+            "incerto, nao vou reenviar. Confira o grupo.")
+        return {"ok": False, "incerto": True}
+    return {"ok": False,
+            "erro": "; ".join(r.error or "falha" for r in resultados)}
+
+
+def aviso_campanha(settings, cfg: AutoConfig, *, manual: bool = False,
+                   dry_run: bool = False, log=None) -> dict:
+    """Planeja e (se devido) manda o aviso de cupom da campanha."""
+    import kw_campanha
+    log = log or Registro()
+    ativos, esgotados = [], []
+    if kw_cupons:
+        with kw_cupons.Cupons(cfg.db_path) as loja:
+            ativos = loja.ativos()
+            # Sinal forte de esgotado: marcado na tabela (aviso do
+            # grupo ou teste no carrinho que nao pegou).
+            linhas = loja._con.execute(
+                "SELECT codigo FROM cupons WHERE esgotado = 1").fetchall()
+            esgotados = [type("C", (), {"codigo": linha[0]})()
+                         for linha in linhas]
+    with kw_campanha.EstadoCampanha(cfg.db_path) as loja_estado:
+        estado = loja_estado.ler()
+        texto, novo_estado = kw_campanha.planejar_aviso(
+            cfg, ativos, esgotados, estado, manual=manual)
+        if not texto:
+            loja_estado.gravar(novo_estado)
+            return {"ok": True, "enviado": False,
+                    "motivo": "nenhum aviso devido"}
+        resultado = enviar_texto_whatsapp(settings, texto,
+                                          dry_run=dry_run, log=log)
+        if resultado.get("ok") and not dry_run:
+            loja_estado.gravar(kw_campanha.registrar_envio(novo_estado))
+            log("Aviso de campanha enviado ao grupo.")
+            return {"ok": True, "enviado": True, "texto": texto}
+        if resultado.get("incerto"):
+            # Pode ter chegado: grava como anunciado para nunca repetir.
+            novo_estado = kw_campanha.registrar_envio(novo_estado)
+            novo_estado["incertos"] = list(
+                novo_estado.get("incertos") or []) + [texto[:80]]
+            loja_estado.gravar(novo_estado)
+            return {"ok": False, "incerto": True, "texto": texto}
+        if dry_run:
+            return {"ok": True, "enviado": False, "dry_run": True,
+                    "texto": texto}
+        return {"ok": False, "enviado": False,
+                "erro": resultado.get("erro", "falha no envio"),
+                "texto": texto}
+
+
 def ciclo(settings, cfg: AutoConfig, *, enviar_de_verdade: bool,
           quantas: int = 1, rodada: int | None = None, forcar_busca: bool = False,
           log=None) -> dict:
     """Um ciclo completo: busca se a fila estiver baixa, prepara e posta."""
-    from kw_ml_native import StopPilot, launch_context, profile_lock
+    from kw_ml_native import StopPilot, fechar_contexto, launch_context, pagina_unica, profile_lock
     log = log or Registro()
     if enviar_de_verdade and not settings.whatsapp_configured:
         raise RuntimeError("WhatsApp nao configurado no .env. Rode: python -m kw_auto status")
@@ -2888,13 +3464,22 @@ def ciclo(settings, cfg: AutoConfig, *, enviar_de_verdade: bool,
         with profile_lock(), sync_playwright() as p:
             ctx = launch_context(p)
             try:
-                page = ctx.new_page()
-                if precisa_buscar:
+                page = pagina_unica(ctx)
+                # Posta primeiro com o que ja tem na fila; busca so
+                # se nada ficar pronto. Buscar antes atrasava a
+                # postagem em minutos com a fila baixa (22/12).
+                prontas = preparar(page, settings, cfg, fila, quantas, log)
+                # Nada pronto busca de novo mesmo com a fila cheia:
+                # fila cheia de item segurado (ex.: filtro de entrega)
+                # nao pode travar a reposicao pra sempre (22/12, bot
+                # ativo sem postar desde as 09:45). No teste sem
+                # enviar, so busca se a fila estiver baixa/forcar.
+                if not prontas and (precisa_buscar or enviar_de_verdade):
                     buscar_e_enfileirar(page, settings, cfg, fila, rodada, log)
                     resumo["buscou"] = True
-                prontas = preparar(page, settings, cfg, fila, quantas, log)
+                    prontas = preparar(page, settings, cfg, fila, quantas, log)
             finally:
-                ctx.close()
+                fechar_contexto(ctx)
         resumo["preparadas"] = len(prontas)
         if not prontas:
             log("Nenhuma oferta pronta neste ciclo (fila vazia ou todas recusadas).")
@@ -2912,14 +3497,14 @@ def diagnostico(settings, cfg: AutoConfig, *, pausar: bool = False, log=None) ->
     --pausar o operador resolve manualmente na janela e pressiona ENTER.
     """
     from kw_ml_native import (OFFERS, cards_from_rows, challenge_info,
-                              launch_context, profile_lock)
+                              fechar_contexto, launch_context, pagina_unica, profile_lock)
     from playwright.sync_api import sync_playwright
     log = log or Registro()
     print_path = BASE / "kw_auto_diagnostico.png"
     with profile_lock(), sync_playwright() as p:
-        ctx = launch_context(p)
+        ctx = launch_context(p, visivel=pausar)
         try:
-            page = ctx.new_page()
+            page = pagina_unica(ctx)
             resposta = page.goto(OFFERS, wait_until="domcontentloaded", timeout=25_000)
             page.wait_for_timeout(3500)
             info = challenge_info(page)
@@ -2928,7 +3513,7 @@ def diagnostico(settings, cfg: AutoConfig, *, pausar: bool = False, log=None) ->
                            or info.get("senha_visivel") or "captcha" in page.url):
                 # Sem ENTER: pelo admin nao ha terminal para confirmar.
                 # Janela fica aberta e a gente espera o captcha sumir.
-                log("VERIFICACAO: resolva o captcha/login na janela do Edge "
+                log("VERIFICACAO: resolva o captcha/login na janela do navegador "
                     "dedicado que abriu. Ela fica aberta por ate 10 min; "
                     "quando a pagina de ofertas voltar, o diagnostico "
                     "confirma sozinho. Nao feche a janela antes de resolver.")
@@ -2938,7 +3523,7 @@ def diagnostico(settings, cfg: AutoConfig, *, pausar: bool = False, log=None) ->
                     try:
                         page.wait_for_timeout(2000)
                     except Exception:
-                        log("VERIFICACAO: janela do Edge foi fechada antes "
+                        log("VERIFICACAO: janela do navegador foi fechada antes "
                             "de confirmar; se resolveu, clique Postar/Buscar "
                             "de novo para provar.")
                         break
@@ -2985,7 +3570,7 @@ def diagnostico(settings, cfg: AutoConfig, *, pausar: bool = False, log=None) ->
             log(f"Diagnostico: {json.dumps(resultado, ensure_ascii=False)}")
             return resultado
         finally:
-            ctx.close()
+            fechar_contexto(ctx)
 
 
 def _inicio_do_dia() -> float:
@@ -3078,6 +3663,21 @@ def _config_dos_args(args) -> AutoConfig:
         cfg.usar_ofertas_grupo = False
     if getattr(args, "busca_propria_sempre", False):
         cfg.busca_propria_complemento = False
+    if getattr(args, "entrega_antes_limite", False):
+        cfg.so_entrega_antes_limite = True
+    if getattr(args, "entrega_limite", None):
+        cfg.entrega_limite = args.entrega_limite
+    for campo in ("campanha_nome", "campanha_inicio", "campanha_fim",
+                  "campanha_intervalo_minutos", "campanha_hora_inicio",
+                  "campanha_hora_fim", "campanha_aviso_intervalo_minutos",
+                  "campanha_aviso_desconto_min", "campanha_aviso_valor_min"):
+        valor = getattr(args, campo, None)
+        if valor is not None:
+            setattr(cfg, campo, valor)
+    if getattr(args, "campanha_ativa", False):
+        cfg.campanha_ativa = True
+    if getattr(args, "campanha_sem_avisos", False):
+        cfg.campanha_avisos = False
     fontes = getattr(args, "fontes_busca", None)
     if fontes in ("cinco_abas", "completa"):
         cfg.fontes_busca = fontes
@@ -3123,9 +3723,25 @@ def main(argv=None) -> int:
                        help="NAO recomendado: posta sem reconfirmar o preco na pagina")
         p.add_argument("--sem-testar-cupom", action="store_true",
                        help="Nao testar o cupom do post no carrinho (ML)")
+        p.add_argument("--entrega-antes-limite", action="store_true",
+                       help="So produtos com entrega comprovada ate a data limite")
+        p.add_argument("--entrega-limite", default=None,
+                       help="Data limite AAAA-MM-DD (padrao 24/12)")
+        p.add_argument("--campanha-ativa", action="store_true")
+        p.add_argument("--campanha-nome", default=None)
+        p.add_argument("--campanha-inicio", default=None)
+        p.add_argument("--campanha-fim", default=None)
+        p.add_argument("--campanha-intervalo-minutos", type=float, default=None)
+        p.add_argument("--campanha-hora-inicio", type=float, default=None)
+        p.add_argument("--campanha-hora-fim", type=float, default=None)
+        p.add_argument("--campanha-sem-avisos", action="store_true")
+        p.add_argument("--campanha-aviso-intervalo-minutos", type=float,
+                       default=None)
+        p.add_argument("--campanha-aviso-desconto-min", type=float, default=None)
+        p.add_argument("--campanha-aviso-valor-min", type=float, default=None)
 
     sub.add_parser("status", help="Configuracao e fila, sem rede e sem enviar")
-    sub.add_parser("login", help="Abre o perfil Edge dedicado para login manual no ML")
+    sub.add_parser("login", help="Abre o perfil dedicado do navegador para login manual no ML")
     sub.add_parser("fila", help="Lista as ofertas pendentes")
     sub.add_parser("buscas", help="Lista as buscas configuradas (SEARCH_QUERIES)")
     p_bc = sub.add_parser("buscas-catalogo",
@@ -3156,6 +3772,25 @@ def main(argv=None) -> int:
     p_loop.add_argument("--hora-inicio", type=int, dest="hora_inicio")
     p_loop.add_argument("--hora-fim", type=int, dest="hora_fim")
     p_loop.add_argument("--limite-dia", type=int, dest="limite_dia")
+    p_enc = sub.add_parser("encomenda",
+                           help="Busca sob encomenda por termo (ML + Amazon)")
+    comuns(p_enc, navegador=True)
+    p_enc.add_argument("--termo", required=True)
+    p_enc.add_argument("--sem-relaxar", action="store_true",
+                       help="Esconder resultados fora do filtro")
+    p_encp = sub.add_parser(
+        "encomenda-preparar",
+        help="Enfileira/prepara um resultado e grava a mensagem pronta")
+    comuns(p_encp, navegador=True)
+    p_encp.add_argument("--id", type=int, required=True, dest="resultado_id")
+    p_encp.add_argument("--enviar", action="store_true",
+                        help="Postar essa oferta no grupo")
+    p_camp = sub.add_parser("campanha-aviso",
+                            help="Aviso de cupom da campanha, se devido")
+    comuns(p_camp, navegador=True)
+    p_camp.add_argument("--manual", action="store_true",
+                        help="Avisar agora, sem esperar o limite")
+    p_camp.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
     from config import Settings
@@ -3224,14 +3859,40 @@ def main(argv=None) -> int:
             print(json.dumps(resultado, ensure_ascii=False, indent=2))
             return 0
         if args.comando == "buscar":
-            from kw_ml_native import launch_context, profile_lock
+            from kw_ml_native import fechar_contexto, launch_context, pagina_unica, profile_lock
             from playwright.sync_api import sync_playwright
             with Fila(cfg.db_path) as fila, profile_lock(), sync_playwright() as p:
                 ctx = launch_context(p)
                 try:
-                    buscar_e_enfileirar(ctx.new_page(), settings, cfg, fila, None, log)
+                    buscar_e_enfileirar(pagina_unica(ctx), settings, cfg, fila, None, log)
                 finally:
-                    ctx.close()
+                    fechar_contexto(ctx)
+            return 0
+        if args.comando == "encomenda":
+            from kw_ml_native import fechar_contexto, launch_context, pagina_unica, profile_lock
+            from playwright.sync_api import sync_playwright
+            with Fila(cfg.db_path) as fila, profile_lock(), sync_playwright() as p:
+                ctx = launch_context(p)
+                try:
+                    resultado = buscar_encomenda(
+                        pagina_unica(ctx), settings, cfg, fila, args.termo,
+                        relaxar=not args.sem_relaxar, log=log)
+                finally:
+                    fechar_contexto(ctx)
+            print(json.dumps(resultado, ensure_ascii=False))
+            return 0
+        if args.comando == "encomenda-preparar":
+            resultado = preparar_encomenda(
+                settings, cfg, args.resultado_id,
+                enviar_de_verdade=args.enviar, log=log)
+            print(json.dumps({k: v for k, v in resultado.items()
+                              if k != "mensagem"}, ensure_ascii=False))
+            return 0 if resultado.get("ok") else 2
+        if args.comando == "campanha-aviso":
+            resultado = aviso_campanha(settings, cfg, manual=args.manual,
+                                       dry_run=args.dry_run, log=log)
+            print(json.dumps({k: v for k, v in resultado.items()
+                              if k != "texto"}, ensure_ascii=False))
             return 0
         if args.comando == "ciclo":
             resumo = ciclo(settings, cfg, enviar_de_verdade=args.enviar,
@@ -3248,7 +3909,7 @@ def main(argv=None) -> int:
         print(f"Operacao interrompida: {motivo}", file=sys.stderr)
         if "verificacao_de_seguranca" in motivo or "login_manual" in motivo:
             print("Proximo passo: python -m kw_auto diagnostico --authorized --pausar"
-                  "  (resolve manualmente na janela do Edge, sem contornar nada)",
+                  "  (resolve manualmente na janela do navegador, sem contornar nada)",
                   file=sys.stderr)
         return 2
     return 0

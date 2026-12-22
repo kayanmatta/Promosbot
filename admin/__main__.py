@@ -125,8 +125,19 @@ def main():
                 raise SystemExit("Automação requer --sources e API Shopee habilitada e configurada.")
             discovery.automate(auth)
         app = create_app(auth, discovery=discovery, ml_env=environment(oauth=True) if args.sources else {})
-        uvicorn.run(app, host="127.0.0.1", port=8443, ssl_certfile=str(cert), ssl_keyfile=str(key),
-                    proxy_headers=False, access_log=False, server_header=False)
+        # 0.0.0.0 para alcancar pelo Tailscale (celular/Kayan); login +
+        # authenticator protegem, e nada e exposto na internet publica
+        # sem encaminhar porta no roteador.
+        # Reinicio pelo painel: o novo admin sobe antes do velho sair,
+        # entao espera a porta liberar em vez de morrer no bind.
+        import time as _time
+        for _tentativa in range(30):
+            try:
+                uvicorn.run(app, host="0.0.0.0", port=8443, ssl_certfile=str(cert), ssl_keyfile=str(key),
+                            proxy_headers=False, access_log=False, server_header=False)
+                break
+            except OSError:
+                _time.sleep(2)
     elif args.action == "provision":
         provision(auth, args.name)
     else:

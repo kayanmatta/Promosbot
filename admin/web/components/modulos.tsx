@@ -13,6 +13,7 @@ export type Modulos={
   curadoria:{pendentes:Oferta[];incertas:Oferta[]}
   grupos:{whatsapp_configurado:boolean;whatsapp_enabled:boolean;whatsapp_modo:string|null;destinos:number;loop_ligado:boolean;rodando:string|null;ultimas_postagens:Oferta[]}
   esteira:{por_loja:Record<string,Record<string,number>>;por_status:Record<string,number>;ultimas_buscas:string[];ultima_busca:{quando:string;novas:number;novas_por_loja:Record<string,number>;cartoes_lidos:number|null;paginas_ok:number|null;recusas:{motivo:string;quantidade:number}[]}|null;usar_amazon:boolean;usar_shopee:boolean}
+  ultimo_teste?:{texto:string;imagem?:string|null;quando?:number}|null
   cupons:Cupom[]
   cupons_ignorados?:Cupom[]
   indicadores:{postadas_hoje:number;postadas_total:number;pendentes:number;incertas:number;recusadas:number;expiradas:number;postadas_por_loja:Record<string,number>;desconto_medio_postadas:number|null;desconto_medio_por_loja:Record<string,number>;postadas_por_dia:{dia:string;total:number;por_loja:Record<string,number>}[]}

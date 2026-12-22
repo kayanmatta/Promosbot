@@ -134,8 +134,9 @@ class Auth:
                 if updated.rowcount:
                     token = secrets.token_urlsafe(32)
                     db.execute("DELETE FROM attempts WHERE rowid=? AND actor=? AND at=?", (attempt, actor, now))
-                    db.execute("DELETE FROM sessions WHERE name=? OR created<=? OR touched<=?",
-                               (actor, now - LIFETIME, now - IDLE))
+                    # PC e celular logados ao mesmo tempo (22/12): nao derrubar a outra sessao.
+                    db.execute("DELETE FROM sessions WHERE created<=? OR touched<=?",
+                               (now - LIFETIME, now - IDLE))
                     db.execute("INSERT INTO sessions VALUES(?,?,?,?)", (digest(token), actor, now, now))
                     self.log(db, actor, "login", "ok")
                     return token

@@ -3,7 +3,9 @@ name = "promos-bot"
 version = "1.0.0"
 description = "Bot de divulgação de promoções com links de afiliado (Telegram/WhatsApp)"
 requires-python = ">=3.10"
-dependencies = []
+# Pillow: imagem quadrada padronizada dos posts (kw_imagem.py).
+# Sem ele o bot nao quebra: posta a foto original.
+dependencies = ["Pillow>=10"]
 
 [tool.ruff]
 line-length = 110

@@ -120,15 +120,16 @@ class MensagemHubTests(unittest.TestCase):
         base.update(kw)
         return Oferta(**base)
 
-    def test_etiqueta_sem_codigo_frase_honesta(self):
+    def test_etiqueta_sem_codigo_sem_link_direto_nao_anuncia(self):
+        # Formato aprovado: ativacao so com link direto; etiqueta do
+        # hub sem codigo/link nao vira linha de cupom.
         texto = montar_mensagem(self._oferta(cupom_afiliado=True))
-        self.assertIn("Tem Cupom Afiliado neste produto", texto)
-        self.assertNotIn("Use o Cupom:", texto)
+        self.assertNotIn("Cupom", texto)
 
     def test_codigo_descoberto_tem_prioridade_sobre_frase(self):
         texto = montar_mensagem(self._oferta(cupom_afiliado=True,
                                              cupom="BOM25"))
-        self.assertIn("Use o Cupom: BOM25", texto)
+        self.assertIn("Use o cupom *BOM25* no carrinho", texto)
         self.assertNotIn("confira o desconto no anúncio", texto)
 
     def test_sem_etiqueta_sem_linha_de_cupom(self):
