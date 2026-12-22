@@ -688,6 +688,9 @@ class Cupons:
             (codigo.upper(), produto_url)).fetchone()
         if not linha or agora - linha[4] > validade_horas * 3600:
             return None
+        if linha[0] == "nao_testavel":
+            # Falha transitoria do teste nao vale cache: retesta.
+            return None
         return {"estado": linha[0], "desconto": linha[1],
                 "preco_final": linha[2], "motivo": linha[3],
                 "testado_em": linha[4], "cache": True}

@@ -2829,8 +2829,12 @@ def aplicar_cupom(oferta: Oferta, fila: Fila, log, *, page=None,
                     resultado = testador(page, oferta.url, cupom.codigo) \
                         if testador else _testador_padrao(
                             page, oferta.url, cupom.codigo, log=log)
-                    loja_cupons.registrar_teste_cache(
-                        cupom.codigo, oferta.url, resultado)
+                    # nao_testavel e falha transitoria do teste
+                    # (variacao, botao): cachear 6h impedia retestar
+                    # depois do conserto (kit shorts 22/12).
+                    if resultado.get("estado") != "nao_testavel":
+                        loja_cupons.registrar_teste_cache(
+                            cupom.codigo, oferta.url, resultado)
                 loja_cupons.registrar_teste(
                     cupom.codigo, resultado.get("estado", ""),
                     resultado.get("desconto"))
