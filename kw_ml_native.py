@@ -2091,8 +2091,16 @@ def escolher_variacoes(page, *, log=None, espera_ms=700):
                 log("Variacao nao escolhida: nenhuma opcao clicavel "
                     "registrou. " + _diagnostico_variacao(grupo) +
                     (f" Tentadas: {ja_tentadas}." if ja_tentadas else ""))
+            # sem_opcoes_reais: so leu link de ajuda (Guia) ou nada;
+            # o seletor de verdade pode abrir ao clicar Adicionar.
+            reais = [o for o in restantes
+                     if not any(t in str(o.get("texto", "")).lower()
+                                for t in ("guia de tamanho",
+                                          "tabela de medidas",
+                                          "ver guia", "como medir"))]
             return {"ok": False, "escolhidas": escolhidas,
-                    "motivo": "variacao_nao_escolhida"}
+                    "motivo": "variacao_nao_escolhida",
+                    "sem_opcoes_reais": not reais}
         passo = page.evaluate(_VARIACAO_CLICAR_JS,
                               {"rotulo": rotulo, "texto": opcao["texto"],
                                "grupo_id": grupo.get("grupo_id"),
@@ -2343,9 +2351,17 @@ def testar_cupom_carrinho(page, url_produto, codigo, *, espera_ms=1800,
         preco_antes = _preco_pagina(page)
         variacao = escolher_variacoes(page, log=log)
         resultado["variacoes"] = variacao["escolhidas"]
-        if not variacao["ok"]:
+        if not variacao["ok"] and not variacao.get("sem_opcoes_reais"):
             resultado["motivo"] = variacao["motivo"]
             return resultado
+        if not variacao["ok"]:
+            # Nao desiste ainda: clicar em Adicionar costuma abrir o
+            # seletor de tamanho (modal/grade) que a leitura inicial
+            # nao enxerga; _adicionar_ao_carrinho re-escolhe variacao
+            # entre tentativas (kit shorts 22/12: so lia o Guia).
+            if log:
+                log("Variacao nao escolhida de primeira; clicando em "
+                    "Adicionar para abrir o seletor e tentar de novo.")
         if variacao["escolhidas"]:
             preco_depois = _preco_pagina(page)
             resultado["preco_variacao"] = preco_depois
