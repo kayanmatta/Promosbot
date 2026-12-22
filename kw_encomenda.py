@@ -13,7 +13,9 @@ e o escopo casa; senao ordena pelo preco e rotula como preco.
 Nunca link sem etiqueta: mensagem so sai depois do preparar().
 """
 import json
+import math
 import sqlite3
+from datetime import date, timedelta
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -37,6 +39,41 @@ def motivos_fora_do_filtro(oferta, cfg) -> list[str]:
         motivos.append(f"{oferta.vendidos} vendidos, minimo {vendidos_min}")
     return motivos
 
+
+def gatilho_vendas(oferta, preco_max=None, *, vendidos_min=500,
+                   desconto_min=20.0, nota_min=4.3, hoje=None):
+    """Modo carrossel (Wallaci 22/12): muitos vendidos + desconto
+    alto + entrega Full. Devolve (score, motivos); score None quando
+    fora. Full = selo FULL lido do cartao/pagina OU prazo provado
+    ate amanha (pronta entrega); sem evidencia, fora. Nunca inventa
+    vendidos/nota/prazo."""
+    hoje = hoje or date.today()
+    motivos = []
+    if preco_max and oferta.preco > preco_max:
+        motivos.append(f"preco acima de R$ {preco_max:g}")
+    if oferta.desconto < desconto_min:
+        motivos.append(f"desconto {oferta.desconto:.0f}% abaixo de {desconto_min:g}%")
+    if oferta.nota is None:
+        motivos.append("sem nota comprovada")
+    elif oferta.nota < nota_min:
+        motivos.append(f"nota {oferta.nota:g} abaixo de {nota_min:g}")
+    if oferta.vendidos is None:
+        motivos.append("sem vendidos comprovados")
+    elif oferta.vendidos < vendidos_min:
+        motivos.append(f"{oferta.vendidos} vendidos, gatilho pede {vendidos_min}+")
+    full = bool(getattr(oferta, "entrega_full", False))
+    if not full and getattr(oferta, "entrega_ate", None):
+        try:
+            full = date.fromisoformat(str(oferta.entrega_ate)[:10]) <= hoje + timedelta(days=1)
+        except ValueError:
+            full = False
+    if not full:
+        motivos.append("sem entrega Full/prazo ate amanha comprovado")
+    if motivos:
+        return None, motivos
+    score = (math.log10(oferta.vendidos + 1) * 20 + oferta.desconto
+             + (oferta.nota or 0) * 5)
+    return round(score, 1), []
 
 def preco_final_estimado(oferta, cupons_ativos) -> tuple[float, str | None]:
     """(preco para ordenar, codigo) so com cupom de regra conhecida

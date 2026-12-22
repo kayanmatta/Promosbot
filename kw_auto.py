@@ -165,6 +165,7 @@ class Oferta:
     entrega_texto: str | None = None
     entrega_ate: str | None = None
     chega_antes_natal: bool = False
+    entrega_full: bool = False
     fonte_encomenda: str | None = None
     # Cupom de ativacao: so anuncia com link DIRETO de ativacao e
     # sem baixar o preco anunciado (decisao do Wallaci 2026-12-21).
@@ -1554,6 +1555,7 @@ def oferta_do_cartao(card, fonte_aba: str | None = None,
         preco_pix=bool(getattr(card, "pix", False)),
         entrega_texto=getattr(card, "entrega_texto", None),
         entrega_ate=getattr(card, "entrega_ate", None),
+        entrega_full=bool(getattr(card, "entrega_full", False)),
         chega_antes_natal=bool(getattr(card, "chega_antes_natal", False)),
     )
 
@@ -3243,7 +3245,8 @@ def enviar(settings, cfg: AutoConfig, fila: Fila, prontas: list[Oferta],
 
 
 def buscar_encomenda(page, settings, cfg: AutoConfig, fila: Fila,
-                     termo: str, *, relaxar: bool = True, log=None) -> dict:
+                     termo: str, *, relaxar: bool = True, log=None,
+                     carrossel: bool = False, preco_max=None) -> dict:
     """Busca sob encomenda: ML por termo + Amazon por termo.
 
     Nao corta pelo filtro de entrega nem pela curadoria: resultados
@@ -3278,12 +3281,25 @@ def buscar_encomenda(page, settings, cfg: AutoConfig, fila: Fila,
             continue
         vistos.add(oferta.url)
         oferta.fonte_encomenda = termo
-        motivos = kw_encomenda.motivos_fora_do_filtro(oferta, cfg)
-        if motivos and not relaxar:
-            continue
+        if carrossel:
+            score, motivos = kw_encomenda.gatilho_vendas(
+                oferta, preco_max,
+                desconto_min=float(getattr(cfg, "desconto_min", 20) or 20),
+                nota_min=float(getattr(cfg, "nota_min", 4.3) or 4.3))
+            if score is None:
+                continue
+            oferta.score_curadoria = score
+            motivos = [f"gatilho de vendas {score:g}"]
+        else:
+            motivos = kw_encomenda.motivos_fora_do_filtro(oferta, cfg)
+            if motivos and not relaxar:
+                continue
         preco_final, cupom = kw_encomenda.preco_final_estimado(oferta, cupons)
         resultados.append((oferta, motivos, preco_final, cupom))
-    resultados.sort(key=lambda item: item[2])
+    if carrossel:
+        resultados.sort(key=lambda item: -(item[0].score_curadoria or 0))
+    else:
+        resultados.sort(key=lambda item: item[2])
     resultados = resultados[:30]
     with kw_encomenda.Encomendas(cfg.db_path) as loja:
         encomenda_id = loja.registrar_busca(termo, relaxar, resultados)
@@ -3784,6 +3800,11 @@ def main(argv=None) -> int:
     p_enc.add_argument("--termo", required=True)
     p_enc.add_argument("--sem-relaxar", action="store_true",
                        help="Esconder resultados fora do filtro")
+    p_enc.add_argument("--carrossel", action="store_true",
+                       help="Gatilho de vendas: muitos vendidos + "
+                            "desconto alto + entrega Full")
+    p_enc.add_argument("--preco-max", type=float, dest="preco_max",
+                       help="Preco maximo no modo carrossel")
     p_encp = sub.add_parser(
         "encomenda-preparar",
         help="Enfileira/prepara um resultado e grava a mensagem pronta")
@@ -3882,7 +3903,9 @@ def main(argv=None) -> int:
                 try:
                     resultado = buscar_encomenda(
                         pagina_unica(ctx), settings, cfg, fila, args.termo,
-                        relaxar=not args.sem_relaxar, log=log)
+                        relaxar=not args.sem_relaxar, log=log,
+                        carrossel=args.carrossel,
+                        preco_max=args.preco_max)
                 finally:
                     fechar_contexto(ctx)
             print(json.dumps(resultado, ensure_ascii=False))

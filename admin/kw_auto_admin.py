@@ -330,13 +330,18 @@ def acao(nome: str) -> dict:
     return {"ok": False, "erro": f"acao desconhecida: {nome}"}
 
 
-def encomenda_buscar(termo: str, relaxar: bool = True) -> dict:
+def encomenda_buscar(termo: str, relaxar: bool = True,
+                     carrossel: bool = False, preco_max=None) -> dict:
     termo = " ".join(str(termo or "").split())[:80]
     if len(termo) < 2:
         return {"ok": False, "erro": "digite o produto procurado"}
     args = ["encomenda", "--authorized", "--termo", termo]
     if not relaxar:
         args.append("--sem-relaxar")
+    if carrossel:
+        args.append("--carrossel")
+        if preco_max:
+            args += ["--preco-max", str(float(preco_max))]
     return _rodar(f"Busca sob encomenda: {termo}",
                   lambda: _rodar_cli(*args))
 

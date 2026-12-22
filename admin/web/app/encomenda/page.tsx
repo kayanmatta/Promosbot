@@ -9,10 +9,12 @@ export default function Encomenda(){
   const {kw,msg,setMsg,load,post,ocupado}=useKwMotor()
   const [termoEnc,setTermoEnc]=useState('')
   const [relaxarEnc,setRelaxarEnc]=useState(true)
+  const [carrossel,setCarrossel]=useState(false)
+  const [precoMax,setPrecoMax]=useState('50')
   async function encomendaBuscar(){
     if(termoEnc.trim().length<2){setMsg('Digite o produto procurado.');return}
     setMsg('Buscando encomenda: '+termoEnc+'…')
-    const r=await post('/api/kw-auto/encomenda',{termo:termoEnc.trim(),relaxar:relaxarEnc})
+    const r=await post('/api/kw-auto/encomenda',{termo:termoEnc.trim(),relaxar:relaxarEnc,carrossel,preco_max:carrossel&&precoMax?Number(precoMax.replace(',','.')):null})
     setMsg(r?.erro?String(r.erro):'Busca sob encomenda rodando; resultados aparecem abaixo.')
     void load()
   }
@@ -40,10 +42,12 @@ export default function Encomenda(){
       {!kw?<p>Carregando motor…</p>:<>
       <div className="automation-row"><span>Automático</span><b>{kw.loop_ligado?'LIGADO':'Desligado'}{kw.rodando?' · '+kw.rodando+'…':''}</b></div>
       {ocupado&&<p role="status">⏳ Botões travados porque está rodando: {kw.rodando}… Espere terminar no log.</p>}
-      <p>Produto que o cliente pediu: busca no Mercado Livre e na Amazon, ordena por preço final e marca quem está fora do filtro. Não corta pelo filtro de entrega.</p>
+      <p>Produto que o cliente pediu: busca no Mercado Livre e na Amazon, ordena por preço final e marca quem está fora do filtro. No modo carrossel, só entra quem tem muitos vendidos, desconto alto e entrega Full comprovada, ordenado pelo gatilho de vendas.</p>
       <div className="kw-grade">
         <label>Produto procurado<input type="text" maxLength={80} value={termoEnc} onChange={e=>setTermoEnc(e.target.value)} placeholder="ex.: blender"/></label>
         <label>Relaxar filtro (mostrar fora do filtro marcado)<select value={String(relaxarEnc)} onChange={e=>setRelaxarEnc(e.target.value==='true')}><option value="true">Sim</option><option value="false">Não, só dentro do filtro</option></select></label>
+        <label>Modo carrossel (gatilho de vendas + Full)<select value={String(carrossel)} onChange={e=>setCarrossel(e.target.value==='true')}><option value="false">Não, encomenda normal</option><option value="true">Sim: muitos vendidos + desconto alto + entrega Full</option></select></label>
+        {carrossel&&<label>Preço máximo do carrossel (R$)<input type="text" inputMode="decimal" value={precoMax} onChange={e=>setPrecoMax(e.target.value)} placeholder="50"/></label>}
       </div>
       <p><button type="button" disabled={ocupado} onClick={encomendaBuscar}>🔎 Buscar encomenda</button>{' '}
       <button type="button" disabled={ocupado||!kw.encomenda} onClick={limparBuscas}>🗑️ Limpar buscas</button></p>

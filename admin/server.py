@@ -112,6 +112,8 @@ class KwEncomendaBuscar(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     termo: str = Field(min_length=2, max_length=80)
     relaxar: bool = True
+    carrossel: bool = False
+    preco_max: float | None = Field(default=None, gt=0, le=100000)
 
 
 class KwEncomendaAcao(BaseModel):
@@ -392,7 +394,8 @@ def create_app(auth=None, reports=None, discovery=None, *, port=8443, ml_env=Non
     @api.post("/api/kw-auto/encomenda")
     def kw_encomenda_buscar(request: Request, data: KwEncomendaBuscar):
         access(request, "kw_auto_encomenda")
-        return kw_auto_admin.encomenda_buscar(data.termo, data.relaxar)
+        return kw_auto_admin.encomenda_buscar(data.termo, data.relaxar,
+                                              data.carrossel, data.preco_max)
 
     @api.post("/api/kw-auto/encomenda/enfileirar")
     def kw_encomenda_enfileirar(request: Request, data: KwEncomendaAcao):

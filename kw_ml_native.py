@@ -671,6 +671,7 @@ class Card:
     entrega_texto: str | None = None
     entrega_ate: str | None = None
     chega_antes_natal: bool = False
+    entrega_full: bool = False
 
 
 def price(value):
@@ -1121,7 +1122,11 @@ def cards_from_rows(rows, settings, *, limit=20, fonte_curada=False):
                         entrega_texto=_info_entrega["texto"],
                         entrega_ate=(_info_entrega["ate"].isoformat()
                                      if _info_entrega["ate"] else None),
-                        chega_antes_natal=_info_entrega["antes_natal"])
+                        chega_antes_natal=_info_entrega["antes_natal"],
+                        entrega_full=bool(re.search(
+                            r"(?i)\bFULL\b",
+                            (row.get("badge_text") or "") + " " +
+                            (row.get("card_text") or ""))))
             if url in found and found[url] != card:
                 # Mesmo produto repetido no scroll com preco/leitura
                 # diferente nao some: fica a leitura mais completa
@@ -1381,7 +1386,8 @@ def revalidate_card(page, card):
             "entrega_texto": _info_entrega["texto"],
             "entrega_ate": (_info_entrega["ate"].isoformat()
                             if _info_entrega["ate"] else None),
-            "chega_antes_natal": _info_entrega["antes_natal"]}
+            "chega_antes_natal": _info_entrega["antes_natal"],
+            "entrega_full": bool(re.search(r"(?i)\bFULL\b", texto_pagina))}
 
 
 def generate_candidate(page, card, settings):
