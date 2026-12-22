@@ -799,6 +799,21 @@ def iniciar_captador() -> None:
     """Chamado na subida do admin: servico unico sempre; grupos salvos
     = captador ligado. Em thread: conectar o WhatsApp leva ~1 min e
     nao pode segurar o painel de abrir (reinicio parecia quebrado)."""
+    # Wallaci 22/12: filtro de Natal sempre DESLIGADO ao reiniciar
+    # o painel (ele voltava ligado e segurava a fila inteira).
+    # Ligar de novo so na mao, em Configuracoes, depois da subida.
+    try:
+        atual = {}
+        if CONFIG.exists():
+            atual = json.loads(CONFIG.read_text(encoding="utf-8"))
+        if atual.get("so_entrega_antes_limite"):
+            atual["so_entrega_antes_limite"] = False
+            CONFIG.write_text(json.dumps(atual, ensure_ascii=False,
+                                         indent=2), encoding="utf-8")
+            log()("Filtro de entrega antes do Natal desligado na "
+                  "subida do painel (padrao ao reiniciar).")
+    except Exception:
+        pass
     import threading
     threading.Thread(target=_iniciar_captador_agora, daemon=True,
                      name="kw-captador-subida").start()
