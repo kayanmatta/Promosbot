@@ -1938,13 +1938,13 @@ def enfileirar_ofertas_grupo(mensagens, fila, cfg, log=None, resolver=None,
                          f"ignorada (oferta_velha: mais de {validade:g}h)",
                          nome)
             continue
-        sonda_desconto = Oferta(titulo=oferta_g.titulo, url="",
-                                preco=oferta_g.preco,
-                                preco_antigo=oferta_g.preco_antigo)
-        if oferta_g.desconto < desconto_minimo_categoria(sonda_desconto):
-            st["motivos"]["sem_desconto_comprovado"] += 1
-            logar_oferta(log, oferta_g,
-                         "ignorada (sem_desconto_comprovado)", nome)
+        # Wallaci 22/12: captura afrouxada. Grupo costuma postar so
+        # o preco final, sem preco antigo: nao mata na entrada. Quem
+        # decide e a revalidacao na pagina + curadoria antes de
+        # postar; desconto falso nao sai. So barra preco invalido.
+        if not oferta_g.preco or oferta_g.preco <= 0:
+            st["motivos"]["sem_preco"] += 1
+            logar_oferta(log, oferta_g, "ignorada (sem_preco)", nome)
             continue
         candidatas.append((capturado, nome, oferta_g, msg))
     # Mais recentes primeiro no limite de resolucoes por captura.
