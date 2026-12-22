@@ -2173,7 +2173,9 @@ def _buscar_ml(page, settings, cfg, fila, rodada, log, contagens, titulos_fila):
         # ja que nao ha buscas de catalogo complementando).
         brutos_por_aba = scan_abas_ofertas(page, scrolls_por_aba=(
             {"relampago": 12, "imbativeis": 12, "todas": 14} if cinco else
-            {"relampago": 4, "imbativeis": 4,
+            # Completa com enfase nas abas que giram (pedido 22/12):
+            # relampago/imbativeis com scroll cheio igual ao 5 abas.
+            {"relampago": 12, "imbativeis": 12,
              "todas": getattr(cfg, "scrolls_ofertas", 6)}))
     else:
         bruto, _ok = scan(page, _settings_com_buscas(settings, []),
