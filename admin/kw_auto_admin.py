@@ -29,7 +29,7 @@ CAMPOS = ("intervalo_minutos", "hora_inicio", "hora_fim", "desconto_min",
           "campanha_hora_inicio", "campanha_hora_fim", "campanha_avisos",
           "campanha_aviso_intervalo_minutos",
           "campanha_aviso_desconto_min", "campanha_aviso_valor_min",
-          "buscas_editadas")
+          "buscas_editadas", "cupons_ativos")
 
 _estado = {"rodando": None, "loop_ligado": False, "ultimo_resultado": "", "log": []}
 _lock = threading.Lock()
@@ -181,6 +181,8 @@ def _rodar_cli(*args: str) -> str:
             comando.append("--sem-shopee")
         if not getattr(cfg, "testar_cupom", True):
             comando.append("--sem-testar-cupom")
+        if not getattr(cfg, "cupons_ativos", True):
+            comando.append("--sem-cupons")
         comando += ["--fontes-busca",
                     getattr(cfg, "fontes_busca", "cinco_abas")
                     if getattr(cfg, "fontes_busca", "cinco_abas") in

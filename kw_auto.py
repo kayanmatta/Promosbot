@@ -682,6 +682,10 @@ class AutoConfig:
     revalidar_preco: bool = True
     # Teste de cupom no carrinho antes de postar (so o cupom do post, ML).
     testar_cupom: bool = True
+    # Interruptor geral de cupom (Wallaci 22/12: pausar cupom sem
+    # parar o automatico). Desligado: nao busca por cupom, nao
+    # testa no carrinho e nao anuncia codigo nenhum.
+    cupons_ativos: bool = True
     cupom_teste_cache_horas: float = 6.0
     # Sem validade escrita, cupom vive 48h da ultima vez visto.
     cupom_sem_validade_horas: float = 48.0
@@ -2412,7 +2416,7 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
     e compatibilidade, e enfileira ja pareado com o codigo. O
     cupom so e anunciado depois do teste no carrinho (aplicar_cupom),
     como sempre: sem prova, posta sem cupom ou nao anuncia."""
-    if not kw_cupons:
+    if not kw_cupons or not getattr(cfg, "cupons_ativos", True):
         return
     try:
         cupons = fila._cupons_ativos()
@@ -2723,6 +2727,10 @@ def aplicar_cupom(oferta: Oferta, fila: Fila, log, *, page=None,
     if not kw_cupons:
         return
     cfg = cfg or AutoConfig()
+    if not getattr(cfg, "cupons_ativos", True):
+        oferta.cupom = None
+        oferta.cupom_preco_final = None
+        return
     try:
         with kw_cupons.Cupons(fila.db_path) as loja_cupons:
             loja_cupons.expirar_vencidos(
@@ -3843,6 +3851,8 @@ def _config_dos_args(args) -> AutoConfig:
         cfg.revalidar_preco = False
     if getattr(args, "sem_testar_cupom", False):
         cfg.testar_cupom = False
+    if getattr(args, "sem_cupons", False):
+        cfg.cupons_ativos = False
     if getattr(args, "sem_catalogo", False):
         cfg.usar_buscas_catalogo = False
     if getattr(args, "sem_hub", False):
@@ -3915,6 +3925,8 @@ def main(argv=None) -> int:
                        help="NAO recomendado: posta sem reconfirmar o preco na pagina")
         p.add_argument("--sem-testar-cupom", action="store_true",
                        help="Nao testar o cupom do post no carrinho (ML)")
+        p.add_argument("--sem-cupons", action="store_true",
+                       help="Cupom pausado: nao busca, nao testa, nao anuncia")
         p.add_argument("--entrega-antes-limite", action="store_true",
                        help="So produtos com entrega comprovada ate a data limite")
         p.add_argument("--entrega-limite", default=None,
