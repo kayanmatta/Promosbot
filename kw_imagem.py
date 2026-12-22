@@ -131,6 +131,51 @@ def escolher_foto_real(urls, baixar, *, max_candidatas=8, diagnostico=None):
     return melhor
 
 
+def _selo_kw(tela, lado: int) -> None:
+    """Selo KW PROMOS no canto inferior esquerdo (decisao 22/12).
+
+    Assinatura discreta: se a foto for encaminhada para outro grupo,
+    a marca vai junto. Nunca cobre o centro do produto e nunca
+    derruba a postagem se algo falhar.
+    """
+    try:
+        from PIL import ImageDraw, ImageFont
+        desenho = ImageDraw.Draw(tela, "RGBA")
+        fontes = (
+            "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+        def fonte(tamanho):
+            for caminho in fontes:
+                try:
+                    return ImageFont.truetype(caminho, tamanho)
+                except Exception:
+                    continue
+            return ImageFont.load_default()
+        titulo, sub = "KW PROMOS", "linktr.ee/kwpromos"
+        f_titulo = fonte(round(lado * 0.034))
+        f_sub = fonte(round(lado * 0.024))
+        largura = max(desenho.textlength(titulo, font=f_titulo),
+                      desenho.textlength(sub, font=f_sub))
+        pad_x, pad_y = round(lado * 0.022), round(lado * 0.016)
+        alt_titulo = round(lado * 0.040)
+        alt_sub = round(lado * 0.030)
+        caixa_w = round(largura) + 2 * pad_x
+        caixa_h = alt_titulo + alt_sub + 2 * pad_y
+        margem = round(lado * 0.028)
+        x0, y1 = margem, lado - margem
+        y0 = y1 - caixa_h
+        desenho.rounded_rectangle(
+            (x0, y0, x0 + caixa_w, y1), radius=round(lado * 0.018),
+            fill=(24, 16, 40, 225))
+        desenho.text((x0 + pad_x, y0 + pad_y), titulo,
+                     font=f_titulo, fill=(255, 255, 255, 255))
+        desenho.text((x0 + pad_x, y0 + pad_y + alt_titulo), sub,
+                     font=f_sub, fill=(200, 180, 255, 255))
+    except Exception:
+        pass
+
+
 def quadrada_bytes(dados: bytes, lado: int = LADO_PADRAO) -> bytes | None:
     """JPEG quadrado lado x lado a partir dos bytes da foto, ou None."""
     if not dados:
@@ -176,6 +221,7 @@ def quadrada_bytes(dados: bytes, lado: int = LADO_PADRAO) -> bytes | None:
             tela = Image.new("RGB", (lado, lado), (255, 255, 255))
             tela.paste(img, ((lado - img.width) // 2,
                              (lado - img.height) // 2))
+        _selo_kw(tela, lado)
         # Teto do servico de envio e 1 MB: baixa a qualidade em
         # degraus ate caber, mantendo o quadrado.
         for qualidade in (88, 78, 68, 58):
