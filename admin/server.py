@@ -107,6 +107,10 @@ class KwAutoConfig(BaseModel):
     campanha_aviso_intervalo_minutos: float = Field(default=60, ge=5, le=1440)
     campanha_aviso_desconto_min: float = Field(default=20, ge=0, le=90)
     campanha_aviso_valor_min: float = Field(default=30, ge=0, le=100000)
+    # Faltava: estado envia buscas_editadas e o strict recusava
+    # TODO salvar ajustes com 422 (Wallaci nao editava pelo celular).
+    buscas_editadas: list[str] | None = Field(default=None,
+                                              max_length=60)
 
 
 class KwEncomendaBuscar(BaseModel):
