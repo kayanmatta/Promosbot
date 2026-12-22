@@ -62,6 +62,34 @@ def _cfg():
     return cfg
 
 
+def _persistir_automatico(ligado: bool) -> None:
+    atual = {}
+    if CONFIG.exists():
+        try:
+            atual = json.loads(CONFIG.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            atual = {}
+    atual["automatico_ligado"] = bool(ligado)
+    try:
+        CONFIG.write_text(json.dumps(atual, ensure_ascii=False, indent=2),
+                          encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _automatico_deve_ligar() -> bool:
+    """Wallaci 22/12: postar sem precisar ligar na mao. Padrao
+    ligado na subida do painel; so fica desligado se ele parar
+    explicitamente (escolha salva)."""
+    if CONFIG.exists():
+        try:
+            dados = json.loads(CONFIG.read_text(encoding="utf-8"))
+            if "automatico_ligado" in dados:
+                return bool(dados["automatico_ligado"])
+        except (ValueError, OSError):
+            pass
+    return True
+
 def salvar_config(dados: dict) -> dict:
     atual = {}
     if CONFIG.exists():
@@ -316,6 +344,7 @@ def acao(nome: str) -> dict:
             if _estado["loop_ligado"]:
                 return {"ok": False, "erro": "automatico ja ligado"}
             _estado["loop_ligado"] = True
+        _persistir_automatico(True)
         _parar.clear()
         threading.Thread(target=_loop_alvo, daemon=True).start()
         cfg = _cfg()
@@ -323,6 +352,7 @@ def acao(nome: str) -> dict:
               f"das {cfg.hora_inicio}h as {cfg.hora_fim}h.")
         return {"ok": True}
     if nome == "loop-parar":
+        _persistir_automatico(False)
         _parar.set()
         log()("Parando o automatico...")
         return {"ok": True}
@@ -766,6 +796,10 @@ def iniciar_captador() -> None:
     import threading
     threading.Thread(target=_iniciar_captador_agora, daemon=True,
                      name="kw-captador-subida").start()
+    if _automatico_deve_ligar():
+        log()("Automatico: religando sozinho na subida do painel "
+              "(postar sem precisar ligar na mao).")
+        acao("loop-ligar")
 
 
 def _iniciar_captador_agora() -> None:
