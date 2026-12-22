@@ -31,6 +31,7 @@ export default function Configuracoes(){
         <label>Limite por dia (0=sem)<input type="number" min={0} value={cfg.limite_dia} onChange={num('limite_dia')}/></label>
         <label>Só marcas de qualidade<select value={String(cfg.exigir_qualidade)} onChange={sim('exigir_qualidade')}><option value="true">Sim</option><option value="false">Não, aceita genéricos</option></select></label>
         <label>Fontes da busca<select value={cfg.fontes_busca??'cinco_abas'} onChange={e=>setCfg(c=>c?{...c,fontes_busca:e.target.value}:c)}><option value="cinco_abas">Só as 5 abas (hub + ofertas)</option><option value="completa">Completa (catálogo, Amazon, Shopee)</option></select></label>
+        <label>Cupons (buscar, testar e anunciar)<select value={String(cfg.cupons_ativos??true)} onChange={sim('cupons_ativos')}><option value="true">Sim</option><option value="false">Não, pausado</option></select></label>
         <label>Captar Amazon<select value={String(cfg.usar_amazon)} onChange={sim('usar_amazon')}><option value="true">Sim</option><option value="false">Não</option></select></label>
         <label>Captar Shopee<select value={String(cfg.usar_shopee)} onChange={sim('usar_shopee')}><option value="true">Sim</option><option value="false">Não</option></select></label>
         <label>Ofertas dos grupos (fonte principal)<select value={String(cfg.usar_ofertas_grupo)} onChange={sim('usar_ofertas_grupo')}><option value="true">Sim</option><option value="false">Não</option></select></label>

@@ -85,6 +85,7 @@ class KwAutoConfig(BaseModel):
     usar_amazon: bool = True
     usar_shopee: bool = True
     testar_cupom: bool = True
+    cupons_ativos: bool = True
     usar_hub: bool = True
     usar_ofertas_grupo: bool = True
     busca_propria_complemento: bool = True
