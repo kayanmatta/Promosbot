@@ -78,9 +78,8 @@ def _persistir_automatico(ligado: bool) -> None:
 
 
 def _automatico_deve_ligar() -> bool:
-    """Wallaci 22/12: postar sem precisar ligar na mao. Padrao
-    ligado na subida do painel; so fica desligado se ele parar
-    explicitamente (escolha salva)."""
+    """Religa na subida so se estava ligado antes do reinicio.
+    Aprovar no painel nao depende do automatico (acao propria)."""
     if CONFIG.exists():
         try:
             dados = json.loads(CONFIG.read_text(encoding="utf-8"))
@@ -88,7 +87,7 @@ def _automatico_deve_ligar() -> bool:
                 return bool(dados["automatico_ligado"])
         except (ValueError, OSError):
             pass
-    return True
+    return False
 
 def salvar_config(dados: dict) -> dict:
     atual = {}
@@ -797,8 +796,7 @@ def iniciar_captador() -> None:
     threading.Thread(target=_iniciar_captador_agora, daemon=True,
                      name="kw-captador-subida").start()
     if _automatico_deve_ligar():
-        log()("Automatico: religando sozinho na subida do painel "
-              "(postar sem precisar ligar na mao).")
+        log()("Automatico: estava ligado antes, religando na subida.")
         acao("loop-ligar")
 
 
