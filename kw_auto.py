@@ -2926,7 +2926,10 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
             0 if kw_entrega.passa_no_prazo(o, cfg) else
             2 if o.ultimo_erro == "entrega_sem_prazo_comprovado" else 1))
     if somente_id is not None:
-        candidatas = [o for o in candidatas if o.id == somente_id]
+        # Aprovacao manual/encomenda: acha tambem em monitorando
+        # (curadoria tinha segurado) e a escolha do operador manda.
+        candidatas = [o for o in candidatas + fila._linhas("monitorando", 500)
+                      if o.id == somente_id]
     for oferta in candidatas:
         # Falha numa oferta (grupo ou nao) nao trava o ciclo: tenta a
         # proxima, com teto generoso de tentativas por ciclo.
@@ -2963,6 +2966,7 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
         oferta.score_curadoria = avaliacao["total"]
         oferta.criterios_curadoria = avaliacao["criterios"]
         if avaliacao["estado"] != "publicar" \
+                and somente_id is None \
                 and not getattr(oferta, "fonte_encomenda", None):
             # Fila antiga nao escapa da curadoria nova: bom com preco
             # comum volta a monitorar; ruim e descartado. Nao consome
