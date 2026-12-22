@@ -16,6 +16,7 @@
 .kw-botoes button{border:1px solid var(--line);border-radius:10px;background:white;padding:10px 14px;font-weight:600;cursor:pointer}
 .kw-botoes button:disabled{opacity:.45;cursor:wait}
 .kw-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px}
+@media(max-width:800px){.kw-grade{grid-template-columns:1fr 1fr}.kw-grade label{min-width:0}.kw-grade input,.kw-grade select{width:100%;min-width:0;box-sizing:border-box}}
 .kw-grade label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
 .kw-grade input,.kw-grade select{border:1px solid var(--line);border-radius:8px;padding:9px;background:white;color:var(--ink)}
 .kw-oferta{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:12px 0;font-size:14px}
