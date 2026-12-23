@@ -162,7 +162,7 @@ def _selo_kw(tela, lado: int) -> None:
         pad_x, pad_y = round(lado * 0.020), round(lado * 0.015)
         alt_titulo = round(lado * 0.038)
         alt_sub = round(lado * 0.026)
-        caixa_w = round(max(coroa_w + 10 + largura_t + selo_w, largura_s)) + 2 * pad_x
+        caixa_w = round(max(largura_t + 8 + selo_w, largura_s)) + 2 * pad_x
         caixa_h = alt_titulo + alt_sub + 2 * pad_y
         margem = round(lado * 0.028)
         x0, y1 = margem, lado - margem
@@ -180,30 +180,20 @@ def _selo_kw(tela, lado: int) -> None:
         tela.paste(grad, (x0, y0), mascara)
         desenho.rounded_rectangle(
             (x0, y0, x0 + caixa_w, y1), radius=round(lado * 0.022),
-            outline=(90, 60, 140, 255), width=max(2, round(lado * 0.003)))
-        # Coroa dourada desenhada (sem depender de emoji da fonte).
-        cx, cy = x0 + pad_x, y0 + pad_y + round(lado * 0.006)
-        cw, ch = coroa_w, round(lado * 0.027)
-        desenho.polygon(
-            [(cx, cy + ch), (cx, cy + ch * 0.35), (cx + cw * 0.28, cy + ch * 0.62),
-             (cx + cw * 0.5, cy), (cx + cw * 0.72, cy + ch * 0.62),
-             (cx + cw, cy + ch * 0.35), (cx + cw, cy + ch)],
-            fill=(255, 197, 66, 255))
-        desenho.rectangle((cx, cy + ch + 3, cx + cw, cy + ch + 8),
-                          fill=(255, 197, 66, 255))
-        tx = cx + cw + 10
+            outline=(18, 18, 22, 255), width=max(2, round(lado * 0.003)))
+        tx = x0 + pad_x
         desenho.text((tx, y0 + pad_y), titulo,
                      font=f_titulo, fill=(255, 255, 255, 255))
         # Selo de verificado roxo com check branco.
         sx, sy = tx + largura_t + 8, y0 + pad_y + round(lado * 0.008)
         r = selo_w // 2
         desenho.ellipse((sx, sy, sx + 2 * r, sy + 2 * r),
-                        fill=(124, 58, 237, 255))
+                        fill=(29, 155, 240, 255))
         desenho.line([(sx + r * 0.45, sy + r), (sx + r * 0.85, sy + r * 1.45),
                       (sx + r * 1.6, sy + r * 0.55)],
                      fill=(255, 255, 255, 255), width=max(2, r // 3))
         desenho.text((x0 + pad_x, y0 + pad_y + alt_titulo), sub,
-                     font=f_sub, fill=(216, 196, 255, 255))
+                     font=f_sub, fill=(190, 190, 195, 255))
     except Exception:
         pass
 
