@@ -572,9 +572,14 @@ def avaliar_curadoria(o: "Oferta", cfg=None, cupons=None,
                             prioridade, 4.0)
     if not achado and categoria in ("Outros", "", None):
         pontos_categoria = 4.0
-    # Teste 23/12: moda/beleza/calcados sao 62% do concorrente.
+    # Teste 23/12 (Wallaci): geral, nao so moda/beleza; mas casa
+    # "sem graca" (panela eletrica e afins) so passa se excepcional.
     if categoria in ("Moda", "Beleza", "Calçados"):
         pontos_categoria = min(20.0, pontos_categoria + 5.0)
+    if categoria in ("Cozinha", "Eletroportáteis",
+                     "Eletrodomésticos grandes", "Móveis",
+                     "Utilidades", "Limpeza doméstica"):
+        pontos_categoria = max(0.0, pontos_categoria - 8.0)
 
     if o.nota is not None:
         pontos_avaliacao = max(0.0, min(10.0, (o.nota - 3.5) * 6.67))
