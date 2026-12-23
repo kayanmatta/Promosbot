@@ -1420,8 +1420,19 @@ class Fila:
                 continue
             chave = sorted(modelos)[0]
             atual = melhores.get(chave)
-            if atual is None or (o.preco or 9e9) < (atual.preco or 9e9):
+            if atual is None:
                 melhores[chave] = o
+            elif (o.preco or 9e9) < (atual.preco or 9e9):
+                # Descarta o restante (Wallaci, 23/12): so fica o
+                # anuncio de menor preco do mesmo produto.
+                atual.status = "recusada"
+                atual.ultimo_erro = "duplicado_descartado_menor_preco"
+                self.atualizar(atual)
+                melhores[chave] = o
+            else:
+                o.status = "recusada"
+                o.ultimo_erro = "duplicado_descartado_menor_preco"
+                self.atualizar(o)
         ofertas = sem_chave + list(melhores.values())
         cupons = self._cupons_ativos()
         info = {id(o): (score_qualidade(o, cupons), categoria_diversidade(o),
