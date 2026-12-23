@@ -1526,7 +1526,7 @@ class Fila:
         try:
             for (dados,) in self._con.execute(
                     "SELECT dados FROM ofertas WHERE status = 'postada'"
-                    " ORDER BY postada_em DESC LIMIT 8"):
+                    " ORDER BY postada_em DESC LIMIT 12"):
                 _d = json.loads(dados)
                 titulo_r = _d.get("titulo", "")
                 lojas_recentes.append(_d.get("loja"))
@@ -1559,8 +1559,8 @@ class Fila:
             tipo = tipo_produto(o.titulo)
             if tipo:
                 anteriores = tipos_recentes + [
-                    tipo_produto(x.titulo) for x in ordenadas[-5:]]
-                if tipo in anteriores[-6:]:
+                    tipo_produto(x.titulo) for x in ordenadas[-9:]]
+                if tipo in anteriores[-10:]:
                     return False  # mesmo tipo ha pouco: espera/busca
             # Categoria no maximo 2 nos ultimos 8 posts.
             if nivel <= 1 and categorias_recentes.count(categoria) >= 2:
