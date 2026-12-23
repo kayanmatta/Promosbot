@@ -172,7 +172,7 @@ def _selo_kw(tela, lado: int) -> None:
         from PIL import Image as _Img
         grad = _Img.new("RGBA", (caixa_w, caixa_h))
         gd = ImageDraw.Draw(grad)
-        gd.rectangle((0, 0, caixa_w, caixa_h), fill=(18, 18, 22, 102))
+        gd.rectangle((0, 0, caixa_w, caixa_h), fill=(18, 18, 22, 153))
         mascara = _Img.new("L", (caixa_w, caixa_h), 0)
         ImageDraw.Draw(mascara).rounded_rectangle(
             (0, 0, caixa_w - 1, caixa_h - 1), radius=round(lado * 0.022),
@@ -180,7 +180,7 @@ def _selo_kw(tela, lado: int) -> None:
         tela.paste(grad, (x0, y0), mascara)
         desenho.rounded_rectangle(
             (x0, y0, x0 + caixa_w, y1), radius=round(lado * 0.022),
-            outline=(18, 18, 22, 102), width=max(2, round(lado * 0.003)))
+            outline=(18, 18, 22, 153), width=max(2, round(lado * 0.003)))
         tx = x0 + pad_x
         desenho.text((tx, y0 + pad_y), titulo,
                      font=f_titulo, fill=(255, 255, 255, 255))
