@@ -1614,7 +1614,18 @@ def run(settings, *, authorized=False, convert_one=False, login=False, limit=20,
             page = pagina_unica(ctx)
             if login:
                 page.goto(PANEL, wait_until="domcontentloaded", timeout=25_000)
-                input("Faça login manualmente no navegador e pressione ENTER para fechar o perfil dedicado: ")
+                # Pelo painel nao ha terminal: input() dava EOF e a
+                # janela fechava na hora (23/12). Espera o operador
+                # fechar a janela (ou teto de 10 min) sem stdin.
+                import time as _time
+                limite = _time.time() + 600
+                while _time.time() < limite:
+                    try:
+                        if page.is_closed() or not ctx.pages:
+                            break
+                    except Exception:
+                        break
+                    _time.sleep(1)
                 return {"estado":"login_encerrado_pelo_operador","publicacao":False}
             raw, pages_ok = scan(page, settings, pages=pages)
             cards, counts = cards_from_rows(raw, settings, limit=limit)
