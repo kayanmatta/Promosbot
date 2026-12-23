@@ -1484,11 +1484,14 @@ class Fila:
         # (whey, creatina...), segura na fila e posta outro antes.
         tipos_recentes = []
         categorias_recentes = []
+        lojas_recentes = []
         try:
             for (dados,) in self._con.execute(
                     "SELECT dados FROM ofertas WHERE status = 'postada'"
                     " ORDER BY postada_em DESC LIMIT 8"):
-                titulo_r = json.loads(dados).get("titulo", "")
+                _d = json.loads(dados)
+                titulo_r = _d.get("titulo", "")
+                lojas_recentes.append(_d.get("loja"))
                 t = tipo_produto(titulo_r)
                 if t:
                     tipos_recentes.append(t)
@@ -1497,6 +1500,7 @@ class Fila:
         except Exception:
             tipos_recentes = []
             categorias_recentes = []
+            lojas_recentes = []
         ordenadas: list[Oferta] = []
         por_categoria, por_marca, por_fonte = Counter(), Counter(), Counter()
         restantes = list(ofertas)
@@ -1550,10 +1554,16 @@ class Fila:
                     break
             if not candidatas:
                 break  # so sobrou tipo recem-postado: ciclo busca mais
+            # Equilibrio de loja (Wallaci, 23/12): sem Amazon nos
+            # ultimos 4 posts, oferta Amazon ganha impulso para
+            # entrar no rodizio (sem furar curadoria/diversidade).
+            sem_amazon = "amazon" not in lojas_recentes[:4]
             melhor = max(candidatas, key=lambda o: info[id(o)][0]
                          - 8 * por_categoria[info[id(o)][1]]
                          - 5 * (por_marca[info[id(o)][2]] if info[id(o)][2] else 0)
-                         - 2 * por_fonte[o.loja])
+                         - 2 * por_fonte[o.loja]
+                         + (14 if sem_amazon and not ordenadas
+                            and o.loja == "amazon" else 0))
             restantes.remove(melhor)
             ordenadas.append(melhor)
             por_categoria[info[id(melhor)][1]] += 1
