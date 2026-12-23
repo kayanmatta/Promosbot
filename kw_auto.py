@@ -1559,9 +1559,10 @@ class Fila:
             # produtos novos em vez de repetir o tipo.
             tipo = tipo_produto(o.titulo)
             if tipo:
-                anteriores = tipos_recentes + [
-                    tipo_produto(x.titulo) for x in ordenadas[-9:]]
-                if tipo in anteriores[-10:]:
+                # tipos_recentes vem do mais novo pro mais velho;
+                # ordenadas e a fila na ordem de saida.
+                if tipo in tipos_recentes[:10] or tipo in [
+                        tipo_produto(x.titulo) for x in ordenadas[-9:]]:
                     return False  # mesmo tipo ha pouco: espera/busca
             # Categoria no maximo 2 nos ultimos 8 posts.
             if nivel <= 1 and categorias_recentes.count(categoria) >= 2:
