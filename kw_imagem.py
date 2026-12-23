@@ -177,6 +177,9 @@ def _selo_kw(tela, lado: int) -> None:
         ImageDraw.Draw(mascara).rounded_rectangle(
             (0, 0, caixa_w - 1, caixa_h - 1), radius=round(lado * 0.022),
             fill=255)
+        # 40% de transparencia: a mascara manda no paste (o alfa do
+        # grad sozinho era ignorado e o fundo saia opaco).
+        mascara = mascara.point(lambda v: v * 153 // 255)
         tela.paste(grad, (x0, y0), mascara)
         desenho.rounded_rectangle(
             (x0, y0, x0 + caixa_w, y1), radius=round(lado * 0.022),
