@@ -1003,6 +1003,14 @@ def _mesmo_produto(a_id, a_titulo, a_imagem, b_id, b_titulo, b_imagem) -> str | 
     if a_imagem and b_imagem and a_imagem == b_imagem:
         return "imagem"
     ta, tb = set((a_titulo or "").split()), set((b_titulo or "").split())
+    # Mesmo modelo (PAF15C, G403...) em anuncios diferentes = mesmo
+    # produto, mesmo com titulo bem diferente (23/12, fritadeira 2x).
+    def _modelos(tokens):
+        return {t for t in tokens if len(t) >= 4
+                and any(c.isalpha() for c in t)
+                and any(c.isdigit() for c in t)}
+    if _modelos(ta) & _modelos(tb):
+        return "modelo"
     if ta and tb:
         if ta == tb:
             return "titulo"
@@ -1311,12 +1319,25 @@ class Fila:
         if not linha:
             dup = self.duplicado_pendente(o)
             if dup is not None:
-                logar_oferta(
-                    log, o,
-                    f"ignorada (repetido: mesmo produto ja pendente como "
-                    f"'{dup.titulo[:60]}')",
-                    getattr(o, "fonte_grupo", None))
-                return False
+                # Melhor promocao entre anuncios do mesmo produto:
+                # se a nova e mais barata, ela toma o lugar na fila.
+                if o.preco and dup.preco and o.preco < dup.preco:
+                    dup.status = "recusada"
+                    dup.ultimo_erro = "substituida_por_anuncio_mais_barato"
+                    self.atualizar(dup)
+                    logar_oferta(
+                        log, o,
+                        f"mesmo produto ja pendente por {reais(dup.preco)}; "
+                        f"esta por {reais(o.preco)} toma o lugar (melhor "
+                        f"promocao, posta so uma)",
+                        getattr(o, "fonte_grupo", None))
+                else:
+                    logar_oferta(
+                        log, o,
+                        f"ignorada (repetido: mesmo produto ja pendente como "
+                        f"'{dup.titulo[:60]}' por {reais(dup.preco)})",
+                        getattr(o, "fonte_grupo", None))
+                    return False
             o.criada_em = agora
             cur = self._con.execute(
                 "INSERT INTO ofertas (url, dados, status, preco, criada_em,"
@@ -1386,6 +1407,22 @@ class Fila:
         return self._ordenar_pendentes(ofertas, limite)
 
     def _ordenar_pendentes(self, ofertas, limite: int) -> list[Oferta]:
+        # Mesmo produto em varios anuncios na fila: so a melhor
+        # promocao (menor preco) concorre; as outras esperam fora.
+        melhores: dict[str, Oferta] = {}
+        sem_chave = []
+        for o in ofertas:
+            modelos = {t for t in titulo_chave(o.titulo).split()
+                       if len(t) >= 4 and any(c.isalpha() for c in t)
+                       and any(c.isdigit() for c in t)}
+            if not modelos:
+                sem_chave.append(o)
+                continue
+            chave = sorted(modelos)[0]
+            atual = melhores.get(chave)
+            if atual is None or (o.preco or 9e9) < (atual.preco or 9e9):
+                melhores[chave] = o
+        ofertas = sem_chave + list(melhores.values())
         cupons = self._cupons_ativos()
         info = {id(o): (score_qualidade(o, cupons), categoria_diversidade(o),
                         marca_diversidade(o)) for o in ofertas}
