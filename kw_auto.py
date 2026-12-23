@@ -1554,16 +1554,10 @@ class Fila:
                     break
             if not candidatas:
                 break  # so sobrou tipo recem-postado: ciclo busca mais
-            # Equilibrio de loja (Wallaci, 23/12): sem Amazon nos
-            # ultimos 4 posts, oferta Amazon ganha impulso para
-            # entrar no rodizio (sem furar curadoria/diversidade).
-            sem_amazon = "amazon" not in lojas_recentes[:4]
             melhor = max(candidatas, key=lambda o: info[id(o)][0]
                          - 8 * por_categoria[info[id(o)][1]]
                          - 5 * (por_marca[info[id(o)][2]] if info[id(o)][2] else 0)
-                         - 2 * por_fonte[o.loja]
-                         + (14 if sem_amazon and not ordenadas
-                            and o.loja == "amazon" else 0))
+                         - 2 * por_fonte[o.loja])
             restantes.remove(melhor)
             ordenadas.append(melhor)
             por_categoria[info[id(melhor)][1]] += 1
