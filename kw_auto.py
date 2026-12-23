@@ -385,6 +385,45 @@ def categoria_diversidade(o: "Oferta") -> str:
                                                o.categoria or "Outros")
 
 
+_TIPOS_PRODUTO = {
+    "whey": ("whey", "proteina em po", "proteína"),
+    "creatina": ("creatina",),
+    "pre-treino": ("pre treino", "pré treino", "pre-treino"),
+    "protetor solar": ("protetor solar",),
+    "aspirador": ("aspirador",),
+    "tenis": ("tenis", "tênis"),
+    "perfume": ("perfume", "eau de parfum", "colonia"),
+    "fone": ("fone de ouvido", "headphone", "earbuds"),
+    "smartwatch": ("smartwatch", "relogio inteligente"),
+    "air fryer": ("air fryer", "fritadeira"),
+    "shampoo": ("shampoo", "xampu"),
+    "hidratante": ("hidratante",),
+    "maquiagem": ("batom", "base facial", "mascara de cilios", "rímel"),
+    "panela": ("panela",),
+    "ventilador": ("ventilador",),
+    "ar-condicionado": ("ar-condicionado", "ar condicionado"),
+    "tv": ("smart tv", "televisao", "televisão"),
+    "notebook": ("notebook", "laptop"),
+    "celular": ("smartphone", "iphone", "celular"),
+    "cadeira": ("cadeira",),
+    "mochila": ("mochila",),
+    "oculos": ("oculos de sol", "óculos"),
+    "relogio": ("relogio", "relógio"),
+    "bicicleta": ("bicicleta",),
+    "scooter": ("scooter", "patinete"),
+}
+
+
+def tipo_produto(titulo: str) -> str | None:
+    """Tipo fino do produto (whey, creatina...) para nao postar o
+    mesmo tipo em sequencia; None quando nao reconhece."""
+    texto = _normalizar(titulo or "")
+    for tipo, termos in _TIPOS_PRODUTO.items():
+        if any(_normalizar(t) in texto for t in termos):
+            return tipo
+    return None
+
+
 def marca_diversidade(o: "Oferta") -> str | None:
     """Marca para fins de diversidade (preferencial do catalogo ou
     reconhecida); None quando nao da para afirmar."""
@@ -1350,6 +1389,18 @@ class Fila:
         cupons = self._cupons_ativos()
         info = {id(o): (score_qualidade(o, cupons), categoria_diversidade(o),
                         marca_diversidade(o)) for o in ofertas}
+        # Ideia do Wallaci (23/12): se o ultimo post foi do mesmo tipo
+        # (whey, creatina...), segura na fila e posta outro antes.
+        tipos_recentes = []
+        try:
+            for (dados,) in self._con.execute(
+                    "SELECT dados FROM ofertas WHERE status = 'postada'"
+                    " ORDER BY postada_em DESC LIMIT 3"):
+                t = tipo_produto(json.loads(dados).get("titulo", ""))
+                if t:
+                    tipos_recentes.append(t)
+        except Exception:
+            tipos_recentes = []
         ordenadas: list[Oferta] = []
         por_categoria, por_marca, por_fonte = Counter(), Counter(), Counter()
         restantes = list(ofertas)
@@ -1364,6 +1415,13 @@ class Fila:
             if nivel <= 1 and marca and ordenadas \
                     and info[id(ordenadas[-1])][2] == marca:
                 return False  # nunca 2 seguidas da mesma marca
+            if nivel <= 1:
+                tipo = tipo_produto(o.titulo)
+                if tipo:
+                    anteriores = tipos_recentes + [
+                        tipo_produto(x.titulo) for x in ordenadas[-2:]]
+                    if tipo in anteriores[-3:]:
+                        return False  # mesmo tipo ha pouco: espera
             if nivel == 0 and marca:
                 # Viabilidade: nao gastar os separadores cedo e sobrar um
                 # bloco da mesma marca no fim (adjacencia forcada).
