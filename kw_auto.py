@@ -393,7 +393,7 @@ _TIPOS_PRODUTO = {
     "aspirador": ("aspirador",),
     "tenis": ("tenis", "tênis"),
     "perfume": ("perfume", "eau de parfum", "colonia"),
-    "fone": ("fone de ouvido", "headphone", "earbuds"),
+    "fone": ("fone", "headphone", "earbuds", "airpods"),
     "smartwatch": ("smartwatch", "relogio inteligente"),
     "air fryer": ("air fryer", "fritadeira"),
     "shampoo": ("shampoo", "xampu"),
