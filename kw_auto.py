@@ -1415,13 +1415,15 @@ class Fila:
             if nivel <= 1 and marca and ordenadas \
                     and info[id(ordenadas[-1])][2] == marca:
                 return False  # nunca 2 seguidas da mesma marca
-            if nivel <= 1:
-                tipo = tipo_produto(o.titulo)
-                if tipo:
-                    anteriores = tipos_recentes + [
-                        tipo_produto(x.titulo) for x in ordenadas[-2:]]
-                    if tipo in anteriores[-3:]:
-                        return False  # mesmo tipo ha pouco: espera
+            # Sem relaxar (Wallaci, 23/12): fila so com o tipo recem
+            # postado = fila errada; segurar tudo faz o ciclo buscar
+            # produtos novos em vez de repetir o tipo.
+            tipo = tipo_produto(o.titulo)
+            if tipo:
+                anteriores = tipos_recentes + [
+                    tipo_produto(x.titulo) for x in ordenadas[-2:]]
+                if tipo in anteriores[-3:]:
+                    return False  # mesmo tipo ha pouco: espera/busca
             if nivel == 0 and marca:
                 # Viabilidade: nao gastar os separadores cedo e sobrar um
                 # bloco da mesma marca no fim (adjacencia forcada).
@@ -1447,6 +1449,8 @@ class Fila:
                 candidatas = [o for o in pool if elegivel(o, nivel)]
                 if candidatas:
                     break
+            if not candidatas:
+                break  # so sobrou tipo recem-postado: ciclo busca mais
             melhor = max(candidatas, key=lambda o: info[id(o)][0]
                          - 8 * por_categoria[info[id(o)][1]]
                          - 5 * (por_marca[info[id(o)][2]] if info[id(o)][2] else 0)
