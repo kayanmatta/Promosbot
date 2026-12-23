@@ -581,12 +581,13 @@ def avaliar_curadoria(o: "Oferta", cfg=None, cupons=None,
     # Wallaci (23/12): so mouse/teclado realmente bons. Teclado so
     # mecanico (membrana e ruim, nao recomenda); mouse so gamer de
     # marca reconhecida, nao os que so tem formato e luzes.
-    if "teclado" in texto and "mecanico" not in texto:
-        eliminatorios.append("teclado_nao_mecanico_bloqueado")
     _MARCAS_MOUSE_GAMER = ("logitech", "razer", "hyperx", "corsair",
                            "steelseries", "redragon", "asus", "msi",
                            "alienware", "glorious", "zowie", "pulsar",
                            "lamzu", "attack shark", "mchose", "ajazz")
+    if "teclado" in texto and ("mecanico" not in texto or not any(
+            m in texto for m in _MARCAS_MOUSE_GAMER)):
+        eliminatorios.append("teclado_nao_mecanico_bloqueado")
     if "mouse" in texto and not any(m in texto for m in _MARCAS_MOUSE_GAMER):
         eliminatorios.append("mouse_sem_marca_gamer_bloqueado")
     generico = any(t in texto for t in _TERMOS_GENERICOS)
@@ -1495,7 +1496,12 @@ class Fila:
         limpas = []
         for o in ofertas:
             t = _normalizar(o.titulo or "")
-            if ("teclado" in t and "mecanico" not in t) or (
+            if ("teclado" in t and ("mecanico" not in t or not any(
+                    m in t for m in ("logitech", "razer", "hyperx",
+                                     "corsair", "steelseries", "redragon",
+                                     "asus", "msi", "alienware", "glorious",
+                                     "zowie", "pulsar", "lamzu",
+                                     "attack shark", "mchose", "ajazz")))) or (
                     "mouse" in t and not any(
                         m in t for m in ("logitech", "razer", "hyperx",
                                          "corsair", "steelseries",
