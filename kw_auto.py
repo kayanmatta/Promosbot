@@ -558,6 +558,16 @@ def avaliar_curadoria(o: "Oferta", cfg=None, cupons=None,
     """
     import math
     cfg = cfg or AutoConfig()
+    if getattr(o, "fonte_grupo", None):
+        # Wallaci 23/12: oferta de grupo monitorado nao passa por
+        # curadoria. So transforma o link no nosso, revalida o preco
+        # na pagina e reposta no nosso formato. Repetido/dedup e
+        # preco conferido continuam valendo fora daqui.
+        return {"total": 85.0, "criterios": {"grupo": 85.0},
+                "estado": "publicar", "faixa": "grupo",
+                "prioridade": "normal", "score_minimo": 0,
+                "desconto_minimo": 0, "eliminatorios": [],
+                "motivo_descarte": None, "desconto_artificial": False}
     texto = _normalizar(o.titulo)
     achado = kw_catalogo.detectar(o.titulo) if kw_catalogo else None
     categoria = (achado or {}).get("categoria") or categoria_diversidade(o)
