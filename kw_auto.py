@@ -400,7 +400,8 @@ def marca_diversidade(o: "Oferta") -> str | None:
 # score 0-100 explicavel, desconto por categoria, estados
 # publicar/monitorar/descartar e historico de precos proprio.
 # Grupo nao tem mais +200: origem e confirmacao de fonte (ate 5 pts).
-SCORE_MINIMO_PRIORIDADE = {"alta": 70, "normal": 75, "otimo_preco": 85}
+# Teste 23/12 (Wallaci): score um pouco menor + reforco moda/beleza.
+SCORE_MINIMO_PRIORIDADE = {"alta": 65, "normal": 70, "otimo_preco": 80}
 _DESCONTO_MIN_CATEGORIA = {
     "Áudio": 20, "Calçados": 25, "Beleza": 20, "Academia": 20,
     "Periféricos": 20, "Cozinha": 20, "Acessórios mobile": 20,
@@ -571,6 +572,9 @@ def avaliar_curadoria(o: "Oferta", cfg=None, cupons=None,
                             prioridade, 4.0)
     if not achado and categoria in ("Outros", "", None):
         pontos_categoria = 4.0
+    # Teste 23/12: moda/beleza/calcados sao 62% do concorrente.
+    if categoria in ("Moda", "Beleza", "Calçados"):
+        pontos_categoria = min(20.0, pontos_categoria + 5.0)
 
     if o.nota is not None:
         pontos_avaliacao = max(0.0, min(10.0, (o.nota - 3.5) * 6.67))
@@ -618,7 +622,7 @@ def avaliar_curadoria(o: "Oferta", cfg=None, cupons=None,
         estado = "descartar"
         motivo_descarte = "score_abaixo_de_55"
     elif artificial or desconto < desconto_min and not desconto_real_ok \
-            or total < max(70, minimo):
+            or total < max(65, minimo):
         estado = "monitorar"
     else:
         estado = "publicar"
