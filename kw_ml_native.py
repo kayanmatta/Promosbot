@@ -1623,6 +1623,9 @@ def run(settings, *, authorized=False, convert_one=False, login=False, limit=20,
                     try:
                         if page.is_closed() or not ctx.pages:
                             break
+                        # Janela fechada pelo operador: a pagina para
+                        # de responder (is_closed nem sempre vira).
+                        page.evaluate("1")
                     except Exception:
                         break
                     _time.sleep(1)
