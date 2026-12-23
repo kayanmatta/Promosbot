@@ -153,15 +153,15 @@ def _selo_kw(tela, lado: int) -> None:
                     continue
             return ImageFont.load_default()
         titulo, sub = "KW PROMOS", "linktr.ee/kwpromos"
-        f_titulo = fonte(round(lado * 0.032))
-        f_sub = fonte(round(lado * 0.021))
+        f_titulo = fonte(round(lado * 0.027))
+        f_sub = fonte(round(lado * 0.018))
         largura_t = desenho.textlength(titulo, font=f_titulo)
         largura_s = desenho.textlength(sub, font=f_sub)
         coroa_w = round(lado * 0.042)
-        selo_w = round(lado * 0.026)
-        pad_x, pad_y = round(lado * 0.020), round(lado * 0.015)
-        alt_titulo = round(lado * 0.038)
-        alt_sub = round(lado * 0.026)
+        selo_w = round(lado * 0.022)
+        pad_x, pad_y = round(lado * 0.017), round(lado * 0.013)
+        alt_titulo = round(lado * 0.032)
+        alt_sub = round(lado * 0.022)
         caixa_w = round(max(largura_t + 8 + selo_w, largura_s)) + 2 * pad_x
         caixa_h = alt_titulo + alt_sub + 2 * pad_y
         margem = round(lado * 0.028)
