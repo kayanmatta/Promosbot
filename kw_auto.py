@@ -537,7 +537,7 @@ def _fontes_confirmacao(o: "Oferta") -> float:
     pontos = 0.0
     if getattr(o, "fonte_grupo", None):
         pontos += 3
-    pontos += {"imbativeis": 3, "relampago": 2, "todas": 1}.get(
+    pontos += {"imbativeis": 5, "relampago": 5, "todas": 1}.get(
         getattr(o, "fonte_aba", None), 0)
     if getattr(o, "fonte_hub", None):
         pontos += 2
@@ -606,7 +606,8 @@ def avaliar_curadoria(o: "Oferta", cfg=None, cupons=None,
         eliminatorios.append("desconto_acima_do_maximo")
     # Relevancia: fora do catalogo e sem marca confiavel nao e produto
     # do KW Promos, venha de grupo, aba ou busca.
-    if not achado and not marca and categoria in ("Outros", "", None):
+    if not achado and not marca and categoria in ("Outros", "", None) \
+            and getattr(o, "fonte_aba", None) not in ("relampago", "imbativeis"):
         eliminatorios.append("fora_do_catalogo_sem_marca")
 
     # --- Score 0-100 ---
