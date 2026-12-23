@@ -578,10 +578,17 @@ def avaliar_curadoria(o: "Oferta", cfg=None, cupons=None,
         eliminatorios.append("produto_nao_novo")
     if any(t in texto for t in _TERMOS_ULTRAPASSADO):
         eliminatorios.append("tecnologia_ultrapassada")
-    # Wallaci (23/12): teclado de membrana e produto ruim, nao
-    # recomenda para ninguem. So teclado mecanico entra.
-    if "teclado" in texto and "membrana" in texto:
-        eliminatorios.append("teclado_membrana_bloqueado")
+    # Wallaci (23/12): so mouse/teclado realmente bons. Teclado so
+    # mecanico (membrana e ruim, nao recomenda); mouse so gamer de
+    # marca reconhecida, nao os que so tem formato e luzes.
+    if "teclado" in texto and "mecanico" not in texto:
+        eliminatorios.append("teclado_nao_mecanico_bloqueado")
+    _MARCAS_MOUSE_GAMER = ("logitech", "razer", "hyperx", "corsair",
+                           "steelseries", "redragon", "asus", "msi",
+                           "alienware", "glorious", "zowie", "pulsar",
+                           "lamzu", "attack shark", "mchose", "ajazz")
+    if "mouse" in texto and not any(m in texto for m in _MARCAS_MOUSE_GAMER):
+        eliminatorios.append("mouse_sem_marca_gamer_bloqueado")
     generico = any(t in texto for t in _TERMOS_GENERICOS)
     acessorio_generico = any(t in texto for t in _TERMOS_ACESSORIO_GENERICO)
     if acessorio_generico and not marca and not marca_pref:
@@ -1488,9 +1495,16 @@ class Fila:
         limpas = []
         for o in ofertas:
             t = _normalizar(o.titulo or "")
-            if "teclado" in t and "membrana" in t:
+            if ("teclado" in t and "mecanico" not in t) or (
+                    "mouse" in t and not any(
+                        m in t for m in ("logitech", "razer", "hyperx",
+                                         "corsair", "steelseries",
+                                         "redragon", "asus", "msi",
+                                         "alienware", "glorious", "zowie",
+                                         "pulsar", "lamzu", "attack shark",
+                                         "mchose", "ajazz"))):
                 o.status = "recusada"
-                o.ultimo_erro = "teclado_membrana_bloqueado"
+                o.ultimo_erro = "mouse_teclado_sem_qualidade_bloqueado"
                 self.atualizar(o)
             else:
                 limpas.append(o)
