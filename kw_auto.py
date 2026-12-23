@@ -578,6 +578,10 @@ def avaliar_curadoria(o: "Oferta", cfg=None, cupons=None,
         eliminatorios.append("produto_nao_novo")
     if any(t in texto for t in _TERMOS_ULTRAPASSADO):
         eliminatorios.append("tecnologia_ultrapassada")
+    # Wallaci (23/12): teclado de membrana e produto ruim, nao
+    # recomenda para ninguem. So teclado mecanico entra.
+    if "teclado" in texto and "membrana" in texto:
+        eliminatorios.append("teclado_membrana_bloqueado")
     generico = any(t in texto for t in _TERMOS_GENERICOS)
     acessorio_generico = any(t in texto for t in _TERMOS_ACESSORIO_GENERICO)
     if acessorio_generico and not marca and not marca_pref:
@@ -1480,6 +1484,17 @@ class Fila:
                 o.ultimo_erro = "duplicado_descartado_menor_preco"
                 self.atualizar(o)
         ofertas = sem_chave + list(melhores.values())
+        # Teclado de membrana ja na fila tambem sai (Wallaci, 23/12).
+        limpas = []
+        for o in ofertas:
+            t = _normalizar(o.titulo or "")
+            if "teclado" in t and "membrana" in t:
+                o.status = "recusada"
+                o.ultimo_erro = "teclado_membrana_bloqueado"
+                self.atualizar(o)
+            else:
+                limpas.append(o)
+        ofertas = limpas
         cupons = self._cupons_ativos()
         info = {id(o): (score_qualidade(o, cupons), categoria_diversidade(o),
                         marca_diversidade(o)) for o in ofertas}
