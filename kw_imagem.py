@@ -153,15 +153,15 @@ def _selo_kw(tela, lado: int) -> None:
                     continue
             return ImageFont.load_default()
         titulo, sub = "KW PROMOS", "linktr.ee/kwpromos"
-        f_titulo = fonte(round(lado * 0.042))
-        f_sub = fonte(round(lado * 0.027))
+        f_titulo = fonte(round(lado * 0.032))
+        f_sub = fonte(round(lado * 0.021))
         largura_t = desenho.textlength(titulo, font=f_titulo)
         largura_s = desenho.textlength(sub, font=f_sub)
-        coroa_w = round(lado * 0.055)
-        selo_w = round(lado * 0.034)
-        pad_x, pad_y = round(lado * 0.026), round(lado * 0.020)
-        alt_titulo = round(lado * 0.050)
-        alt_sub = round(lado * 0.034)
+        coroa_w = round(lado * 0.042)
+        selo_w = round(lado * 0.026)
+        pad_x, pad_y = round(lado * 0.020), round(lado * 0.015)
+        alt_titulo = round(lado * 0.038)
+        alt_sub = round(lado * 0.026)
         caixa_w = round(max(coroa_w + 10 + largura_t + selo_w, largura_s)) + 2 * pad_x
         caixa_h = alt_titulo + alt_sub + 2 * pad_y
         margem = round(lado * 0.028)
@@ -172,11 +172,7 @@ def _selo_kw(tela, lado: int) -> None:
         from PIL import Image as _Img
         grad = _Img.new("RGBA", (caixa_w, caixa_h))
         gd = ImageDraw.Draw(grad)
-        for i in range(caixa_w):
-            t = i / max(1, caixa_w)
-            gd.line([(i, 0), (i, caixa_h)],
-                    fill=(round(88 - 64 * t), round(28 - 12 * t),
-                          round(135 - 95 * t), 235))
+        gd.rectangle((0, 0, caixa_w, caixa_h), fill=(18, 18, 22, 235))
         mascara = _Img.new("L", (caixa_w, caixa_h), 0)
         ImageDraw.Draw(mascara).rounded_rectangle(
             (0, 0, caixa_w - 1, caixa_h - 1), radius=round(lado * 0.022),
@@ -184,10 +180,10 @@ def _selo_kw(tela, lado: int) -> None:
         tela.paste(grad, (x0, y0), mascara)
         desenho.rounded_rectangle(
             (x0, y0, x0 + caixa_w, y1), radius=round(lado * 0.022),
-            outline=(168, 120, 255, 255), width=max(2, round(lado * 0.003)))
+            outline=(90, 60, 140, 255), width=max(2, round(lado * 0.003)))
         # Coroa dourada desenhada (sem depender de emoji da fonte).
         cx, cy = x0 + pad_x, y0 + pad_y + round(lado * 0.006)
-        cw, ch = coroa_w, round(lado * 0.036)
+        cw, ch = coroa_w, round(lado * 0.027)
         desenho.polygon(
             [(cx, cy + ch), (cx, cy + ch * 0.35), (cx + cw * 0.28, cy + ch * 0.62),
              (cx + cw * 0.5, cy), (cx + cw * 0.72, cy + ch * 0.62),
