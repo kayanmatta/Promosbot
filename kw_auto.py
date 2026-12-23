@@ -2950,9 +2950,18 @@ def aplicar_cupom(oferta: Oferta, fila: Fila, log, *, page=None,
     preco sem prova). Sem teste (Amazon/Shopee, flag desligada): regra
     calculada como antes. Cupom esgotado nunca entra nem e testado.
     """
+    cfg = cfg or AutoConfig()
+    if getattr(oferta, "fonte_grupo", None) and oferta.cupom:
+        # Wallaci 23/12: cupom que veio na mensagem do grupo vai ao
+        # post como esta, sem teste no carrinho -- se passou no grupo
+        # deles, funciona. Excecao ao cupom pausado, so para grupo.
+        # Preco anunciado e o verificado na pagina; codigo na linha.
+        oferta.cupom_preco_final = None
+        log(f"Cupom {oferta.cupom} do grupo {oferta.fonte_grupo} "
+            f"anunciado sem teste (decisao do operador).")
+        return
     if not kw_cupons:
         return
-    cfg = cfg or AutoConfig()
     if not getattr(cfg, "cupons_ativos", True):
         oferta.cupom = None
         oferta.cupom_preco_final = None
@@ -3212,6 +3221,8 @@ def _grupo_desconto_de_pe(oferta: Oferta, cfg: AutoConfig,
     grupo anunciou (Pix/cupom). Sem preco antigo comprovado, o preco
     verificado igual/menor que o anunciado basta.
     """
+    if getattr(oferta, "fonte_grupo", None) and oferta.cupom:
+        return True  # cupom do grupo: preco final e no carrinho deles
     efetivo = oferta.cupom_preco_final or oferta.preco
     if preco_anunciado and efetivo <= preco_anunciado * 1.02:
         return True
