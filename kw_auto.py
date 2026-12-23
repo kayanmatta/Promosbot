@@ -1646,9 +1646,9 @@ class Fila:
                   if o.criada_em < (corte_grupo
                                     if getattr(o, "fonte_grupo", None)
                                     else corte)]
-        # Monitorando e vigia de preco: vive 30 dias, nao 6/12h.
+        # Monitorando e vigia de preco: vive 7 dias (era 30; acumulou 300+, Wallaci 23/12).
         velhas += [o for o in self._linhas("monitorando", 500)
-                   if o.criada_em < agora - 30 * 24 * 3600]
+                   if o.criada_em < agora - 7 * 24 * 3600]
         for o in velhas:
             o.status = "expirada"
             o.ultimo_erro = "fila_velha_preco_pode_ter_mudado"
