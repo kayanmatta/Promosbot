@@ -284,6 +284,16 @@ def _loop_alvo():
         cfg = _cfg()
         vigente = kw_campanha.campanha_vigente(cfg)
         if kw_campanha.dentro_da_janela(cfg):
+            # Nunca dois ciclos ao mesmo tempo (manual + automatico
+            # disputando o perfil deixava janela do Brave aberta).
+            with _lock:
+                ocupado = _estado["rodando"]
+                if not ocupado:
+                    _estado["rodando"] = "Automatico"
+            if ocupado:
+                log()(f"Automatico aguardando terminar: {ocupado}.")
+                _parar.wait(15)
+                continue
             try:
                 _ciclo(True)
             except Exception as exc:
@@ -298,6 +308,9 @@ def _loop_alvo():
             # Metricas do portal: poucas vezes ao dia, depois do ciclo
             # de postagem (mesmo perfil dedicado, sem disputar com ele).
             _metricas_periodica()
+            with _lock:
+                if _estado["rodando"] == "Automatico":
+                    _estado["rodando"] = None
             espera = kw_campanha.intervalo_efetivo(cfg) * 60
             if not vigente:
                 espera = max(0.5, cfg.intervalo_minutos) * 60
