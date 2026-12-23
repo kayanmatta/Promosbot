@@ -411,6 +411,49 @@ _TIPOS_PRODUTO = {
     "relogio": ("relogio", "relógio"),
     "bicicleta": ("bicicleta",),
     "scooter": ("scooter", "patinete"),
+    "caixa de som": ("caixa de som", "boombox", "soundbar"),
+    "mouse": ("mouse",),
+    "teclado": ("teclado",),
+    "monitor": ("monitor",),
+    "camera": ("camera inteligente", "câmera", "camera de seguranca"),
+    "bolsa": ("bolsa", "carteira feminina"),
+    "biquini": ("biquini", "biquíni", "maio", "maiô"),
+    "vestido": ("vestido",),
+    "bermuda": ("bermuda", "shorts"),
+    "camiseta": ("camiseta", "camisa"),
+    "calca": ("calca", "calça", "legging"),
+    "sandalia": ("sandalia", "sandália", "chinelo"),
+    "bone": ("bone", "boné"),
+    "garrafa": ("garrafa termica", "garrafa térmica", "copo termico"),
+    "panela eletrica": ("panela eletrica", "panela elétrica", "panela de pressao eletrica"),
+    "cafeteira": ("cafeteira",),
+    "liquidificador": ("liquidificador",),
+    "secador": ("secador de cabelo",),
+    "chapinha": ("chapinha", "prancha de cabelo", "escova alisadora"),
+    "barbeador": ("barbeador", "maquina de cortar cabelo"),
+    "escova de dente": ("escova de dente", "escova eletrica"),
+    "suplemento": ("suplemento", "vitamina", "colageno", "colágeno", "omega 3"),
+    "brinquedo": ("brinquedo", "boneca", "carrinho"),
+    "jogo": ("jogo de tabuleiro", "quebra-cabeca", "quebra cabeça"),
+    "controle": ("controle sem fio", "controle ps5", "controle xbox", "joystick"),
+    "console": ("playstation", "xbox series", "nintendo switch"),
+    "carregador": ("carregador", "power bank"),
+    "cabo": ("cabo usb", "cabo hdmi"),
+    "lampada": ("lampada", "lâmpada", "fita led"),
+    "cadeira gamer": ("cadeira gamer",),
+    "mesa": ("mesa", "escrivaninha"),
+    "sofa": ("sofa", "sofá"),
+    "colchao": ("colchao", "colchão"),
+    "travesseiro": ("travesseiro",),
+    "toalha": ("toalha",),
+    "lencol": ("lencol", "lençol", "jogo de cama"),
+    "mala": ("mala de viagem", "mala de bordo"),
+    "oculos sol": ("oculos de sol", "óculos de sol"),
+    "protetor termico": ("protetor termico", "protetor térmico"),
+    "oleo capilar": ("oleo capilar", "óleo capilar", "oleo de argan"),
+    "mascara capilar": ("mascara capilar", "máscara capilar", "mascara de hidratacao"),
+    "esmalte": ("esmalte",),
+    "base maquiagem": ("base facial", "base liquida", "base líquida"),
 }
 
 
@@ -1440,15 +1483,20 @@ class Fila:
         # Ideia do Wallaci (23/12): se o ultimo post foi do mesmo tipo
         # (whey, creatina...), segura na fila e posta outro antes.
         tipos_recentes = []
+        categorias_recentes = []
         try:
             for (dados,) in self._con.execute(
                     "SELECT dados FROM ofertas WHERE status = 'postada'"
-                    " ORDER BY postada_em DESC LIMIT 3"):
-                t = tipo_produto(json.loads(dados).get("titulo", ""))
+                    " ORDER BY postada_em DESC LIMIT 8"):
+                titulo_r = json.loads(dados).get("titulo", "")
+                t = tipo_produto(titulo_r)
                 if t:
                     tipos_recentes.append(t)
+                categorias_recentes.append(
+                    categoria_diversidade(Oferta(titulo=titulo_r, url="")))
         except Exception:
             tipos_recentes = []
+            categorias_recentes = []
         ordenadas: list[Oferta] = []
         por_categoria, por_marca, por_fonte = Counter(), Counter(), Counter()
         restantes = list(ofertas)
@@ -1469,9 +1517,12 @@ class Fila:
             tipo = tipo_produto(o.titulo)
             if tipo:
                 anteriores = tipos_recentes + [
-                    tipo_produto(x.titulo) for x in ordenadas[-2:]]
-                if tipo in anteriores[-3:]:
+                    tipo_produto(x.titulo) for x in ordenadas[-5:]]
+                if tipo in anteriores[-6:]:
                     return False  # mesmo tipo ha pouco: espera/busca
+            # Categoria no maximo 2 nos ultimos 8 posts.
+            if nivel <= 1 and categorias_recentes.count(categoria) >= 2:
+                return False
             if nivel == 0 and marca:
                 # Viabilidade: nao gastar os separadores cedo e sobrar um
                 # bloco da mesma marca no fim (adjacencia forcada).
