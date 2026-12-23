@@ -305,6 +305,26 @@ class _SemRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _meta_refresh(html: str) -> str | None:
+    m = re.search(r'http-equiv=["\']refresh["\'][^>]*url=([^"\'> ]+)',
+                  html or "", re.I)
+    return m.group(1).strip() if m else None
+
+
+def _url_produto_no_html(html: str):
+    """URL canonica de produto escondida numa pagina de transicao."""
+    for m in re.finditer(r'https?://[^\s"\'<>]+', html or ""):
+        canonica = canonizar_url(m.group(0).replace("&amp;", "&"))
+        if canonica:
+            return canonica
+    m = re.search(r'\b(MLB-?\d{6,})\b', html or "")
+    if m:
+        codigo = m.group(1).replace("-", "")
+        return ("mercadolivre",
+                f"https://www.mercadolivre.com.br/p/{codigo}", "catalog")
+    return None
+
+
 def resolver_link(link: str, timeout: float = 8.0,
                   max_saltos: int = 5) -> tuple[str, str, str] | None:
     """Segue o redirect do link curto so para identificar o produto.
@@ -328,12 +348,25 @@ def resolver_link(link: str, timeout: float = 8.0,
         for metodo in ("HEAD", "GET"):
             pedido = urllib.request.Request(
                 atual, method=metodo,
-                headers={"User-Agent": "Mozilla/5.0 KW-Promos/1.0"})
+                headers={
+                    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                   "AppleWebKit/537.36 (KHTML, like Gecko) "
+                                   "Chrome/131.0 Safari/537.36"),
+                    "Accept": "text/html,application/xhtml+xml",
+                    "Accept-Language": "pt-BR,pt;q=0.9"})
             try:
                 with opener.open(pedido, timeout=timeout) as resposta:
                     destino = resposta.headers.get("Location")
-                    if metodo == "GET":
-                        resposta.read(2048)
+                    if metodo == "GET" and not destino:
+                        # Encurtador que responde 200 com pagina de
+                        # transicao (meta refresh / link no HTML):
+                        # procura a URL do produto no corpo.
+                        corpo = resposta.read(262144).decode(
+                            "utf-8", "ignore")
+                        achado = _url_produto_no_html(corpo)
+                        if achado:
+                            return achado
+                        destino = _meta_refresh(corpo)
             except urllib.error.HTTPError as exc:
                 destino = exc.headers.get("Location") if exc.headers else None
                 if destino:
