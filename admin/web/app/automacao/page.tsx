@@ -59,11 +59,11 @@ export default function Automation(){
         <button type="button" style={{marginTop:10,fontWeight:700}} onClick={()=>{const n=confirmando.nome;setConfirmando(null);void acao(n)}}>✅ Sim, continuar</button>{' '}
         <button type="button" style={{marginTop:10}} onClick={()=>{setConfirmando(null);setMsg('Cancelado — nada foi feito.')}}>Cancelar</button>
       </div>}
-      <h2>Esteira de ofertas ({kw.fila.length})</h2>
+      <h2>Esteira de ofertas ({kw.fila.length})</h2><p>Na ordem em que vão sair: o 1º é o próximo post. Monitorando fica no fim.</p>
       {kw.fila.length===0?<p>Fila vazia. Clique em Buscar ofertas.</p>:kw.fila.map(o=>
         <div className="kw-oferta" key={o.id}>
           {o.tem_imagem&&<img src={'/api/kw-auto/image/'+o.id} alt="" width={52} height={52}/>}
-          <div><b>{o.titulo}</b><br/>
+          <div><b>{o.posicao?o.posicao+'º a sair · ':''}{o.titulo}</b>{o.status==='monitorando'&&<span className="kw-chip">👀 monitorando (só posta se o preço cair)</span>}<br/>
           <span>{o.preco_antigo&&<s>{o.preco_antigo}</s>} <b>{o.preco}</b> · -{o.desconto}% · nota {o.nota??'-'} · {o.vendidos??'-'} vendidos</span><br/>
           <span style={{display:'inline-flex',gap:6,flexWrap:'wrap',marginTop:5}}><span className="kw-chip">🛒 {LOJA[o.loja]??o.loja}</span>{o.categoria&&<span className="kw-chip">{o.categoria}</span>}{o.marca&&<span className="kw-chip">{o.marca}</span>}<CuradoriaChips o={o}/>{o.cupom&&<span className="kw-chip cupom">🎟️ {o.cupom}</span>}{o.fonte_grupo&&<span className="kw-chip cupom">👥 grupo · {o.fonte_grupo}</span>}{o.preco_pix&&<span className="kw-chip">no Pix</span>}{o.chega_antes_natal&&<span className="kw-chip">🎄 antes do Natal</span>}{o.fonte_encomenda&&<span className="kw-chip cupom">📦 encomenda · {o.fonte_encomenda}</span>}</span>
           <CuradoriaDetalhe o={o}/>

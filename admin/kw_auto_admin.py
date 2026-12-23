@@ -163,9 +163,9 @@ def _python_motor() -> str:
     return sys.executable
 
 
-def _rodar_cli(*args: str) -> str:
+def _rodar_cli(*args: str, modulo: str = "kw_auto") -> str:
     cfg = _cfg()
-    comando = [_python_motor(), "-m", "kw_auto", *args]
+    comando = [_python_motor(), "-m", modulo, *args]
     if args and args[0] in ("buscar", "ciclo", "encomenda",
                             "encomenda-preparar", "campanha-aviso"):
         comando += ["--desconto-min", str(cfg.desconto_min),
@@ -260,6 +260,24 @@ def _login():
     return _rodar_cli("login")
 
 
+def _metricas():
+    log()("Metricas: lendo o portal de afiliados do Mercado Livre "
+          "(somente leitura, perfil dedicado do bot).")
+    return _rodar_cli("coletar", "--authorized", modulo="kw_metricas")
+
+
+def _metricas_periodica() -> None:
+    """Coleta de metricas vencida roda junto do automatico, sem travar
+    a postagem: falha aqui so registra no log/snapshot e segue."""
+    try:
+        import kw_metricas
+        if kw_metricas.snapshot_vencido():
+            _metricas()
+    except Exception as exc:
+        log()(f"Metricas: coleta periodica nao saiu "
+              f"({type(exc).__name__}: {exc}).")
+
+
 def _loop_alvo():
     import kw_campanha
     while not _parar.is_set():
@@ -277,6 +295,9 @@ def _loop_alvo():
                 except Exception as exc:
                     log()(f"Campanha: aviso nao saiu ({type(exc).__name__}: "
                           f"{exc}).")
+            # Metricas do portal: poucas vezes ao dia, depois do ciclo
+            # de postagem (mesmo perfil dedicado, sem disputar com ele).
+            _metricas_periodica()
             espera = kw_campanha.intervalo_efetivo(cfg) * 60
             if not vigente:
                 espera = max(0.5, cfg.intervalo_minutos) * 60
@@ -304,6 +325,8 @@ def acao(nome: str) -> dict:
         return _rodar("Diagnostico", _diagnostico)
     if nome == "login":
         return _rodar("Login Mercado Livre", _login)
+    if nome == "metricas":
+        return _rodar("Metricas do portal", _metricas)
     if nome == "reativar":
         from kw_auto import Fila
         with Fila(_cfg().db_path) as fila:
@@ -465,7 +488,9 @@ def estado() -> dict:
     settings, cfg = _settings(), _cfg()
     st = kw_status(settings, cfg)
     with Fila(cfg.db_path) as fila:
-        pendentes = fila.pendentes(200) + fila.monitorando(100)
+        _pend = fila.pendentes(200)
+        pendentes = _pend + fila.monitorando(100)
+        _posicoes = {o.id: i + 1 for i, o in enumerate(_pend)}
     with _lock:
         atual = dict(_estado)
     return {
@@ -479,7 +504,8 @@ def estado() -> dict:
         "encomenda": _encomenda_estado(cfg),
         "campanha": _campanha_estado(cfg),
         "fila": [{
-            "id": o.id, "titulo": o.titulo, "preco": reais(o.preco),
+            "id": o.id, "posicao": _posicoes.get(o.id),
+            "titulo": o.titulo, "preco": reais(o.preco),
             "preco_antigo": reais(o.preco_antigo) if o.preco_antigo else "",
             "desconto": round(o.desconto), "nota": o.nota, "vendidos": o.vendidos,
             "tem_imagem": bool(o.imagem), "categoria": o.categoria or "",
@@ -1008,6 +1034,65 @@ def _ultimo_teste():
                           .read_text(encoding="utf-8"))
     except Exception:
         return None
+
+
+def metricas() -> dict:
+    """Snapshot do portal de afiliados + cruzamento com as postagens.
+
+    O portal diz o que clicou/vendeu; o banco diz o que o bot postou.
+    Cruzamento simples e honesto: postadas do ML por categoria/marca
+    ao lado das vendas por categoria do portal, e venda marcada como
+    postada_pelo_bot so quando o titulo casa com uma postada.
+    """
+    import kw_metricas
+    from kw_auto import Fila, categoria_diversidade, marca_diversidade
+    snapshot = kw_metricas.carregar_snapshot()
+    cfg = _cfg()
+    with Fila(cfg.db_path) as fila:
+        postadas = [o for o in fila._linhas("postada", 1000)
+                    if (o.loja or "mercadolivre") == "mercadolivre"]
+    por_categoria: dict[str, int] = {}
+    por_marca: dict[str, int] = {}
+    for oferta in postadas:
+        categoria = categoria_diversidade(oferta)
+        por_categoria[categoria] = por_categoria.get(categoria, 0) + 1
+        marca = marca_diversidade(oferta)
+        if marca:
+            por_marca[marca] = por_marca.get(marca, 0) + 1
+    titulos = [kw_metricas._sem_acento(o.titulo) for o in postadas]
+    vendas = []
+    for venda in snapshot.get("vendas") or []:
+        titulo = kw_metricas._sem_acento(
+            (venda.get("produto") or "").rstrip(".… "))
+        postada = bool(titulo) and any(
+            titulo in postado or postado.startswith(titulo[:40])
+            for postado in titulos)
+        vendas.append({**venda, "postada_pelo_bot": postada})
+    categorias_portal = {
+        kw_metricas._sem_acento(c.get("categoria") or ""): c
+        for c in snapshot.get("categorias") or []}
+    cruzamento = []
+    for categoria, total in sorted(por_categoria.items(),
+                                   key=lambda item: -item[1]):
+        portal = categorias_portal.get(kw_metricas._sem_acento(categoria))
+        cruzamento.append({
+            "categoria": categoria,
+            "postadas": total,
+            "unidades_vendidas": portal.get("unidades") if portal else None,
+            "ganho_estimado": portal.get("ganho_estimado") if portal else None,
+        })
+    return {
+        **snapshot,
+        "vendas": vendas,
+        "cruzamento": {
+            "postadas_ml_total": len(postadas),
+            "postadas_por_categoria": cruzamento,
+            "postadas_por_marca": [
+                {"marca": marca, "postadas": total}
+                for marca, total in sorted(por_marca.items(),
+                                           key=lambda item: -item[1])[:15]],
+        },
+    }
 
 
 def modulos() -> dict:
