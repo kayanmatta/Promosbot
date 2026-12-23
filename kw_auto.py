@@ -454,6 +454,9 @@ _TIPOS_PRODUTO = {
     "mascara capilar": ("mascara capilar", "máscara capilar", "mascara de hidratacao"),
     "esmalte": ("esmalte",),
     "base maquiagem": ("base facial", "base liquida", "base líquida"),
+    "racao pet": ("racao", "ração", "sache para gato", "sachê"),
+    "fralda": ("fralda",),
+    "pote": ("potes", "pote hermetico", "kit potes"),
 }
 
 
