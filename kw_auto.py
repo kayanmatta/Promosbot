@@ -2687,11 +2687,12 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
     # Wallaci (23/12): tentar a aba Cupons do ML primeiro -- produtos
     # de dentro dela ja sao participantes; busca por termo e reserva.
     try:
-        bruto_aba = scan_aba_cupons(page)
+        bruto_aba, resumo_aba = scan_aba_cupons(page)
         cartoes_aba, _ = cards_from_rows(
             bruto_aba, settings, limit=80, fonte_curada=True)
         log(f"Cupons: aba do ML leu {len(bruto_aba)} cartoes, "
-            f"{len(cartoes_aba)} produtos aproveitaveis.")
+            f"{len(cartoes_aba)} produtos aproveitaveis "
+            f"(cupons conferidos: {resumo_aba}).")
     except Exception as exc:
         if type(exc).__name__ == "StopPilot":
             raise

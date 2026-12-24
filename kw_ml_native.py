@@ -93,13 +93,68 @@ def _varrer_url(page, url, scrolls):
     return rows[:400] if isinstance(rows, list) else []
 
 
-def scan_aba_cupons(page, *, scrolls=6):
-    """Varre a aba Cupons do ML na sessao logada (Wallaci 23/12:
-    tentar produtos de dentro da aba, nao so busca por termo).
-    Retorna linhas brutas de cartao como as outras varreduras;
-    verificacao/login para tudo via guard()."""
-    return _varrer_url(
-        page, "https://www.mercadolivre.com.br/cupons", scrolls)
+def scan_aba_cupons(page, *, scrolls=6, max_cupons=5):
+    """Aba Cupons do ML (Wallaci 23/12): clica em Conferir dos
+    cupons que valem a pena (10%+) e le os produtos de dentro.
+    Aplicar nao clica (ativa cupom na conta); so Conferir.
+    Retorna (linhas_brutas, [(rotulo, qtd)])."""
+    visit(page, "https://www.mercadolivre.com.br/cupons")
+    page.wait_for_timeout(2000)
+    guard(page)
+    for _ in range(3):
+        page.mouse.wheel(0, 1300)
+        page.wait_for_timeout(600)
+        guard(page)
+    alvos = page.evaluate("""() => {
+      const out = [];
+      const els = [...document.querySelectorAll('a, button')];
+      for (const el of els) {
+        if ((el.textContent || '').trim() !== 'Conferir') continue;
+        let card = el;
+        for (let i = 0; i < 6 && card; i++) {
+          card = card.parentElement;
+          if (card && /% OFF/.test(card.textContent || '')) break;
+        }
+        const texto = (card?.textContent || '').replace(/\s+/g, ' ');
+        const m = texto.match(/(\d+)% OFF/);
+        out.push({pct: m ? parseInt(m[1]) : 0,
+                  rotulo: texto.slice(0, 60),
+                  href: el.href || ''});
+      }
+      return out;
+    }""")
+    alvos = [a for a in (alvos or []) if a.get("pct", 0) >= 10]
+    linhas, resumo = [], []
+    for alvo in alvos[:max_cupons]:
+        try:
+            if alvo.get("href"):
+                rows = _varrer_url(page, alvo["href"], 3)
+            else:
+                visit(page, "https://www.mercadolivre.com.br/cupons")
+                page.wait_for_timeout(1500)
+                guard(page)
+                botoes = page.get_by_text("Conferir", exact=True)
+                clicou = False
+                for i in range(min(botoes.count(), 30)):
+                    try:
+                        botoes.nth(i).click(timeout=4000)
+                        clicou = True
+                        break
+                    except Exception:
+                        continue
+                if not clicou:
+                    continue
+                page.wait_for_timeout(2000)
+                guard(page)
+                rows = page.evaluate(CARD_JS)
+                rows = rows[:400] if isinstance(rows, list) else []
+            linhas.extend(rows)
+            resumo.append((alvo.get("rotulo", ""), len(rows)))
+        except StopPilot:
+            raise
+        except Exception:
+            continue
+    return linhas, resumo
 
 
 def scan_abas_ofertas(page, *, scrolls_por_aba=None):
