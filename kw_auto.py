@@ -3958,6 +3958,31 @@ def aviso_campanha(settings, cfg: AutoConfig, *, manual: bool = False,
                 "texto": texto}
 
 
+_busca_bg = {"rodando": False}
+
+def _buscar_em_paralelo(settings, cfg, rodada, log):
+    """Busca no perfil proprio, sem travar a postagem (24/12)."""
+    if _busca_bg["rodando"]:
+        return
+    _busca_bg["rodando"] = True
+    def _rodar():
+        try:
+            from kw_ml_native import fechar_contexto, launch_context, pagina_unica, profile_lock
+            from playwright.sync_api import sync_playwright
+            with Fila(cfg.db_path) as fila_bg, profile_lock("busca"), sync_playwright() as pw:
+                ctx = launch_context(pw, perfil="busca")
+                try:
+                    buscar_e_enfileirar(pagina_unica(ctx), settings, cfg, fila_bg, rodada, log)
+                finally:
+                    fechar_contexto(ctx)
+        except Exception as exc:
+            log(f"Busca em paralelo falhou: {exc}")
+        finally:
+            _busca_bg["rodando"] = False
+    import threading
+    threading.Thread(target=_rodar, daemon=True, name="kw-busca").start()
+
+
 def ciclo(settings, cfg: AutoConfig, *, enviar_de_verdade: bool,
           quantas: int = 1, rodada: int | None = None, forcar_busca: bool = False,
           log=None) -> dict:
@@ -3996,9 +4021,11 @@ def ciclo(settings, cfg: AutoConfig, *, enviar_de_verdade: bool,
                 # nao pode travar a reposicao pra sempre (22/12, bot
                 # ativo sem postar desde as 09:45). No teste sem
                 # enviar, so busca se a fila estiver baixa/forcar.
-                if not prontas and (precisa_buscar or enviar_de_verdade):
-                    buscar_e_enfileirar(page, settings, cfg, fila, rodada, log)
+                if precisa_buscar and enviar_de_verdade:
+                    _buscar_em_paralelo(settings, cfg, rodada, log)
                     resumo["buscou"] = True
+                if not prontas and enviar_de_verdade and not _busca_bg["rodando"]:
+                    buscar_e_enfileirar(page, settings, cfg, fila, rodada, log)
                     prontas = preparar(page, settings, cfg, fila, quantas, log)
             finally:
                 fechar_contexto(ctx)

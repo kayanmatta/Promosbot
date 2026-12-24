@@ -1328,9 +1328,11 @@ def navegador_brave():
     return None
 
 
-def profile_path():
+def profile_path(perfil: str = ""):
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
     nome = "native-ml-brave" if navegador_brave() else "native-ml-edge"
+    if perfil:
+        nome = f"{nome}-{perfil}"
     return base / "KW-PROMOS" / nome
 
 
@@ -1546,10 +1548,10 @@ def generate_catalog_reference(page, card, settings):
 
 
 @contextmanager
-def profile_lock():
+def profile_lock(perfil: str = ""):
     """Serialize KW's own use, without deleting another process's profile."""
     from main import InstanceLock
-    lock = InstanceLock(profile_path().with_suffix(".lock"))
+    lock = InstanceLock(profile_path(perfil).with_suffix(".lock"))
     if not lock.acquire():
         raise StopPilot("perfil_kw_em_uso")
     try:
@@ -1646,14 +1648,14 @@ def pagina_unica(ctx):
     return paginas[0] if paginas else ctx.new_page()
 
 
-def launch_context(playwright, visivel: bool = False):
+def launch_context(playwright, visivel: bool = False, perfil: str = ""):
     _sem_restaurar_abas()
     brave = navegador_brave()
     opcoes = ({"executable_path": str(brave)} if brave
               else {"channel": "msedge"})
     try:
         ctx = playwright.chromium.launch_persistent_context(
-            str(profile_path()), headless=False,
+            str(profile_path(perfil)), headless=False,
             chromium_sandbox=True, **opcoes_janela(visivel), **opcoes)
         # Fecha abas restauradas extras e fica com UMA aba limpa.
         # Fechar todas mata a janela e o new_page seguinte falha.
