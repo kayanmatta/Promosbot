@@ -809,7 +809,7 @@ class AutoConfig:
     cupom_teste_cache_horas: float = 6.0
     # Sem validade escrita, cupom vive 48h da ultima vez visto.
     cupom_sem_validade_horas: float = 48.0
-    usar_buscas_catalogo: bool = True
+    usar_buscas_catalogo: bool = False  # teste 23/12: sem palavras-chave/catalogo
     # Buscas editadas no painel (Configuracoes): lista de termos que
     # SUBSTITUI o SEARCH_QUERIES do .env sem tocar no .env.
     # None = usa o .env; [] = nenhuma busca por termo.
