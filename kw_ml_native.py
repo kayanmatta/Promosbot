@@ -98,8 +98,13 @@ def scan_aba_cupons(page, *, scrolls=6, max_cupons=5):
     cupons que valem a pena (6%+, Wallaci: cupom de mercado) e le os produtos de dentro.
     Aplicar pode clicar (Wallaci 23/12: conferir so aparece depois).
     Retorna (linhas_brutas, [(rotulo, qtd)])."""
-    visit(page, "https://www.mercadolivre.com.br/cupons")
+    # Cupons Liquida (campanha, Wallaci 24/12): tenta a pagina da
+    # campanha primeiro; se nao tiver cupom, cai na aba comum.
+    visit(page, "https://www.mercadolivre.com.br/cupons/liquida")
     page.wait_for_timeout(2000)
+    if "liquida" not in (page.url or "").lower():
+        visit(page, "https://www.mercadolivre.com.br/cupons")
+        page.wait_for_timeout(2000)
     guard(page)
     for _ in range(3):
         page.mouse.wheel(0, 1300)
