@@ -2720,7 +2720,7 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
                  "mercado", "supermercado", "beleza", "saude",
                  "cuidado", "casa", "moveis", "cozinha")
         cartoes = sorted(cartoes, key=lambda c: 0 if any(
-            k in _norm(str(getattr(c, "titulo", ""))) for k in _pref)
+            k in _normalizar(str(getattr(c, "titulo", ""))) for k in _pref)
             else 1)
         for cartao in cartoes:
             if novas >= 3:
@@ -2749,7 +2749,7 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
             if total_pct < 25:
                 continue
             _cat = categoria_diversidade(oferta)
-            _tit = _norm(oferta.titulo)
+            _tit = _normalizar(oferta.titulo)
             _casa = _cat in ("Cozinha", "Eletroportáteis",
                              "Eletrodomésticos grandes", "Móveis",
                              "Utilidades", "Limpeza doméstica") or \
