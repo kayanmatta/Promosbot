@@ -29,7 +29,7 @@ CAMPOS = ("intervalo_minutos", "hora_inicio", "hora_fim", "desconto_min",
           "campanha_hora_inicio", "campanha_hora_fim", "campanha_avisos",
           "campanha_aviso_intervalo_minutos",
           "campanha_aviso_desconto_min", "campanha_aviso_valor_min",
-          "buscas_editadas", "cupons_ativos")
+          "buscas_editadas", "cupons_ativos", "usar_buscas_catalogo")
 
 _estado = {"rodando": None, "loop_ligado": False, "ultimo_resultado": "", "log": []}
 _lock = threading.Lock()
