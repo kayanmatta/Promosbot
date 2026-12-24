@@ -2756,6 +2756,11 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
                 any(k in _tit for k in ("panela eletrica",
                     "panela de arroz", "air fryer", "airfryer",
                     "fritadeira"))
+            _panela_air = any(k in _tit for k in (
+                "panela eletrica", "panela de arroz", "air fryer",
+                "airfryer", "fritadeira"))
+            if _panela_air and total_pct < 50:
+                continue
             if _casa and total_pct < 40:
                 continue
             if not cupom.compativel(
