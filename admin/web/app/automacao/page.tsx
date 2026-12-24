@@ -9,7 +9,7 @@ import './automation.css'
 export default function Automation(){
   const {kw,msg,setMsg,load,post,ocupado}=useKwMotor()
   const [confirmando,setConfirmando]=useState<{nome:string;texto:string}|null>(null)
-  const [filtroFila,setFiltroFila]=useState<'todas'|'grupos'|'busca'>('todas')
+  const [filtroFila,setFiltroFila]=useState<'todas'|'grupos'|'busca'|'cupom'>('todas')
   async function ofertaAcao(id:number,acao:'aprovar'|'testar'|'recusar',titulo:string){
     if(acao==='aprovar'&&!window.confirm('Aprovar e postar agora no grupo?\n\n'+titulo))return
     setMsg(acao==='aprovar'?'Aprovando e postando…':acao==='testar'?'Testando sem enviar (revalida e testa o cupom)…':'Recusando…')
@@ -65,8 +65,9 @@ export default function Automation(){
         <button type="button" onClick={()=>setFiltroFila('todas')} style={{fontWeight:filtroFila==='todas'?700:400}}>Todas ({kw.fila.length})</button>
         <button type="button" onClick={()=>setFiltroFila('grupos')} style={{fontWeight:filtroFila==='grupos'?700:400}}>👥 Dos grupos ({kw.fila.filter(o=>o.fonte_grupo).length})</button>
         <button type="button" onClick={()=>setFiltroFila('busca')} style={{fontWeight:filtroFila==='busca'?700:400}}>🔎 Busca própria ({kw.fila.filter(o=>!o.fonte_grupo).length})</button>
+        <button type="button" onClick={()=>setFiltroFila('cupom')} style={{fontWeight:filtroFila==='cupom'?700:400}}>🎟️ Produtos com cupom ({kw.fila.filter(o=>o.cupom||(o.fonte_encomenda||'').startsWith('cupom')).length})</button>
       </span>
-      {kw.fila.filter(o=>filtroFila==='todas'||(filtroFila==='grupos'?!!o.fonte_grupo:!o.fonte_grupo)).length===0?<p>Nada aqui nesse filtro.</p>:kw.fila.filter(o=>filtroFila==='todas'||(filtroFila==='grupos'?!!o.fonte_grupo:!o.fonte_grupo)).map(o=>
+      {kw.fila.filter(o=>filtroFila==='todas'||(filtroFila==='grupos'?!!o.fonte_grupo:filtroFila==='cupom'?!!(o.cupom||(o.fonte_encomenda||'').startsWith('cupom')):!o.fonte_grupo)).length===0?<p>Nada aqui nesse filtro.</p>:kw.fila.filter(o=>filtroFila==='todas'||(filtroFila==='grupos'?!!o.fonte_grupo:filtroFila==='cupom'?!!(o.cupom||(o.fonte_encomenda||'').startsWith('cupom')):!o.fonte_grupo)).map(o=>
         <div className="kw-oferta" key={o.id}>
           {o.tem_imagem&&<img src={'/api/kw-auto/image/'+o.id} alt="" width={52} height={52}/>}
           <div><b>{o.posicao?o.posicao+'º a sair · ':''}{o.titulo}</b>{o.status==='monitorando'&&<span className="kw-chip">⏳ esperando a vez (já postou parecido; volta se cair 15% ou em 7 dias)</span>}<br/>
