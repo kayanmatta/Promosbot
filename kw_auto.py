@@ -2739,7 +2739,9 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
             # corte que zerava a busca por cupom. Nota, vendidos,
             # score e desconto total continuam segurando a qualidade.
             avaliacao = avaliar_curadoria(oferta, cfg)
-            if avaliacao["total"] < 55:
+            _elim = avaliacao.get("eliminatorios") or []
+            if avaliacao["total"] < 55 and not (
+                    _elim == ["panela_eletrica_bloqueada"]):
                 continue
             desconto_cupom = cupom.desconto_para(oferta.preco)
             total_pct = oferta.desconto + (
