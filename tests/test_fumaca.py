@@ -15,6 +15,8 @@ def test_sem_nomes_indefinidos():
                 for a in no.names: definidos.add(a.asname or a.name)
             elif isinstance(no, ast.arg):
                 definidos.add(no.arg)
+            elif isinstance(no, ast.ExceptHandler) and no.name:
+                definidos.add(no.name)
             elif isinstance(no, ast.Name) and isinstance(no.ctx, ast.Store):
                 definidos.add(no.id)
         usados = {no.id for no in ast.walk(arvore)
