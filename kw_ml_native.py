@@ -96,7 +96,7 @@ def _varrer_url(page, url, scrolls):
 def scan_aba_cupons(page, *, scrolls=6, max_cupons=5):
     """Aba Cupons do ML (Wallaci 23/12): clica em Conferir dos
     cupons que valem a pena (10%+) e le os produtos de dentro.
-    Aplicar nao clica (ativa cupom na conta); so Conferir.
+    Aplicar pode clicar (Wallaci 23/12: conferir so aparece depois).
     Retorna (linhas_brutas, [(rotulo, qtd)])."""
     visit(page, "https://www.mercadolivre.com.br/cupons")
     page.wait_for_timeout(2000)
@@ -109,7 +109,8 @@ def scan_aba_cupons(page, *, scrolls=6, max_cupons=5):
       const out = [];
       const els = [...document.querySelectorAll('a, button')];
       for (const el of els) {
-        if ((el.textContent || '').trim() !== 'Conferir') continue;
+        const rot = (el.textContent || '').trim();
+        if (rot !== 'Conferir' && rot !== 'Aplicar') continue;
         let card = el;
         for (let i = 0; i < 6 && card; i++) {
           card = card.parentElement;
@@ -119,7 +120,7 @@ def scan_aba_cupons(page, *, scrolls=6, max_cupons=5):
         const m = texto.match(/(\d+)% OFF/);
         out.push({pct: m ? parseInt(m[1]) : 0,
                   rotulo: texto.slice(0, 60),
-                  href: el.href || ''});
+                  href: el.href || '', botao: rot});
       }
       return out;
     }""")
@@ -133,7 +134,8 @@ def scan_aba_cupons(page, *, scrolls=6, max_cupons=5):
                 visit(page, "https://www.mercadolivre.com.br/cupons")
                 page.wait_for_timeout(1500)
                 guard(page)
-                botoes = page.get_by_text("Conferir", exact=True)
+                botoes = page.get_by_text(
+                    alvo.get("botao") or "Conferir", exact=True)
                 clicou = False
                 for i in range(min(botoes.count(), 30)):
                     try:
