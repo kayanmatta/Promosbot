@@ -2940,7 +2940,7 @@ def _preparar_amazon(page, settings, cfg, oferta: Oferta, log,
         page.wait_for_timeout(2000)
         dados = page.evaluate("""() => ({
           preco: document.querySelector('#corePrice_feature_div .a-price .a-offscreen, #priceblock_ourprice, .a-price .a-offscreen')?.textContent || '',
-          antigo: document.querySelector('.basisPrice .a-offscreen, #corePrice_feature_div .a-text-price .a-offscreen')?.textContent || '',
+          antigo: document.querySelector('.basisPrice .a-offscreen, #corePrice_feature_div .a-text-price .a-offscreen, .a-price.a-text-price .a-offscreen, [data-a-strike="true"] .a-offscreen, #listPrice, .priceBlockStrikePriceString, #corePriceDisplay_desktop_feature_div .a-text-price .a-offscreen, #apex_desktop .a-text-price .a-offscreen')?.textContent || ((document.body?.innerText || '').match(/De:\s*(R\$\s*[\d.]+,\d{2})/)?.[1] || ''),
           imagem: document.querySelector('#landingImage')?.getAttribute('data-old-hires') || document.querySelector('#landingImage')?.src || document.querySelector('meta[property="og:image"]')?.content || '',
           imagens: [...document.querySelectorAll('#altImages img, #imageBlock img, #landingImage')].map(e => e.getAttribute('data-old-hires') || e.src || '').filter(u => u.includes('amazon')),
           texto: [document.querySelector('#mir-layout-DELIVERY_BLOCK')?.innerText || '',

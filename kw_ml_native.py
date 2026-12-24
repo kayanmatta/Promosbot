@@ -645,7 +645,10 @@ PRODUCT_PRICE_JS = r'''() => {
   const previous = distinct([...document.querySelectorAll(
     '.ui-pdp-price__original-value .andes-money-amount, ' +
     '.ui-pdp-price .andes-money-amount--previous, ' +
-    '.ui-pdp-price s.andes-money-amount, .ui-pdp-price del.andes-money-amount'
+    '.andes-money-amount--previous, ' +
+    '[class*="original-value"] .andes-money-amount, ' +
+    '.ui-pdp-price s.andes-money-amount, .ui-pdp-price del.andes-money-amount, ' +
+    's .andes-money-amount, del .andes-money-amount'
   )]);
   function fromText(raw) {
     if (!raw) return null;

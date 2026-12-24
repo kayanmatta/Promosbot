@@ -178,6 +178,11 @@ def parse_oferta_grupo(texto: str) -> OfertaGrupo | None:
         # regra de desconto minimo decide (nao inventa preco antigo).
         if len(precos) == 1:
             preco = precos[0]
+        elif len(precos) >= 2:
+            # Dois precos sem de/por: maior e o antigo, menor o atual.
+            preco_antigo, preco = max(precos), min(precos)
+            if preco_antigo <= preco:
+                preco_antigo = None
     if not preco:
         return None
 
