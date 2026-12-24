@@ -3318,6 +3318,14 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
     prontas: list[Oferta] = []
     tentadas = 0
     candidatas = fila.pendentes(200)
+    if somente_id is None:
+        # Wallaci (23/12): produto com cupom nao posta no
+        # automatico por enquanto, so observar na esteira.
+        # Aprovacao manual (somente_id) continua postando.
+        candidatas = [o for o in candidatas if not (
+            getattr(o, "cupom", None) or str(
+                getattr(o, "fonte_encomenda", "") or ""
+            ).startswith("cupom"))]
     if somente_id is None and kw_entrega is not None \
             and kw_entrega.filtro_entrega_ativo(cfg):
         # Prioridade de postagem: prazo ja comprovado primeiro; quem
