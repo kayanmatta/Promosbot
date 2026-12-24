@@ -792,7 +792,7 @@ class AutoConfig:
     limite_dia: int = 0  # 0 = sem limite
     paginas: int = 7  # ofertas + ate 6 buscas, em rodizio
     limite_scan: int = 240  # candidatos por varredura (ofertas e diversa)
-    scrolls_ofertas: int = 6  # aba "Todas as ofertas" carrega mais cartoes
+    scrolls_ofertas: int = 3  # aba "Todas as ofertas" carrega mais cartoes
     abas_ofertas: bool = True  # relampago + imbatíveis + todas
     usar_hub: bool = True  # hub de afiliados (Produtos selecionados)
     scrolls_hub: int = 4
@@ -805,7 +805,7 @@ class AutoConfig:
     # Interruptor geral de cupom (Wallaci 22/12: pausar cupom sem
     # parar o automatico). Desligado: nao busca por cupom, nao
     # testa no carrinho e nao anuncia codigo nenhum.
-    cupons_ativos: bool = True
+    cupons_ativos: bool = False  # Wallaci 24/12: nao postar com cupom
     cupom_teste_cache_horas: float = 6.0
     # Sem validade escrita, cupom vive 48h da ultima vez visto.
     cupom_sem_validade_horas: float = 48.0
@@ -2796,9 +2796,9 @@ def buscar_e_enfileirar(page, settings, cfg: AutoConfig, fila: Fila,
                    if str(b).strip()]
         # Wallaci (23/12): categorias amplas em rotacao, 6 por
         # busca, para nao repetir nem pesar.
-        if len(_buscas) > 6:
-            _ini = (rodada * 6) % len(_buscas)
-            _buscas = (_buscas + _buscas)[_ini:_ini + 6]
+        if len(_buscas) > 3:
+            _ini = (rodada * 3) % len(_buscas)
+            _buscas = (_buscas + _buscas)[_ini:_ini + 3]
             log(f"Categorias da rodada: {', '.join(_buscas)}.")
         settings = _settings_com_buscas(settings, _buscas)
     teto_poda = getattr(cfg, "max_pendentes_categoria", 0)
