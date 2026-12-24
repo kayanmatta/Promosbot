@@ -2792,9 +2792,15 @@ def buscar_e_enfileirar(page, settings, cfg: AutoConfig, fila: Fila,
     if rodada is None:
         rodada = fila.proxima_rodada_busca()
     if getattr(cfg, "buscas_editadas", None) is not None:
-        settings = _settings_com_buscas(
-            settings, [str(b).strip() for b in cfg.buscas_editadas
-                       if str(b).strip()])
+        _buscas = [str(b).strip() for b in cfg.buscas_editadas
+                   if str(b).strip()]
+        # Wallaci (23/12): categorias amplas em rotacao, 6 por
+        # busca, para nao repetir nem pesar.
+        if len(_buscas) > 6:
+            _ini = (rodada * 6) % len(_buscas)
+            _buscas = (_buscas + _buscas)[_ini:_ini + 6]
+            log(f"Categorias da rodada: {', '.join(_buscas)}.")
+        settings = _settings_com_buscas(settings, _buscas)
     teto_poda = getattr(cfg, "max_pendentes_categoria", 0)
     if _modo_cinco_abas(cfg) and teto_poda:
         teto_poda = max(teto_poda, 10)
