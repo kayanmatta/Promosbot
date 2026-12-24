@@ -380,6 +380,8 @@ def create_app(auth=None, reports=None, discovery=None, *, port=8443, ml_env=Non
         try:
             return dict(kw_auto_admin.estado(), admin=actor)
         except Exception:
+            import traceback
+            traceback.print_exc()
             raise HTTPException(503, "Motor KW indisponível") from None
 
     @api.post("/api/kw-auto/action")
@@ -432,6 +434,19 @@ def create_app(auth=None, reports=None, discovery=None, *, port=8443, ml_env=Non
             return dict(kw_auto_admin.modulos(), admin=actor)
         except Exception:
             raise HTTPException(503, "Motor KW indisponível") from None
+
+    @api.get("/api/kw-auto/metricas")
+    def kw_auto_metricas(request: Request):
+        actor = access(request, "dashboard")
+        try:
+            return dict(kw_auto_admin.metricas(), admin=actor)
+        except Exception:
+            raise HTTPException(503, "Métricas indisponíveis") from None
+
+    @api.post("/api/kw-auto/metricas/atualizar")
+    def kw_auto_metricas_atualizar(request: Request):
+        access(request, "kw_auto_metricas")
+        return kw_auto_admin.acao("metricas")
 
     @api.post("/api/kw-auto/recusar")
     def kw_auto_recusar(request: Request, data: KwAutoRecusar):

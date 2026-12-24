@@ -566,13 +566,13 @@ def _curadoria_resumo(o) -> dict:
               "criterios": getattr(o, "criterios_curadoria", None) or {},
               "desconto_min_categoria": None}
     return {
-        "score": av["total"],
-        "estado_curadoria": av["estado"],
-        "faixa_curadoria": av["faixa"],
-        "prioridade_curadoria": av["prioridade"],
-        "score_minimo": av["score_minimo"],
-        "criterios_curadoria": av["criterios"],
-        "desconto_min_categoria": av["desconto_min_categoria"],
+        "score": av.get("total"),
+        "estado_curadoria": av.get("estado"),
+        "faixa_curadoria": av.get("faixa"),
+        "prioridade_curadoria": av.get("prioridade"),
+        "score_minimo": av.get("score_minimo"),
+        "criterios_curadoria": av.get("criterios"),
+        "desconto_min_categoria": av.get("desconto_min_categoria"),
     }
 
 
