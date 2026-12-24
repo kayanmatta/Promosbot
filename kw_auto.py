@@ -2675,8 +2675,8 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
         elif c.escopo_tipo == "produto":
             termo = c.produto_titulo
         # Wallaci (23/12): so cupom que realmente vale a pena --
-        # 10%+ ou R$ 30+ de desconto; cupomzinho nao ganha busca.
-        vale = (c.percentual or 0) >= 10 or (c.valor or 0) >= 30
+        # 6%+ ou R$ 30+ (Wallaci: cupom de mercado 6% tem produto bom).
+        vale = (c.percentual or 0) >= 6 or (c.valor or 0) >= 30
         if termo and vale and len(str(termo).split()) >= 1:
             buscaveis.append((c, " ".join(str(termo).split())[:60]))
     if not buscaveis:

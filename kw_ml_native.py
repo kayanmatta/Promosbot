@@ -95,7 +95,7 @@ def _varrer_url(page, url, scrolls):
 
 def scan_aba_cupons(page, *, scrolls=6, max_cupons=5):
     """Aba Cupons do ML (Wallaci 23/12): clica em Conferir dos
-    cupons que valem a pena (10%+) e le os produtos de dentro.
+    cupons que valem a pena (6%+, Wallaci: cupom de mercado) e le os produtos de dentro.
     Aplicar pode clicar (Wallaci 23/12: conferir so aparece depois).
     Retorna (linhas_brutas, [(rotulo, qtd)])."""
     visit(page, "https://www.mercadolivre.com.br/cupons")
@@ -124,7 +124,7 @@ def scan_aba_cupons(page, *, scrolls=6, max_cupons=5):
       }
       return out;
     }""")
-    alvos = [a for a in (alvos or []) if a.get("pct", 0) >= 10]
+    alvos = [a for a in (alvos or []) if a.get("pct", 0) >= 6]
     linhas, resumo = [], []
     for alvo in alvos[:max_cupons]:
         try:
