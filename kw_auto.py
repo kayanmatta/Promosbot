@@ -3520,6 +3520,14 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
                       f"{reais(preco_anunciado_grupo)}. Nao postei; "
                       "tentando a proxima.")
                 continue
+            if not oferta.imagem:
+                # Wallaci (23/12): post sem imagem nao sai.
+                oferta.status = "recusada"
+                oferta.ultimo_erro = "sem_imagem"
+                fila.atualizar(oferta)
+                log(f"Pulando '{oferta.titulo[:60]}': sem imagem "
+                    "do produto. Nao postei; tentando a proxima.")
+                continue
             fila.atualizar(oferta)  # link guardado antes de enviar
             if de_grupo:
                 log(f"Oferta do grupo pronta: '{oferta.titulo[:60]}' "
