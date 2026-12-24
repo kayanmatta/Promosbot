@@ -1078,9 +1078,22 @@ def _mesmo_produto(a_id, a_titulo, a_imagem, b_id, b_titulo, b_imagem) -> str | 
     # Mesmo modelo (PAF15C, G403...) em anuncios diferentes = mesmo
     # produto, mesmo com titulo bem diferente (23/12, fritadeira 2x).
     def _modelos(tokens):
-        return {t for t in tokens if len(t) >= 4
-                and any(c.isalpha() for c in t)
-                and any(c.isdigit() for c in t)}
+        # Volume/medida nao e modelo: 100ml casava perfume com
+        # protetor solar (23/12). Modelo de verdade mistura
+        # letras e numeros sem ser unidade.
+        unidades = ("ml", "l", "g", "kg", "cm", "mm", "m", "w",
+                    "v", "hz", "fps", "un", "pcs", "pol")
+        def _modelo(t):
+            if len(t) < 4 or not any(c.isalpha() for c in t) \
+                    or not any(c.isdigit() for c in t):
+                return False
+            if any(t.endswith(u) and t[:-len(u)].isdigit()
+                   for u in unidades):
+                return False
+            if t.startswith("fps") and t[3:].isdigit():
+                return False
+            return sum(c.isalpha() for c in t) >= 2
+        return {t for t in tokens if _modelo(t)}
     if _modelos(ta) & _modelos(tb):
         return "modelo"
     if ta and tb:
