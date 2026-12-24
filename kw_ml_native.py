@@ -148,6 +148,19 @@ def scan_aba_cupons(page, *, scrolls=6, max_cupons=5):
                     continue
                 page.wait_for_timeout(2000)
                 guard(page)
+                if alvo.get("botao") == "Aplicar":
+                    # Conferir so aparece depois de aplicar.
+                    conferir = page.get_by_text("Conferir", exact=True)
+                    for i in range(min(conferir.count(), 30)):
+                        try:
+                            conferir.nth(i).click(timeout=4000)
+                            page.wait_for_timeout(2000)
+                            guard(page)
+                            break
+                        except StopPilot:
+                            raise
+                        except Exception:
+                            continue
                 rows = page.evaluate(CARD_JS)
                 rows = rows[:400] if isinstance(rows, list) else []
             linhas.extend(rows)
