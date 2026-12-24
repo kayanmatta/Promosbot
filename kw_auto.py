@@ -2733,20 +2733,20 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
                 continue
             if oferta.nota is None or oferta.nota < max(cfg.nota_min, 4.3):
                 continue
-            if oferta.vendidos is None or oferta.vendidos < 100:
+            if oferta.vendidos is None or oferta.vendidos < 50:
                 continue
             # Marca com nome saiu do rigor (Wallaci 22/12): era o
             # corte que zerava a busca por cupom. Nota, vendidos,
             # score e desconto total continuam segurando a qualidade.
             avaliacao = avaliar_curadoria(oferta, cfg)
             _elim = avaliacao.get("eliminatorios") or []
-            if avaliacao["total"] < 55 and not (
+            if avaliacao["total"] < 45 and not (
                     _elim == ["panela_eletrica_bloqueada"]):
                 continue
             desconto_cupom = cupom.desconto_para(oferta.preco)
             total_pct = oferta.desconto + (
                 desconto_cupom / oferta.preco * 100 if desconto_cupom else 0)
-            if total_pct < 25:
+            if total_pct < 20:
                 continue
             _cat = categoria_diversidade(oferta)
             _tit = _normalizar(oferta.titulo)
@@ -2761,7 +2761,7 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
                 "airfryer", "fritadeira"))
             if _panela_air and total_pct < 50:
                 continue
-            if _casa and total_pct < 40:
+            if _casa and total_pct < 35:
                 continue
             if not cupom.compativel(
                     oferta.preco, ttl_horas=cfg.cupom_sem_validade_horas,
