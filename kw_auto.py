@@ -2713,6 +2713,15 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
                 f"({type(exc).__name__}); seguindo.")
             continue
         novas = 0
+        # Wallaci (23/12): cupom com preferencia para eletronicos,
+        # supermercado, beleza, saude e casa; casa so desconto
+        # muito bom. Ordena preferidos primeiro.
+        _pref = ("eletron", "informatica", "smartphone", "perifer",
+                 "mercado", "supermercado", "beleza", "saude",
+                 "cuidado", "casa", "moveis", "cozinha")
+        cartoes = sorted(cartoes, key=lambda c: 0 if any(
+            k in _norm(str(getattr(c, "titulo", ""))) for k in _pref)
+            else 1)
         for cartao in cartoes:
             if novas >= 3:
                 break
@@ -2736,6 +2745,16 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
             total_pct = oferta.desconto + (
                 desconto_cupom / oferta.preco * 100 if desconto_cupom else 0)
             if total_pct < 25:
+                continue
+            _cat = categoria_diversidade(oferta)
+            _tit = _norm(oferta.titulo)
+            _casa = _cat in ("Cozinha", "Eletroportáteis",
+                             "Eletrodomésticos grandes", "Móveis",
+                             "Utilidades", "Limpeza doméstica") or \
+                any(k in _tit for k in ("panela eletrica",
+                    "panela de arroz", "air fryer", "airfryer",
+                    "fritadeira"))
+            if _casa and total_pct < 40:
                 continue
             if not cupom.compativel(
                     oferta.preco, ttl_horas=cfg.cupom_sem_validade_horas,
