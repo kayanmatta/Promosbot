@@ -93,6 +93,15 @@ def _varrer_url(page, url, scrolls):
     return rows[:400] if isinstance(rows, list) else []
 
 
+def scan_aba_cupons(page, *, scrolls=6):
+    """Varre a aba Cupons do ML na sessao logada (Wallaci 23/12:
+    tentar produtos de dentro da aba, nao so busca por termo).
+    Retorna linhas brutas de cartao como as outras varreduras;
+    verificacao/login para tudo via guard()."""
+    return _varrer_url(
+        page, "https://www.mercadolivre.com.br/cupons", scrolls)
+
+
 def scan_abas_ofertas(page, *, scrolls_por_aba=None):
     """Varre as 3 abas de /ofertas na sessao existente, como usuario.
 

@@ -2670,13 +2670,30 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
         log("Cupons: nenhum cupom ativo com escopo buscavel "
             "(categoria/marca/loja/produto) para procurar produto.")
         return
-    from kw_ml_native import cards_from_rows, scan
+    from kw_ml_native import cards_from_rows, scan, scan_aba_cupons
+    # Wallaci (23/12): tentar a aba Cupons do ML primeiro -- produtos
+    # de dentro dela ja sao participantes; busca por termo e reserva.
+    try:
+        bruto_aba = scan_aba_cupons(page)
+        cartoes_aba, _ = cards_from_rows(
+            bruto_aba, settings, limit=80, fonte_curada=True)
+        log(f"Cupons: aba do ML leu {len(bruto_aba)} cartoes, "
+            f"{len(cartoes_aba)} produtos aproveitaveis.")
+    except Exception as exc:
+        if type(exc).__name__ == "StopPilot":
+            raise
+        cartoes_aba = []
+        log(f"Cupons: aba do ML nao leu ({type(exc).__name__}); "
+            "seguindo pela busca por termo.")
     for cupom, termo in buscaveis[:5]:
         try:
-            bruto, _ = scan(page, _settings_com_buscas(settings, [termo]),
-                            pages=1, incluir_ofertas=False)
-            cartoes, _leitura = cards_from_rows(
-                bruto, settings, limit=40, fonte_curada=True)
+            if cartoes_aba:
+                cartoes = cartoes_aba
+            else:
+                bruto, _ = scan(page, _settings_com_buscas(settings, [termo]),
+                                pages=1, incluir_ofertas=False)
+                cartoes, _leitura = cards_from_rows(
+                    bruto, settings, limit=40, fonte_curada=True)
         except Exception as exc:
             log(f"Cupom {cupom.codigo}: busca '{termo}' falhou "
                 f"({type(exc).__name__}); seguindo.")
