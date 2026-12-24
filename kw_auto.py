@@ -796,7 +796,7 @@ class AutoConfig:
     abas_ofertas: bool = True  # relampago + imbatíveis + todas
     usar_hub: bool = True  # hub de afiliados (Produtos selecionados)
     scrolls_hub: int = 4
-    repor_abaixo_de: int = 5
+    repor_abaixo_de: int = 25
     max_tentativas: int = 3
     validade_horas: float = 12.0
     revalidar_preco: bool = True
@@ -3348,7 +3348,7 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
     for oferta in candidatas:
         # Falha numa oferta (grupo ou nao) nao trava o ciclo: tenta a
         # proxima, com teto generoso de tentativas por ciclo.
-        if len(prontas) >= quantas or tentadas >= quantas + 20:
+        if len(prontas) >= quantas or tentadas >= quantas + 40:
             break
         # Repetido ja na fila (outra fonte entrou antes de postar, ou
         # postou neste ciclo): sai sem consumir a tentativa e o ciclo
