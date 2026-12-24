@@ -600,6 +600,9 @@ def avaliar_curadoria(o: "Oferta", cfg=None, cupons=None,
         eliminatorios.append("teclado_nao_mecanico_bloqueado")
     if "mouse" in texto and not any(m in texto for m in _MARCAS_MOUSE_GAMER):
         eliminatorios.append("mouse_sem_marca_gamer_bloqueado")
+    # Wallaci (23/12): panela eletrica nao precisa -- repetiu demais.
+    if "panela eletrica" in texto or "panela de arroz" in texto:
+        eliminatorios.append("panela_eletrica_bloqueada")
     generico = any(t in texto for t in _TERMOS_GENERICOS)
     acessorio_generico = any(t in texto for t in _TERMOS_ACESSORIO_GENERICO)
     if acessorio_generico and not marca and not marca_pref:
