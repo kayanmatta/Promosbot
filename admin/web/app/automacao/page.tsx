@@ -9,6 +9,7 @@ import './automation.css'
 export default function Automation(){
   const {kw,msg,setMsg,load,post,ocupado}=useKwMotor()
   const [confirmando,setConfirmando]=useState<{nome:string;texto:string}|null>(null)
+  const [filtroFila,setFiltroFila]=useState<'todas'|'grupos'|'busca'>('todas')
   async function ofertaAcao(id:number,acao:'aprovar'|'testar'|'recusar',titulo:string){
     if(acao==='aprovar'&&!window.confirm('Aprovar e postar agora no grupo?\n\n'+titulo))return
     setMsg(acao==='aprovar'?'Aprovando e postando…':acao==='testar'?'Testando sem enviar (revalida e testa o cupom)…':'Recusando…')
@@ -60,7 +61,12 @@ export default function Automation(){
         <button type="button" style={{marginTop:10}} onClick={()=>{setConfirmando(null);setMsg('Cancelado — nada foi feito.')}}>Cancelar</button>
       </div>}
       <h2>Esteira de ofertas ({kw.fila.length})</h2><p>Na ordem em que vão sair: o 1º é o próximo post. Monitorando fica no fim.</p>
-      {kw.fila.length===0?<p>Fila vazia. Clique em Buscar ofertas.</p>:kw.fila.map(o=>
+      <span style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:10}}>
+        <button type="button" onClick={()=>setFiltroFila('todas')} style={{fontWeight:filtroFila==='todas'?700:400}}>Todas ({kw.fila.length})</button>
+        <button type="button" onClick={()=>setFiltroFila('grupos')} style={{fontWeight:filtroFila==='grupos'?700:400}}>👥 Dos grupos ({kw.fila.filter(o=>o.fonte_grupo).length})</button>
+        <button type="button" onClick={()=>setFiltroFila('busca')} style={{fontWeight:filtroFila==='busca'?700:400}}>🔎 Busca própria ({kw.fila.filter(o=>!o.fonte_grupo).length})</button>
+      </span>
+      {kw.fila.filter(o=>filtroFila==='todas'||(filtroFila==='grupos'?!!o.fonte_grupo:!o.fonte_grupo)).length===0?<p>Nada aqui nesse filtro.</p>:kw.fila.filter(o=>filtroFila==='todas'||(filtroFila==='grupos'?!!o.fonte_grupo:!o.fonte_grupo)).map(o=>
         <div className="kw-oferta" key={o.id}>
           {o.tem_imagem&&<img src={'/api/kw-auto/image/'+o.id} alt="" width={52} height={52}/>}
           <div><b>{o.posicao?o.posicao+'º a sair · ':''}{o.titulo}</b>{o.status==='monitorando'&&<span className="kw-chip">👀 monitorando (só posta se o preço cair)</span>}<br/>
