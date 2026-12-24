@@ -797,7 +797,7 @@ class AutoConfig:
     usar_hub: bool = True  # hub de afiliados (Produtos selecionados)
     scrolls_hub: int = 4
     repor_abaixo_de: int = 25
-    max_tentativas: int = 3
+    max_tentativas: int = 2
     validade_horas: float = 12.0
     revalidar_preco: bool = True
     # Teste de cupom no carrinho antes de postar (so o cupom do post, ML).
