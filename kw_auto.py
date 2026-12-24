@@ -2729,18 +2729,18 @@ def _buscar_por_cupons(page, settings, cfg, fila, log, contagens) -> None:
             # Rigor do cupom (Wallaci 22/12): cupom nao e desculpa
             # para produto fraco. Marca com nome, nota comprovada,
             # vendidos de verdade e score fora do "Descartar".
-            if not oferta.preco or oferta.desconto < cfg.desconto_min:
+            if not oferta.preco or oferta.desconto < 5:
                 continue
-            if oferta.nota is None or oferta.nota < max(cfg.nota_min, 4.3):
+            if oferta.nota is None or oferta.nota < 4.0:
                 continue
-            if oferta.vendidos is None or oferta.vendidos < 50:
+            if oferta.vendidos is None or oferta.vendidos < 20:
                 continue
             # Marca com nome saiu do rigor (Wallaci 22/12): era o
             # corte que zerava a busca por cupom. Nota, vendidos,
             # score e desconto total continuam segurando a qualidade.
             avaliacao = avaliar_curadoria(oferta, cfg)
             _elim = avaliacao.get("eliminatorios") or []
-            if avaliacao["total"] < 45 and not (
+            if avaliacao["total"] < 35 and not (
                     _elim == ["panela_eletrica_bloqueada"]):
                 continue
             desconto_cupom = cupom.desconto_para(oferta.preco)
