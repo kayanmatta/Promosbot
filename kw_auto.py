@@ -1670,7 +1670,11 @@ class Fila:
         agora = time.time() if agora is None else agora
         corte = agora - validade_horas * 3600
         corte_grupo = agora - validade_grupo_horas * 3600
-        velhas = [o for o in self.pendentes(500)
+        # Varre a fila inteira, nao pendentes(): aquela lista e a
+        # ordem de saida com diversidade (trunca e descarta duplicado),
+        # entao oferta velha fora dela nao expirava e postava no mesmo
+        # ciclo (PS5 25/12: expirou no log e postou 2 min depois).
+        velhas = [o for o in self._linhas("pendente", 5000)
                   if o.criada_em < (corte_grupo
                                     if getattr(o, "fonte_grupo", None)
                                     else corte)]
@@ -1906,6 +1910,25 @@ def _preco_br(texto) -> float | None:
     except (AttributeError, ValueError):
         return None
     return valor if valor > 0 else None
+
+
+# Trava de sanidade da revalidacao (PS5 25/12: fila R$ 4.844,05,
+# pagina leu R$ 439,00 e postou). Preco da fila ja e promocional e
+# validado; cair mais da metade em horas e assinatura de parcela,
+# outra variante ou outro produto na pagina, nao de promocao real.
+# Queda ate 50% continua postando pelo preco novo. Quem barra nao
+# some da fila: fica pendente e o ciclo tenta a proxima oferta.
+QUEDA_ABSURDA_REVALIDACAO = 0.5
+
+
+def _preco_revalidado_absurdo(preco_fila, preco_lido) -> bool:
+    try:
+        fila = float(preco_fila or 0)
+        lido = float(preco_lido or 0)
+    except (TypeError, ValueError):
+        return False
+    return bool(fila > 0 and lido > 0
+                and lido < fila * QUEDA_ABSURDA_REVALIDACAO)
 
 
 def _aplicar_evidencia_texto(oferta: Oferta, texto: str) -> None:
@@ -2929,7 +2952,7 @@ def _aplicar_foto_real(oferta: Oferta, urls, log) -> bool:
     return bool(escolhida)
 
 def _preparar_amazon(page, settings, cfg, oferta: Oferta, log,
-                     _fila_hist=None) -> None:
+                     _fila_hist=None, validar_sanidade: bool = True) -> None:
     """Revalida preco na pagina da Amazon e monta o link com a tag."""
     from kw_ml_native import StopPilot
     tag = getattr(settings, "amazon_tag", "") or ""
@@ -2939,7 +2962,7 @@ def _preparar_amazon(page, settings, cfg, oferta: Oferta, log,
         page.goto(oferta.url, wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(2000)
         dados = page.evaluate("""() => ({
-          preco: document.querySelector('#corePrice_feature_div .a-price .a-offscreen, #priceblock_ourprice, .a-price .a-offscreen')?.textContent || '',
+          preco: document.querySelector('#corePriceDisplay_desktop_feature_div .a-price:not(.a-text-price) .a-offscreen, #corePrice_feature_div .a-price:not(.a-text-price) .a-offscreen, #apex_desktop .a-price:not(.a-text-price) .a-offscreen, #priceblock_ourprice, #priceblock_dealprice')?.textContent || '',
           antigo: document.querySelector('.basisPrice .a-offscreen, #corePrice_feature_div .a-text-price .a-offscreen, .a-price.a-text-price .a-offscreen, [data-a-strike="true"] .a-offscreen, #listPrice, .priceBlockStrikePriceString, #corePriceDisplay_desktop_feature_div .a-text-price .a-offscreen, #apex_desktop .a-text-price .a-offscreen')?.textContent || ((document.body?.innerText || '').match(/De:\s*(R\$\s*[\d.]+,\d{2})/)?.[1] || ''),
           imagem: document.querySelector('#landingImage')?.getAttribute('data-old-hires') || document.querySelector('#landingImage')?.src || document.querySelector('meta[property="og:image"]')?.content || '',
           imagens: [...document.querySelectorAll('#altImages img, #imageBlock img, #landingImage')].map(e => e.getAttribute('data-old-hires') || e.src || '').filter(u => u.includes('amazon')),
@@ -2953,6 +2976,18 @@ def _preparar_amazon(page, settings, cfg, oferta: Oferta, log,
         preco = _preco_br(dados.get("preco"))
         if not preco:
             raise StopPilot("preco_nao_confirmado_amazon")
+        # Seletor acima so le o bloco de preco principal: o generico
+        # '.a-price .a-offscreen' pegava parcela/outro produto da
+        # pagina (PS5 25/12). E mesmo assim a trava abaixo barra
+        # queda absurda antes de sobrescrever o preco da fila.
+        if validar_sanidade and _preco_revalidado_absurdo(
+                oferta.preco, preco):
+            log(f"Pulando '{oferta.titulo[:60]}': preco relido na "
+                f"Amazon {reais(preco)} e menos da metade do preco "
+                f"da fila {reais(oferta.preco)} (parece parcela ou "
+                "outra variante). Nao postei; oferta fica na fila "
+                "e tento a proxima.")
+            raise StopPilot("preco_revalidado_absurdo")
         if preco > oferta.preco * 1.02:
             if not getattr(oferta, "fonte_grupo", None):
                 raise StopPilot("preco_subiu")
@@ -3415,7 +3450,9 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
                   "(link do grupo nunca e postado).")
         try:
             if oferta.loja == "amazon":
-                _preparar_amazon(page, settings, cfg, oferta, log, fila)
+                _preparar_amazon(
+                    page, settings, cfg, oferta, log, fila,
+                    validar_sanidade=somente_id is None and not de_grupo)
                 oferta.ultimo_erro = None
                 if _segura_por_entrega(oferta, cfg, log):
                     fila.atualizar(oferta)
@@ -3480,6 +3517,26 @@ def preparar(page, settings, cfg: AutoConfig, fila: Fila,
                     fila.atualizar(oferta)
                     log(f"Pulando '{oferta.titulo[:60]}': {conf['reason']} "
                         f"(anunciado {reais(oferta.preco)}). Nao postei.")
+                    continue
+                # Mesma trava da Amazon (PS5 25/12): busca propria com
+                # preco relido menor que a metade do da fila nao posta
+                # (parcela/outra variante). Grupo e aprovacao manual
+                # ficam fora, pelas regras do Wallaci. Oferta nao some:
+                # fica pendente e o ciclo tenta a proxima.
+                if not de_grupo and somente_id is None \
+                        and _preco_revalidado_absurdo(
+                            preco_anunciado_grupo, conf.get("price")):
+                    oferta.tentativas += 1
+                    oferta.ultimo_erro = "preco_revalidado_absurdo"
+                    if oferta.tentativas >= cfg.max_tentativas:
+                        oferta.status = "recusada"
+                    fila.atualizar(oferta)
+                    log(f"Pulando '{oferta.titulo[:60]}': preco relido "
+                        f"{reais(float(conf['price']))} e menos da "
+                        f"metade do preco da fila "
+                        f"{reais(preco_anunciado_grupo)} (parece "
+                        "parcela ou outra variante). Nao postei; "
+                        "oferta fica na fila e tento a proxima.")
                     continue
                 # Nota/vendidos lidos na pagina: preenchem o que o
                 # cartao da aba nao mostrava; comprovado abaixo do

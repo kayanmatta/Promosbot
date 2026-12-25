@@ -19,6 +19,7 @@ import kw_encomenda
 import kw_entrega
 import kw_ml_native
 from kw_auto import (AutoConfig, Fila, Oferta, _enfileirar_lote,
+                     _preco_revalidado_absurdo, _preparar_amazon,
                      _segura_por_entrega, enfileirar_encomenda,
                      montar_mensagem, quantidade_kit, titulo_curto)
 from collections import Counter
@@ -318,6 +319,103 @@ class JanelaAdminTests(unittest.TestCase):
                  "  TCP    127.0.0.1:5000   0.0.0.0:0   LISTENING   999\n"
                  "  TCP    127.0.0.1:8443   127.0.0.1:5   ESTABLISHED  777\n")
         self.assertEqual(desligar.pids_na_porta(texto), [1234])
+
+
+class TravaPrecoRevalidadoTests(unittest.TestCase):
+    """PS5 25/12: fila R$ 4.844,05, pagina leu R$ 439,00 e postou."""
+
+    def test_limiar(self):
+        self.assertTrue(_preco_revalidado_absurdo(4844.05, 439.00))
+        self.assertTrue(_preco_revalidado_absurdo(100.0, 49.0))
+        # Queda normal/moderada continua postando pelo preco novo.
+        self.assertFalse(_preco_revalidado_absurdo(4844.05, 3900.0))
+        self.assertFalse(_preco_revalidado_absurdo(100.0, 60.0))
+        self.assertFalse(_preco_revalidado_absurdo(100.0, 100.0))
+        self.assertFalse(_preco_revalidado_absurdo(None, 10.0))
+        self.assertFalse(_preco_revalidado_absurdo(100.0, None))
+
+    def _pagina_amazon(self, preco_texto):
+        class Pagina:
+            def goto(self, *a, **kw):
+                pass
+
+            def wait_for_timeout(self, *a, **kw):
+                pass
+
+            def evaluate(self, *a, **kw):
+                return {"preco": preco_texto, "antigo": "R$ 5.868,09",
+                        "imagem": "", "imagens": [], "texto": ""}
+        return Pagina()
+
+    def _ps5(self):
+        return oferta(
+            titulo="PlayStation 5 Slim Disk 1TB 1 Controle Branco Sony",
+            url="https://www.amazon.com.br/dp/B0PS5SLIM1",
+            loja="amazon", preco=4844.05, preco_antigo=5868.09,
+            link_afiliado=None)
+
+    def test_amazon_parcela_barra_e_mantem_preco_da_fila(self):
+        from kw_ml_native import StopPilot
+        o = self._ps5()
+        logs = []
+        with self.assertRaises(StopPilot) as ctx:
+            _preparar_amazon(self._pagina_amazon("R$ 439,00"),
+                             SimpleNamespace(amazon_tag="tag-20"),
+                             AutoConfig(), o, logs.append)
+        self.assertEqual(str(ctx.exception), "preco_revalidado_absurdo")
+        self.assertEqual(o.preco, 4844.05)  # nao sobrescreveu
+        self.assertTrue(any("menos da metade" in m for m in logs))
+
+    def test_amazon_queda_normal_passa(self):
+        o = self._ps5()
+        _preparar_amazon(self._pagina_amazon("R$ 3.900,00"),
+                         SimpleNamespace(amazon_tag="tag-20"),
+                         AutoConfig(), o, lambda *_: None)
+        self.assertEqual(o.preco, 3900.0)
+        self.assertIn("tag=tag-20", o.link_afiliado)
+
+    def test_amazon_manual_ou_grupo_sem_trava(self):
+        # Aprovacao manual/grupo: validar_sanidade=False nao barra.
+        o = self._ps5()
+        _preparar_amazon(self._pagina_amazon("R$ 439,00"),
+                         SimpleNamespace(amazon_tag="tag-20"),
+                         AutoConfig(), o, lambda *_: None,
+                         validar_sanidade=False)
+        self.assertEqual(o.preco, 439.0)
+
+    def test_expirar_varre_fila_inteira_nao_so_ordem_de_saida(self):
+        # Duplicados velhos fora da ordem de saida tambem expiram:
+        # era assim que o PS5 "expirado" postou no mesmo ciclo.
+        import json
+        import time
+        from dataclasses import asdict
+        agora = time.time()
+        velho = agora - 48 * 3600
+        with tempfile.TemporaryDirectory() as tmp:
+            with Fila(Path(tmp) / "kw.db") as fila:
+                for i in range(3):
+                    o = self._ps5()
+                    o.url = f"https://www.amazon.com.br/dp/B0PS5SLIM{i}"
+                    o.criada_em = velho
+                    fila._con.execute(
+                        "INSERT INTO ofertas (url, dados, status, preco,"
+                        " criada_em, postada_em) VALUES (?, ?, ?, ?, ?, ?)",
+                        (o.url, json.dumps(asdict(o), ensure_ascii=False),
+                         "pendente", o.preco, velho, None))
+                nova = oferta(titulo="Fone JBL Tune 510BT Bluetooth",
+                              url="https://x/p/MLB9", criada_em=agora)
+                fila._con.execute(
+                    "INSERT INTO ofertas (url, dados, status, preco,"
+                    " criada_em, postada_em) VALUES (?, ?, ?, ?, ?, ?)",
+                    (nova.url, json.dumps(asdict(nova), ensure_ascii=False),
+                     "pendente", nova.preco, agora, None))
+                fila._con.commit()
+                expiradas = fila.expirar_velhas(12.0, agora=agora)
+                self.assertEqual(expiradas, 3)
+                self.assertEqual(len(fila._linhas("expirada", 10)), 3)
+                pendentes = fila._linhas("pendente", 10)
+                self.assertEqual([o.titulo for o in pendentes],
+                                 ["Fone JBL Tune 510BT Bluetooth"])
 
 
 if __name__ == "__main__":
